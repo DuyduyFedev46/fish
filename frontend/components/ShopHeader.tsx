@@ -54,7 +54,6 @@ export interface ShopHeaderProps {
   currentPath?: string;
   /** Dải chữ trên cùng của máy tính. */
   introText?: string;
-  logoSrc?: string;
 }
 
 const PLACEHOLDER_MOBILE = "Tìm cá, tôm, mực, combo…";
@@ -93,7 +92,7 @@ function MobileStrip({ text }: { text?: string }) {
   return text ? <p className={s.mobileStrip}>{text}</p> : null;
 }
 
-function MobileHome({ cartCount, hotline, onBrandClick, logoSrc }: ShopHeaderProps) {
+function MobileHome({ cartCount, hotline, onBrandClick }: ShopHeaderProps) {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
 
@@ -112,7 +111,7 @@ function MobileHome({ cartCount, hotline, onBrandClick, logoSrc }: ShopHeaderPro
     <>
       <header className={cx(s.mobile, s.h1)}>
         <div className={s.h1Row}>
-          <LogoSlot size={30} tone="brand" showTagline src={logoSrc} onClick={onBrandClick} />
+          <LogoSlot size={30} tone="brand" showTagline onClick={onBrandClick} />
           <nav className={s.actions} aria-label="Tài khoản và giỏ">
             {hotline ? (
               <IconButton label="Gọi hotline Cá Về" icon="phone" variant="on-brand" href={telHref(hotline)} />
@@ -132,7 +131,7 @@ function MobileHome({ cartCount, hotline, onBrandClick, logoSrc }: ShopHeaderPro
       </header>
       <header className={cx(s.mobile, s.bar, s.fixedBar, stuck && s.fixedBarShown)}>
         <div className={s.barLogo}>
-          <LogoSlot size={28} src={logoSrc} onClick={onBrandClick} />
+          <LogoSlot size={28} onClick={onBrandClick} />
         </div>
         <IconButton label="Tìm sản phẩm" icon="search" href="/shop/?focus=search" />
         <IconButton label={cartLabel(cartCount)} icon="cart" href={CART_HREF} badgeCount={cartCount} />
@@ -141,13 +140,13 @@ function MobileHome({ cartCount, hotline, onBrandClick, logoSrc }: ShopHeaderPro
   );
 }
 
-function MobileSticky({ cartCount, onBrandClick, logoSrc, introText }: ShopHeaderProps) {
+function MobileSticky({ cartCount, onBrandClick, introText }: ShopHeaderProps) {
   return (
     <>
       <MobileStrip text={introText} />
       <header className={cx(s.mobile, s.bar, s.stickyBar)}>
         <div className={s.barLogo}>
-          <LogoSlot size={28} src={logoSrc} onClick={onBrandClick} />
+          <LogoSlot size={28} onClick={onBrandClick} />
         </div>
         <IconButton label="Tìm sản phẩm" icon="search" href="/shop/?focus=search" />
         <IconButton label={cartLabel(cartCount)} icon="cart" href={CART_HREF} badgeCount={cartCount} />
@@ -202,7 +201,6 @@ function DesktopFull(props: ShopHeaderProps) {
     currentPath = "",
     introText,
     onBrandClick,
-    logoSrc,
   } = props;
   const onOrders = currentPath.startsWith("/shop/orders");
   const onKitchen = currentPath.startsWith("/blog");
@@ -225,7 +223,7 @@ function DesktopFull(props: ShopHeaderProps) {
       </div>
       <div className={s.main}>
         <div className={cx("container", s.mainInner)}>
-          <LogoSlot size={40} tone="brand" showTagline src={logoSrc} onClick={onBrandClick} />
+          <LogoSlot size={40} tone="brand" showTagline onClick={onBrandClick} />
           <div className={s.search}>
             <HeaderSearch placeholder={PLACEHOLDER_DESKTOP} />
           </div>
@@ -296,11 +294,11 @@ function CartBadgeInline({ count }: { count: number }) {
   );
 }
 
-function DesktopCompact({ hotline, onBrandClick, logoSrc }: ShopHeaderProps) {
+function DesktopCompact({ hotline, onBrandClick }: ShopHeaderProps) {
   return (
     <header className={cx(s.desktop, s.compact)}>
       <div className={cx("container", s.compactInner)}>
-        <LogoSlot size={36} src={logoSrc} onClick={onBrandClick} />
+        <LogoSlot size={36} onClick={onBrandClick} />
         <span className={s.compactDivider} aria-hidden="true" />
         <span className={s.safe}>
           <Icon name="lock" size={16} strokeWidth={2} />
