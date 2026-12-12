@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#1F66D1">
+  <title>Không có mạng | Cá Về</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #fbfbfc;
+      --surface: #ffffff;
+      --surface-2: #f4f4f6;
+      --border: #e4e4e9;
+      --ink: #17171c;
+      --ink-2: #4e4e58;
+      --ink-3: #686874;
+      --accent: #1f66d1;
+      --accent-hover: #1a57b5;
+      --on-accent: #ffffff;
+      --brand-deep: #0e3a73;
+      --focus: #1f66d1;
+      --radius-md: 8px;
+      --radius-card: 12px;
+      --radius-full: 999px;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-10: 40px;
+      --h-header: 56px;
+      --h-btn-md: 44px;
+      --container-max: 1200px;
+      --dur-press: 120ms;
+      --dur-color: 150ms;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    a,
+    button {
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    .header {
+      height: var(--h-header);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding-top: env(safe-area-inset-top);
+      height: calc(var(--h-header) + env(safe-area-inset-top));
+      display: flex;
+      align-items: center;
+    }
+
+    .header-inner {
+      width: 100%;
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding-inline: var(--space-4);
+      display: flex;
+      align-items: center;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: var(--h-btn-md);
+      color: var(--brand-deep);
+      text-decoration: none;
+      border-radius: var(--radius-md);
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-md);
+      display: block;
+      flex: none;
+    }
+
+    .brand-name {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .main {
+      flex: 1;
+      width: 100%;
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+    }
+
+    .error-card {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+      padding: 28px var(--space-5) var(--space-6);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      background: var(--surface);
+      text-align: center;
+    }
+
+    .icon-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 64px;
+      height: 64px;
+      border-radius: var(--radius-full);
+      background: var(--surface-2);
+      color: var(--ink-3);
+    }
+
+    .title {
+      margin: var(--space-1) 0 0;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+      text-wrap: balance;
+    }
+
+    .description {
+      max-width: 300px;
+      margin: 0 0 10px;
+      color: var(--ink-2);
+      font-size: 14px;
+    }
+
+    .retry-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      height: var(--h-btn-md);
+      padding: 0 var(--space-5);
+      border: 0;
+      border-radius: var(--radius-full);
+      background: var(--accent);
+      color: var(--on-accent);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-color) var(--ease-out);
+    }
+
+    .retry-btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .retry-btn:disabled {
+      opacity: 0.72;
+      cursor: default;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .retry-btn:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .retry-btn {
+        transition: none;
+      }
+      .retry-btn:active:not(:disabled) {
+        transform: none;
+      }
+    }
+
+    @media (min-width: 768px) {
+      .header-inner {
+        padding-inline: var(--space-6);
+      }
+      .main {
+        padding-top: var(--space-10);
+        padding-inline: var(--space-6);
+      }
+      .error-card {
+        padding: var(--space-10) var(--space-6);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <a href="/" class="brand" aria-label="Cá Về — trang chủ">
+        <img
+          src="/brand/icon-192.png"
+          alt=""
+          width="32"
+          height="32"
+          class="brand-logo"
+          onerror="this.hidden=true"
+        >
+        <span class="brand-name">Cá Về</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content" class="main">
+    <section class="error-card" role="alert" aria-labelledby="offline-title">
+      <span class="icon-box" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 3.2-2M10 6.2A15 15 0 0 1 22 9.5M2 9.5a15 15 0 0 1 4-2.4M12 20h.01" />
+        </svg>
+      </span>
+      <h1 id="offline-title" class="title">Bạn đang không có mạng</h1>
+      <p class="description">Kiểm tra kết nối mạng rồi thử lại.</p>
+      <button type="button" id="retry-btn" class="retry-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+        </svg>
+        <span>Thử lại</span>
+      </button>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var retryButton = document.getElementById("retry-btn");
+      if (retryButton) {
+        retryButton.addEventListener("click", function () {
+          retryButton.disabled = true;
+          retryButton.setAttribute("aria-busy", "true");
+          window.location.reload();
+        });
+      }
+      window.addEventListener("online", function () {
+        window.location.reload();
+      });
+    })();
+  </script>
+</body>
+</html>
