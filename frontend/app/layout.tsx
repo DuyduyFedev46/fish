@@ -3,7 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/CartContext";
 import { ToastProvider } from "@/components/ui/Toast";
-import { APP_SHORT_NAME, MANIFEST_HREF, PWA_ENABLED } from "@/features/pwa/config";
+import { APP_SHORT_NAME, MANIFEST_HREF, PWA_ENABLED, THEME_COLOR } from "@/features/pwa/config";
 import PwaRegister from "@/features/pwa/PwaRegister";
 
 // Inter tải lúc build và tự host trong out/_next/static/media: lúc chạy không có request nào tới
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1F66D1",
+  themeColor: THEME_COLOR,
 };
 
 export default function RootLayout({

@@ -65,6 +65,10 @@ Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-ap
 - **Tệp cập nhật (đã xin phép và được điều phối duyệt):**
   - `frontend/e2e/shop_full_flow.py` (bước 7, quanh dòng `183`): giữ nguyên toàn bộ assert cũ, thêm assert hộp hỏi chắc Lớp 2 S7 xuất hiện đúng câu chữ rồi bấm `"Tôi chưa chuyển, thanh toán"` trước khi kiểm form POST sang cổng.
   - `frontend/e2e/shop_payment_choice.py` (`ac2_ac4`, quanh dòng `124`): giữ nguyên toàn bộ assert cũ (và giữ nguyên `ac3` nơi mở cổng lần đầu lỗi 503 chưa có `payment_pending_since` nên bấm `"Thanh toán"` vẫn đi thẳng cổng), thêm assert hộp hỏi chắc Lớp 2 S7 và bấm `"Tôi chưa chuyển, thanh toán"`.
+- **Tách hằng `THEME_COLOR` để khớp luật G7 (điều phối giao bổ sung sau khi FE-A gộp):**
+  - `frontend/features/pwa/config.ts`: thêm `export const THEME_COLOR = "#1F66D1"` (không đổi chữ ký cũ).
+  - `frontend/app/layout.tsx`: dùng `THEME_COLOR` cho `viewport.themeColor` thay vì mã hex trực tiếp trong `app/`.
+  - `frontend/e2e/shop_general_rules.py` (luật G7): miễn trừ đúng một tệp `features/pwa/config.ts` (ngoài `app/globals.css`) kèm chú thích lý do thẻ `<meta name="theme-color">` và tệp mô tả app bắt buộc mã màu chữ, không nhận biến CSS.
 
 ## 3. Lệch thiết kế so với `02b-tech-design.md`
 
