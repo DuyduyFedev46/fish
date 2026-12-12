@@ -30,7 +30,9 @@ import {
   screenFor,
   type OrderScreenKey,
 } from "../orderState";
+import { REPAY_POLL_MS, orderInstallPromptContext, repayWarning } from "../gatewayReturn";
 import { mergeOrderIntoCart } from "../reorder";
+import AppReturnHint from "./AppReturnHint";
 import ExpiredView from "./ExpiredView";
 import LookupForm, { type LookupStatus } from "./LookupForm";
 import OrderView from "./OrderView";
@@ -92,7 +94,7 @@ function OrderSkeleton() {
 /** Chỗ giữ cho Suspense của trang. */
 export function OrderFallback() {
   return (
-    <ShopFrame header="sub" title="Tra cứu đơn hàng" footer="full" bottomNav>
+    <ShopFrame header="sub" title="Tra cứu đơn hàng" footer="full" bottomNav installPrompt="off">
       <OrderSkeleton />
     </ShopFrame>
   );
@@ -120,6 +122,9 @@ export default function OrderScreen() {
 
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(params.get("pay") === "failed" ? OPEN_FAILED_MESSAGE : null);
+  const [repayConfirmOpen, setRepayConfirmOpen] = useState(false);
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const redirectedToGateway = useRef(false);
   const [reordering, setReordering] = useState(false);
   const [leave, setLeave] = useState<"back" | "brand" | null>(null);
   const [expiredDialog, setExpiredDialog] = useState(true);
@@ -164,6 +169,7 @@ export default function OrderScreen() {
     setOrder(null);
     setExpiredLocal(false);
     setExpiredDialog(true);
+    setRepayConfirmOpen(false);
     pendingSince.current = null;
     const token = readLookupToken(code);
     if (!token) {
@@ -220,6 +226,15 @@ export default function OrderScreen() {
       )
     : null;
   const screen: OrderScreenKey | null = decision?.screen ?? null;
+  const warning =
+    order && state && screen
+      ? repayWarning({ state, payment_pending_since: order.payment_pending_since }, screen)
+      : null;
+  const hasRepayWarning = warning !== null;
+
+  useEffect(() => {
+    if (!hasRepayWarning) setRepayConfirmOpen(false);
+  }, [hasRepayWarning]);
 
   // Đồng hồ giây chỉ chạy ở màn chờ tiền (để "Đã chờ" và ngưỡng 5 phút cập nhật).
   const pending = screen === "pending" || screen === "pending_slow";
@@ -239,6 +254,53 @@ export default function OrderScreen() {
       // Hỏi lại định kỳ lỗi: giữ màn, thử lại lần sau, không báo đỏ.
     }
   }, [code, accept]);
+
+  const checkPaymentNow = useCallback(async () => {
+    if (checkingPayment) return;
+    setCheckingPayment(true);
+    try {
+      await refresh();
+    } finally {
+      setCheckingPayment(false);
+    }
+  }, [checkingPayment, refresh]);
+
+  // S7 Lớp 1: quay lại trang (chuyển sang visible hoặc khôi phục từ bfcache) thì tự kiểm lại trạng thái đơn và mở khoá nút nếu đang kẹt.
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.visibilityState !== "visible") return;
+      if (redirectedToGateway.current) {
+        redirectedToGateway.current = false;
+        setPaying(false);
+      }
+      if (loadedCode.current && loadedCode.current === code) {
+        void refresh();
+      }
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      redirectedToGateway.current = false;
+      setPaying(false);
+      if (loadedCode.current && loadedCode.current === code) {
+        void refresh();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [code, refresh]);
+
+  // S7 Lớp 2: màn D1 đã từng mở cổng thanh toán thì tự hỏi lại máy chủ mỗi 10 giây khi trang đang hiện.
+  useEffect(() => {
+    if (!hasRepayWarning) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, REPAY_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [hasRepayWarning, refresh]);
 
   // Hỏi lại máy chủ theo nhịp của màn (D3 5 giây rồi 30 giây, D4 hộp thoại 5 giây).
   const pollMs = decision?.pollMs ?? null;
@@ -286,6 +348,7 @@ export default function OrderScreen() {
       const session = await startCheckoutSession(order.order_code);
       if (USE_MOCK) goToMockGateway(order.order_code, Number(order.total_amount));
       else redirectToGateway(session);
+      redirectedToGateway.current = true;
       // Trình duyệt sắp điều hướng đi: giữ trạng thái "đang chuyển".
     } catch (err) {
       setPayError(
@@ -371,6 +434,7 @@ export default function OrderScreen() {
     body = (
       <div className={s.narrow}>
         <h1 className={s.title}>Tra cứu đơn hàng</h1>
+        <AppReturnHint phase="form" result={result} />
         <LookupForm {...lookupProps} />
         <section className={s.help} aria-labelledby="lookup-help">
           <h2 id="lookup-help" className={s.helpTitle}>
@@ -390,7 +454,14 @@ export default function OrderScreen() {
           mode={screen === "payment" ? "payment" : screen === "payment_retry" ? "retry" : "expired"}
           paying={paying}
           payError={payError}
-          onPay={() => void pay()}
+          repayOpenedAt={warning?.openedAt ?? null}
+          checkingPayment={checkingPayment}
+          onCheckPayment={() => void checkPaymentNow()}
+          appReturnHint={<AppReturnHint phase="loaded" result={result} />}
+          onPay={() => {
+            if (warning) setRepayConfirmOpen(true);
+            else void pay();
+          }}
           onExpire={() => {
             setExpiredLocal(true);
             void refresh();
@@ -402,42 +473,52 @@ export default function OrderScreen() {
     );
   } else if (screen === "pending" || screen === "pending_slow") {
     body = (
-      <PendingView
-        orderCode={order.order_code}
-        total={order.total_amount}
-        waitedMs={pendingSince.current ? Math.max(0, now - pendingSince.current) : 0}
-        slow={screen === "pending_slow"}
-        hotline={hotline}
-      />
+      <>
+        <AppReturnHint phase="loaded" result={result} layout="pending" />
+        <PendingView
+          orderCode={order.order_code}
+          total={order.total_amount}
+          waitedMs={pendingSince.current ? Math.max(0, now - pendingSince.current) : 0}
+          slow={screen === "pending_slow"}
+          hotline={hotline}
+        />
+      </>
     );
   } else if (screen === "expired_page") {
     body = (
-      <ExpiredView
-        orderCode={order.order_code}
-        holdMinutes={order.hold_minutes}
-        hotline={hotline}
-        reordering={reordering}
-        onReorder={() => void reorder()}
-      />
+      <>
+        <AppReturnHint phase="loaded" result={result} layout="expired" />
+        <ExpiredView
+          orderCode={order.order_code}
+          holdMinutes={order.hold_minutes}
+          hotline={hotline}
+          reordering={reordering}
+          onReorder={() => void reorder()}
+        />
+      </>
     );
   } else {
     body = (
-      <OrderView
-        order={order}
-        decision={decision}
-        hotline={hotline}
-        confirmHours={confirmHours}
-        returnReportHours={info?.policies?.return_report_hours ?? null}
-        bannerDismissed={dismissed}
-        onDismissBanner={dismissBanner}
-        reordering={reordering}
-        onReorder={() => void reorder()}
-        lookup={lookupProps}
-      />
+      <>
+        <AppReturnHint phase="loaded" result={result} layout="order" />
+        <OrderView
+          order={order}
+          decision={decision}
+          hotline={hotline}
+          confirmHours={confirmHours}
+          returnReportHours={info?.policies?.return_report_hours ?? null}
+          bannerDismissed={dismissed}
+          onDismissBanner={dismissBanner}
+          reordering={reordering}
+          onReorder={() => void reorder()}
+          lookup={lookupProps}
+        />
+      </>
     );
   }
 
   const holdUntil = order?.booked_expires_at ? formatTime(order.booked_expires_at) : null;
+  const installPrompt = orderInstallPromptContext(screen, phase);
 
   return (
     <ShopFrame
@@ -446,6 +527,7 @@ export default function OrderScreen() {
       footer={frame.footer}
       bottomNav={frame.bottomNav}
       backHref={frame.backHref}
+      installPrompt={installPrompt}
       onBack={guardLeave ? () => setLeave("back") : undefined}
       onBrandClick={
         guardLeave
@@ -457,6 +539,50 @@ export default function OrderScreen() {
       }
     >
       {body}
+
+      {/* S7 Lớp 2: hỏi chắc trước khi mở cổng thanh toán lần nữa cho đơn đã từng mở cổng. */}
+      <Dialog
+        open={repayConfirmOpen && warning !== null && order !== null}
+        onClose={() => setRepayConfirmOpen(false)}
+        title={order ? `Bạn chưa chuyển khoản cho đơn ${order.order_code}?` : "Bạn chưa chuyển khoản?"}
+        description="Nếu bạn đã chuyển khoản, đừng mở cổng thanh toán lần nữa để tránh chuyển tiền hai lần."
+        kind="alert"
+        icon={{ name: "warning", tone: "warn" }}
+        closeLabel="Đóng xác nhận thanh toán lại"
+        busy={paying}
+        actions={
+          <>
+            <Button
+              size="lg"
+              fullWidth
+              data-autofocus
+              disabled={paying}
+              onClick={() => {
+                if (!order) return;
+                setRepayConfirmOpen(false);
+                pendingSince.current = pendingStart(order);
+                setNow(Date.now());
+                router.replace(`/shop/orders/?code=${encodeURIComponent(order.order_code)}&result=success`);
+              }}
+            >
+              Tôi đã chuyển, chờ kiểm tra
+            </Button>
+            <Button
+              size="lg"
+              fullWidth
+              variant="secondary"
+              loading={paying}
+              loadingText="Đang chuyển…"
+              onClick={() => {
+                setRepayConfirmOpen(false);
+                void pay();
+              }}
+            >
+              Tôi chưa chuyển, thanh toán
+            </Button>
+          </>
+        }
+      />
 
       {/* D6: rời trang thanh toán. Esc hoặc lớp phủ = ở lại. */}
       <Dialog
