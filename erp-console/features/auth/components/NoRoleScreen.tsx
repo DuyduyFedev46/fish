@@ -4,6 +4,7 @@
 // BE cũng chặn mọi API ERP bằng 403 AUTH_NO_ROLE.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { BrandMark } from "@/shared/ui/BrandMark";
 import { Icon } from "@/shared/ui/Icon";
 import { Loading } from "@/shared/ui/StateBox";
 import { homePath } from "@/shared/lib/nav";
@@ -31,9 +32,7 @@ export function NoRoleScreen() {
     <main className="login">
       <div className="card">
         <div className="lg">
-          <div className="mark">
-            <Icon name="set_meal" />
-          </div>
+          <BrandMark />
           <div>
             <b>Cá Về</b>
             <small>Vận hành</small>
