@@ -52,6 +52,11 @@ next-env.d.ts
 *.otf
 # Font icon tự host của ERP (tập con Material Symbols, Apache-2.0) — commit để clone sạch build không vỡ icon (review Lô 1 M5)
 !erp-console/public/fonts/ms/*.woff2
+# Logo thật Cá Về (Lộc gửi 12/12) và biểu tượng app: tệp build bắt buộc, không phải ảnh chụp test
+!frontend/public/brand/*
+!erp-console/public/brand/*
+!frontend/public/icons/*
+!doc/brand/*
 
 # File bí mật dạng <tên>.env (vd sepay.env) — KHÔNG commit
 *.env
