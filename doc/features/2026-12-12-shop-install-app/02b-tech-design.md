@@ -765,6 +765,20 @@ Repo (đã đọc): `frontend/next.config.mjs:5-7`, `frontend/app/layout.tsx:18-
 
 Không có câu 🔴: mọi quyết định cần Duy đã chốt 12/12.
 
+### Điều phối chốt (12/12, sau khi Lộc gửi logo thật)
+
+- **TQ1:** Lộc đã gửi logo thật (`doc/brand/logo-source.jpg`, việc `2026-12-12-logo-that`). Favicon và `apple-touch-icon`
+  hiện **luôn** ở mọi môi trường, do việc logo khai trong `frontend/app/layout.tsx` (`metadata.icons` trỏ `/brand/…`).
+  FE-A **không** viết khối `icons` trong layout; chỉ thêm `manifest`, `appleWebApp`, `viewport.themeColor`, `<PwaRegister />`.
+- **Biểu tượng app dùng bộ `/brand/`**, bỏ thư mục `public/icons/` (mục 8): tệp mô tả trỏ `/brand/icon-192.png`,
+  `/brand/icon-512.png`, `/brand/icon-maskable-512.png` (`purpose: "maskable"`); lớp chạy nền lưu `/brand/icon-192.png`
+  thay cho `/icons/icon-192.png`; `check-pwa-build.mjs` và e2e kiểm theo đường mới. Staging vẫn tên "Cá Về (thử)".
+  Production vẫn tắt cài tới khi có **tên miền thật** (điều kiện logo đã đạt).
+- **TQ2:** deploy staging ngay sau khi gộp FE-A để làm spike 1.
+- **TQ3:** theo mặc định (áp chung cho web).
+- Ba worker FE chạy **song song** từ đầu: FE-B, FE-C đọc chữ ký `config.ts`/`displayMode.ts` ở mục 2.1/5.1; cần cho `tsc`
+  thì tạo bản tạm đúng chữ ký, **không commit** hai tệp đó; rebase lên nhánh lô khi FE-A gộp rồi chạy cổng cuối.
+
 ## Review code
 
 (Chưa có — điền khi lô QA APPROVED.)
