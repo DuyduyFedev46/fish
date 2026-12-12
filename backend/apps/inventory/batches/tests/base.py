@@ -1,7 +1,6 @@
 """Dữ liệu nền dùng chung cho test service kho (batches/stock/stocktake/returns)."""
-import datetime
-
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.catalog.models import Item, ItemGroup
 from apps.inventory.batches import services as batch_services
@@ -15,7 +14,7 @@ class InventoryServiceBase(TestCase):
         self.item = Item.objects.create(code="CA01", name="Cá thu", item_group=self.g)
         self.sup = Supplier.objects.create(name="Đầu mối A")
         self.wh = Warehouse.objects.create(name="Kho chính")
-        self.today = datetime.date(2026, 9, 1)
+        self.today = timezone.localdate()
 
     def _batch(self, qty="100", rate="80000", days=90):
         return batch_services.create_batch(
