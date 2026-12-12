@@ -19,7 +19,7 @@ flowchart TD
   M --> N{"Duy duyệt lên thật?"}
 ```
 
-> BA · 2026-12-12 · Trạng thái: **CHỜ DUYỆT**
+> BA · 2026-12-12 · Trạng thái: **ĐÃ DUYỆT** (Duy 12/12: chấp nhận phương án khuyên cho Q1–Q4; thử thật thanh toán trên máy thật trước khi chốt S7)
 
 ## 1. Yêu cầu gốc
 

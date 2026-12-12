@@ -21,7 +21,7 @@ flowchart TD
   G -- "có" --> PRD["Bật cài trên production"]
 ```
 
-> PO · 2026-12-12 · Nguồn: `01-analysis.md` (BA 2026-12-12, **đang CHỜ DUYỆT**) · Trạng thái: **CHỜ DUYỆT**
+> PO · 2026-12-12 · Nguồn: `01-analysis.md` (BA 2026-12-12, **ĐÃ DUYỆT**) · Trạng thái: **ĐÃ DUYỆT** (Duy 12/12, duyệt cả phần; chưa có 02b, Duy làm tiếp ở local)
 >
 > **Lưu ý cho Duy:** `01-analysis.md` chưa được anh duyệt. Điều phối viên cho viết trước để tiết kiệm một vòng; các câu
 > 🔴 Q1–Q4 và 🟡 Q5–Q10 em lấy **phương án BA khuyên** làm giả định, đánh dấu **[giả định chờ Duy]** ở đúng chỗ dùng.
