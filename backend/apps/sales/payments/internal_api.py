@@ -33,6 +33,13 @@ def _token_ok(token):
     return hmac.compare_digest(str(token).encode("utf-8"), expected.encode("utf-8"))
 
 
+def check_internal_token(request):
+    """Kiểm header X-Internal-Token hằng thời gian; sai hoặc chưa cấu hình trả Response 401, đúng trả None."""
+    if not _token_ok(request.headers.get("X-Internal-Token", "")):
+        return Response({"detail": "Sai service token."}, status=401)
+    return None
+
+
 def _existing_response(payment):
     """R5 (review): giao dịch đã ghi trước đó → trả đúng kết quả thực tế (idempotent)."""
     order = payment.sales_order
@@ -83,8 +90,9 @@ def _parse_payment_body(d):
 
 def _handle_payment_ipn(request, *, source):
     """Lõi chung webhook ngân hàng cũ (WEBHOOK) và IPN Cổng SePay mới (GATEWAY, P3)."""
-    if not _token_ok(request.headers.get("X-Internal-Token", "")):
-        return Response({"detail": "Sai service token."}, status=401)
+    auth_error = check_internal_token(request)
+    if auth_error is not None:
+        return auth_error
 
     d = request.data if isinstance(request.data, dict) else {}
     bank_txn_id, order_code, amount, received_at, error = _parse_payment_body(d)

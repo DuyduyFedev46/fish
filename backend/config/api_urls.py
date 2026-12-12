@@ -60,6 +60,7 @@ from apps.reports.dashboard_api import DashboardSummaryView
 from apps.sales.customers.api import CustomerViewSet
 from apps.sales.customers.directory_api import CustomerDirectoryViewSet
 from apps.sales.orders.api import SalesOrderViewSet
+from apps.sales.orders.internal_tick import PeriodicTickInternalView
 from apps.common.address_search.shop_api import ShopAddressPlaceView, ShopAddressSearchView
 from apps.common.administrative_units.shop_api import AdministrativeUnitListView
 from apps.sales.orders.shop_api import ShopOrderCreateView, ShopOrderLookupView
@@ -182,6 +183,7 @@ urlpatterns = [
     # P3: IPN Cổng thanh toán SePay (adapter POST /ipn/sepay -> đây), Source.GATEWAY.
     # Path khớp CHÍNH XÁC hằng số DJANGO_IPN_ENDPOINT_PATH ở adapter/app/main.py (P2).
     path("internal/payments/sepay-ipn/", SepayGatewayIpnInternalView.as_view()),
+    path("internal/jobs/periodic-tick/", PeriodicTickInternalView.as_view(), name="internal-jobs-periodic-tick"),
     # S11: contract viết không có "/" cuối — nhận cả hai dạng (router tự có dạng có "/").
     path("sales/orders/<int:pk>/confirm-payment",
          SalesOrderViewSet.as_view({"post": "confirm_payment"})),

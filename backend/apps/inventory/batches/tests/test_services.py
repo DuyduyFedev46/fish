@@ -30,7 +30,7 @@ class BatchServiceTests(InventoryServiceBase):
     def test_allocate_fefo_cung_han_thi_lo_nhap_truoc_ra_truoc(self):
         # F1: hai lô cùng hạn (cùng ngày tạo + 90) -> tiêu chí phụ ngày nhập (BR-BH-05).
         b1 = self._batch(qty="5")
-        b1.received_date = datetime.date(2026, 8, 1)
+        b1.received_date = self.today - datetime.timedelta(days=30)
         b1.status = Batch.Status.SELLING
         b1.save()
         b2 = self._batch(qty="5")
