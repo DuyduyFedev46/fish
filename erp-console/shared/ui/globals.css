@@ -60,6 +60,8 @@ input,textarea{caret-color:var(--accent)}
 .brand{display:flex;align-items:center;gap:var(--space-2-5);min-height:var(--topbar-h);padding:0 var(--space-4)}
 .mark{width:28px;height:28px;border-radius:var(--radius-md);background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
 .mark .mi{font-size:18px}
+.mark.mark-logo{width:32px;height:32px;padding:var(--space-0-5);background:var(--on-accent);border:1px solid var(--border);overflow:hidden}
+.mark.mark-logo img{width:100%;height:100%;object-fit:contain;display:block}
 .brand b{font-size:var(--text-base);font-weight:var(--weight-semibold);display:block;line-height:var(--leading-tight)}
 .brand small{color:var(--ink-3);font-size:var(--text-xs);display:block;line-height:var(--leading-tight)}
 .brand .iconbtn{margin-left:auto;margin-right:calc(-1 * var(--space-2))}
@@ -404,6 +406,7 @@ table.data tbody tr.empty-row td{white-space:normal;border-bottom:1px solid var(
 .lg{display:flex;align-items:center;gap:var(--space-2-5);margin-bottom:var(--space-5)}
 .lg .mark{width:32px;height:32px}
 .lg .mark .mi{font-size:20px}
+.lg .mark.mark-logo{width:44px;height:44px;border-radius:var(--radius-lg)}
 .lg b{font-size:var(--text-md);font-weight:var(--weight-semibold);display:block;line-height:var(--leading-tight)}
 .lg small{color:var(--ink-3);font-size:var(--text-xs);display:block;line-height:var(--leading-tight)}
 .card h1{font-size:var(--text-xl);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);margin:0 0 var(--space-5)}

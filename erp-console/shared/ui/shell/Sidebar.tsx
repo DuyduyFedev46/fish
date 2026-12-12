@@ -4,6 +4,7 @@
 // Dưới 768 px là ngăn kéo (Shell lo mở/đóng); trạng thái thu gọn chỉ có nghĩa ở màn rộng.
 // Mục đang chọn = mục khớp đường dẫn DÀI NHẤT (Shell tính bằng navMatch), mục cha sáng khi đang ở mục con.
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "../Icon";
 import { NAV_SECTIONS, type NavItem } from "@/shared/lib/nav";
@@ -25,6 +26,13 @@ function isActive(current: NavItem | undefined, item: NavItem): boolean {
 }
 
 export function Sidebar({ items, current, collapsed, onToggleCollapsed, open, onCloseDrawer, panelRef }: Props) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  const logoRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const el = logoRef.current;
+    if (el && el.complete && el.naturalWidth === 0) setLogoFailed(true);
+  }, []);
+
   const sections = NAV_SECTIONS.filter((sec) => items.some((i) => i.section === sec));
   const toggleLabel = collapsed ? "Mở rộng menu" : "Thu gọn menu";
   return (
@@ -35,9 +43,20 @@ export function Sidebar({ items, current, collapsed, onToggleCollapsed, open, on
       aria-label="Menu chính"
     >
       <div className="brand">
-        <div className="mark">
-          <Icon name="set_meal" />
-        </div>
+        {!logoFailed && (
+          <div className="mark mark-logo" title={collapsed ? "Cá Về · Vận hành" : undefined}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              ref={logoRef}
+              src="/brand/logo-mark.png"
+              alt={collapsed ? "Cá Về" : ""}
+              width={32}
+              height={32}
+              decoding="async"
+              onError={() => setLogoFailed(true)}
+            />
+          </div>
+        )}
         <div className="brand-name">
           <b>Cá Về</b>
           <small>Vận hành</small>
