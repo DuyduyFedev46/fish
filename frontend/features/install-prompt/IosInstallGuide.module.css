@@ -1,0 +1,83 @@
+.guideBody {
+  display: flex;
+  flex-direction: column;
+}
+
+.mobileClose {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: block;
+}
+
+/* Dưới 768 px, chừa khoảng trống bên phải tiêu đề của BottomSheet để không chạm nút đóng 44×44. */
+@media (max-width: 767px) {
+  :global(div):has(+ :global(div) > .guideBody) {
+    padding-right: var(--space-10);
+  }
+}
+
+/* Từ 768 px, BottomSheet đã tự hiện nút đóng .closeBtn nên ẩn bản di động để không trùng nút. */
+@media (min-width: 768px) {
+  .mobileClose {
+    display: none;
+  }
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-2);
+  overflow: hidden;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.step + .step {
+  border-top: 1px solid var(--border);
+}
+
+.stepBadge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.stepText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stepTitle {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.stepDesc {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}

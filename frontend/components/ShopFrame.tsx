@@ -9,6 +9,8 @@ import { getFooterLinks, getSiteInfo } from "@/features/site/api";
 import type { FooterLinkItem, SiteInfoResponse } from "@/features/site/types";
 import { fallbackStripText, stripTextOf } from "@/features/home/homeBlocks";
 import { loadHomeBanner } from "@/features/home/homeContent";
+import InstallPrompt from "@/features/install-prompt/InstallPrompt";
+import type { InstallPromptContext } from "@/features/install-prompt/promptRules";
 import BottomNav, { type BottomNavTab } from "./BottomNav";
 import ShopFooter, { type FooterLinkEntry } from "./ShopFooter";
 import ShopHeader, { type NavGroup } from "./ShopHeader";
@@ -39,6 +41,8 @@ export interface ShopFrameProps {
   currentGroupSlug?: string;
   /** Nền khung trang: canvas (mặc định) hoặc muted (xám nhạt, trang chủ). */
   tone?: "canvas" | "muted";
+  /** Chế độ gợi ý cài app: default (mặc định), order_paid (đơn đã trả xong), off (ẩn). */
+  installPrompt?: InstallPromptContext;
   children: ReactNode;
 }
 
@@ -58,6 +62,7 @@ export default function ShopFrame({
   onBrandClick,
   currentGroupSlug,
   tone = "canvas",
+  installPrompt = "default",
   children,
 }: ShopFrameProps) {
   const pathname = usePathname() || "/";
@@ -68,6 +73,7 @@ export default function ShopFrame({
   const [groupsLoading, setGroupsLoading] = useState(true);
   // undefined: đang tải; string: tóm tắt CMS (có thể rỗng); null: không có trang hoặc lỗi -> câu dự phòng.
   const [bannerStrip, setBannerStrip] = useState<string | null | undefined>(undefined);
+  const [promptVisible, setPromptVisible] = useState(false);
 
   // Ba nguồn độc lập, gọi song song. Lỗi nguồn nào thì ẩn khối liên quan, không vỡ bố cục (1-03 AC7, 1-05 AC6).
   useEffect(() => {
@@ -140,7 +146,10 @@ export default function ShopFrame({
             : null;
 
   return (
-    <div className={tone === "muted" ? `${s.frame} ${s.muted}` : s.frame}>
+    <div
+      className={tone === "muted" ? `${s.frame} ${s.muted}` : s.frame}
+      data-install-prompt={promptVisible ? "1" : undefined}
+    >
       <a href="#main-content" className={s.skip}>
         Bỏ qua tới nội dung chính
       </a>
@@ -183,6 +192,11 @@ export default function ShopFrame({
         noticeImage={seller?.website_notice_image?.trim() || undefined}
         currentPath={normalized}
         reserveBottomNav={bottomNav}
+      />
+      <InstallPrompt
+        context={installPrompt}
+        hasBottomNav={bottomNav}
+        onVisibilityChange={setPromptVisible}
       />
       {bottomNav ? <BottomNav current={tab} cartCount={lineCount} /> : null}
       <ZaloFloatingButton zaloUrl={zaloUrl ?? ""} hidden={header === "checkout"} />
