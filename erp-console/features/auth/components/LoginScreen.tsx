@@ -2,7 +2,7 @@
 
 // Màn đăng nhập (S7-AC4, S7-AC6).
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/shared/ui/Icon";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
@@ -36,6 +36,13 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   // UI5: nút Đăng nhập không bị tắt khi thiếu ô; bấm thì báo lỗi ngay tại ô trống và đưa focus vào đó.
   const [missing, setMissing] = useState<"u" | "p" | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const logoRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const el = logoRef.current;
+    if (el && el.complete && el.naturalWidth === 0) setLogoFailed(true);
+  }, []);
 
   // Đã đăng nhập sẵn → đi thẳng
   useEffect(() => {
@@ -70,9 +77,20 @@ function LoginForm() {
     <main className="login">
       <form className="card" onSubmit={onSubmit} noValidate>
         <div className="lg">
-          <div className="mark">
-            <Icon name="set_meal" />
-          </div>
+          {!logoFailed && (
+            <div className="mark mark-logo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                ref={logoRef}
+                src="/brand/logo-mark.png"
+                alt=""
+                width={44}
+                height={44}
+                decoding="async"
+                onError={() => setLogoFailed(true)}
+              />
+            </div>
+          )}
           <div>
             <b>Cá Về</b>
             <small>Vận hành</small>

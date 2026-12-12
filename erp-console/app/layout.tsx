@@ -31,6 +31,13 @@ export const metadata: Metadata = {
   title: { default: "Vận hành Cá Về", template: "%s · Vận hành Cá Về" },
   description: "Bảng điều hành nội bộ Cá Về: đơn, tiền, giao hàng, kho theo lô.",
   robots: { index: false, follow: false },
+  icons: {
+    icon: [
+      { url: "/brand/favicon.ico" },
+      { url: "/brand/favicon-64.png", sizes: "64x64", type: "image/png" },
+    ],
+    apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {
