@@ -51,3 +51,19 @@ Tem in nhiệt ở ERP (`erp-console/app/print/label/`) giữ chữ "CÁ VỀ", 
 - Staging: build lại Shop + ERP từ `main` sau khi gộp.
 - Production (Duy đã cho "live"): Shop/ERP bản thật đang build từ `bbb26f0`. **Chỉ ghép commit logo** lên `bbb26f0`
   (nhánh `claude/logo-prod`), build trỏ API production, không kéo các tính năng main chưa duyệt.
+
+## LOGO-2 — Đổi màu web Shop theo màu xanh của logo (Duy 12/12)
+
+Duy: "thêm task đổi màu web qua mã màu xanh của cái logo Lộc mới gửi". Lô riêng, nhánh `claude/web-logo-color`
+(tách từ `claude/logo-that`), không chặn việc đưa logo lên.
+
+| Mã | Given | When | Then |
+|---|---|---|---|
+| COLOR-AC1 màu gốc | Logo `doc/brand/logo-source.jpg` | đo màu chủ đạo | Màu chính của Shop là xanh logo (đo được khoảng `#00709E`, worker đo lại từ ảnh và ghi giá trị chốt) |
+| COLOR-AC2 bảng token | `frontend/app/globals.css`, `DESIGN.md` | đổi nhóm xanh: `accent*`, `focus`, `accent-border`, `brand-deep*`, `brand-mid`, `brand-gradient`, `on-brand-muted`, `surface-tint`… (sáng và tối) | Mọi sắc độ suy ra từ màu logo, cùng một họ màu; màu ngữ nghĩa (`good`, `warn`, `crit`) và màu Zalo giữ nguyên |
+| COLOR-AC3 tương phản | Mọi cặp chữ/nền dùng token xanh | đo | Chữ thường ≥ 4,5:1, chữ lớn và viền điều khiển ≥ 3:1 (WCAG AA); có bảng số đo trong dev notes |
+| COLOR-AC4 không sót | `components/`, `app/`, `features/`, `lib/` | tìm mã xanh cũ (`#1f66d1`, `#0e3a73`, `#154d96`, `#0b2f5e`, `#1a57b5`, `#1a5bc0`…) | Không còn, trừ chỗ được miễn có lý do; e2e G7 vẫn xanh |
+| COLOR-AC5 nhìn thật | Trang chủ, `/shop/`, chi tiết món, giỏ, đặt hàng, trang đơn, `/about/`, `/blog/` | chụp 360 và 1280 trước/sau | Hài hoà với logo, không chỗ nào chìm chữ hay lệch màu |
+| COLOR-AC6 hồi quy | — | lệnh kiểm chứng FE + e2e `general_rules`, `full_flow` | Xanh |
+
+ERP không đổi trong lô này (Duy nói "web"); muốn ERP đồng màu thì làm lô sau.
