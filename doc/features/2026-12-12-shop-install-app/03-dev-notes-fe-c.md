@@ -58,7 +58,13 @@ Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-ap
 
 - Tại `frontend/features/checkout/components/CheckoutScreen.tsx:296-310`, sau khi `createOrder` thành công, trang xoá giỏ, lưu `lookup_token` vào `sessionStorage`, rồi gọi `startCheckoutSession(res.order_code)` và `redirectToGateway(session)` (submit form POST sang cổng) ngay từ `/shop/checkout/` mà chưa chuyển URL khung bên dưới sang `/shop/orders/?code=SO…`.
 - Theo đúng chỉ đạo trong spec, FE-C **không** sửa `CheckoutScreen.tsx`, `gateway.ts` hay `requestId.ts`. Khi chạy Spike 2 trên iPhone thật (khung Safari nhúng phủ trên app `standalone`), QA/Tech Lead cần quan sát bước đóng khung Safari nhúng (bước 4 bảng `02b` §6.4): xem khung app bên dưới đã đi sang cổng/trang đơn hay còn đứng ở `/shop/checkout/`.
-- Lưu ý hồi quy kỳ vọng ở e2e cũ khi chạy đủ bộ sau gộp: vì `CheckoutScreen.tsx:304` gọi `startCheckoutSession` ngay lúc đặt đơn nên máy chủ đã ghi `payment_started_at` (`payment_pending_since` khác `null`). Ở `shop_full_flow.py:183` (và `shop_payment_choice.py:124`), khi kịch bản quay lại `/shop/orders/?code=…` rồi bấm `"Thanh toán"` lần thứ hai, Lớp 2 của S7 sẽ mở hộp hỏi chắc `"Bạn chưa chuyển khoản cho đơn …?"` thay vì tự POST sang cổng ngay.
+
+## Hồi quy do S7
+
+- **Lý do:** Tại `CheckoutScreen.tsx:304`, ngay sau khi tạo đơn thành công, FE gọi `startCheckoutSession(res.order_code)` để mở cổng lần đầu; backend `services.start_checkout` (`backend/apps/sales/payments/services.py:344-346`) ghi `payment_started_at`, nên khi tra đơn máy chủ trả `payment_pending_since` khác `null`. Khi khách (hoặc kịch bản e2e) quay lại `/shop/orders/?code=…` ở màn `D1` (`screen === "payment"`), Lớp 2 của S7 hiện cảnh báo `GatewayReturnNotice`, đổi nút sang `"Thanh toán lại"` và mở hộp hỏi chắc `"Bạn chưa chuyển khoản cho đơn {mã}?"` trước khi cho POST sang cổng lần thứ hai.
+- **Tệp cập nhật (đã xin phép và được điều phối duyệt):**
+  - `frontend/e2e/shop_full_flow.py` (bước 7, quanh dòng `183`): giữ nguyên toàn bộ assert cũ, thêm assert hộp hỏi chắc Lớp 2 S7 xuất hiện đúng câu chữ rồi bấm `"Tôi chưa chuyển, thanh toán"` trước khi kiểm form POST sang cổng.
+  - `frontend/e2e/shop_payment_choice.py` (`ac2_ac4`, quanh dòng `124`): giữ nguyên toàn bộ assert cũ (và giữ nguyên `ac3` nơi mở cổng lần đầu lỗi 503 chưa có `payment_pending_since` nên bấm `"Thanh toán"` vẫn đi thẳng cổng), thêm assert hộp hỏi chắc Lớp 2 S7 và bấm `"Tôi chưa chuyển, thanh toán"`.
 
 ## 3. Lệch thiết kế so với `02b-tech-design.md`
 
