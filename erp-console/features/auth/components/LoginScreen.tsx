@@ -4,6 +4,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { BrandMark } from "@/shared/ui/BrandMark";
 import { Icon } from "@/shared/ui/Icon";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { NAV, canView, homePath, safeNext } from "@/shared/lib/nav";
@@ -70,9 +71,7 @@ function LoginForm() {
     <main className="login">
       <form className="card" onSubmit={onSubmit} noValidate>
         <div className="lg">
-          <div className="mark">
-            <Icon name="set_meal" />
-          </div>
+          <BrandMark />
           <div>
             <b>Cá Về</b>
             <small>Vận hành</small>

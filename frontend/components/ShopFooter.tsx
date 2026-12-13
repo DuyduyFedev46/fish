@@ -57,7 +57,6 @@ export interface ShopFooterProps {
   currentPath?: string;
   /** Chừa chỗ cho thanh điều hướng đáy (điện thoại) để không che nội dung cuối trang. */
   reserveBottomNav?: boolean;
-  logoSrc?: string;
 }
 
 /** Ba link chính sách của F2: đổi trả, quyền riêng tư, thanh toán (lọc theo slug trong href). */
@@ -182,7 +181,7 @@ export default function ShopFooter(props: ShopFooterProps) {
   const isDesktop = useIsDesktop();
   if (props.variant === "compact") return <CompactFooter {...props} />;
 
-  const { seller, hotline, zaloUrl, zaloNumber, facebook, policyLinks, noticeUrl, noticeImage, currentPath, reserveBottomNav, logoSrc } = props;
+  const { seller, hotline, zaloUrl, zaloNumber, facebook, policyLinks, noticeUrl, noticeImage, currentPath, reserveBottomNav } = props;
   const year = currentYearInVietnam();
   // Link thông báo website chỉ nhận https và phải qua isSafeHref.
   const safeNoticeUrl = noticeUrl && /^https:\/\//i.test(noticeUrl.trim()) && isSafeHref(noticeUrl) ? noticeUrl.trim() : undefined;
@@ -210,7 +209,7 @@ export default function ShopFooter(props: ShopFooterProps) {
     <footer className={cx(s.footer, reserveBottomNav && s.reserveNav)}>
       <div className={cx("container", s.top)}>
         <div className={s.intro}>
-          <LogoSlot size={36} tone="brand" src={logoSrc} />
+          <LogoSlot size={36} tone="brand" />
           <p className={s.sentence}>Hải sản cấp đông theo lô, giá tính theo kg, giao tận nhà.</p>
           {/* Điện thoại: hai nút to. */}
           {hotline || zaloUrl ? (
