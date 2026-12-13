@@ -31,6 +31,35 @@
   object-fit: contain;
 }
 
+/* Hình cô bán cá là nét xanh không có bản trắng: trên nền xanh đặt trong ô nền trắng bo góc (LOGO-AC1, AC2). */
+.brand .mark {
+  padding: 2px;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.size28 .mark {
+  width: 28px;
+  height: 28px;
+}
+
+.size30 .mark {
+  width: 30px;
+  height: 30px;
+}
+
+.size36 .mark {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+}
+
+.size40 .mark {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+}
+
 .words {
   display: flex;
   flex-direction: column;

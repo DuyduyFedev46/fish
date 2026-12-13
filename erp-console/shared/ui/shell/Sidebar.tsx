@@ -5,6 +5,7 @@
 // Mục đang chọn = mục khớp đường dẫn DÀI NHẤT (Shell tính bằng navMatch), mục cha sáng khi đang ở mục con.
 
 import Link from "next/link";
+import { BrandMark } from "../BrandMark";
 import { Icon } from "../Icon";
 import { NAV_SECTIONS, type NavItem } from "@/shared/lib/nav";
 
@@ -35,9 +36,7 @@ export function Sidebar({ items, current, collapsed, onToggleCollapsed, open, on
       aria-label="Menu chính"
     >
       <div className="brand">
-        <div className="mark">
-          <Icon name="set_meal" />
-        </div>
+        <BrandMark size={32} alt={collapsed ? "Cá Về" : ""} title={collapsed ? "Cá Về · Vận hành" : undefined} />
         <div className="brand-name">
           <b>Cá Về</b>
           <small>Vận hành</small>

@@ -14,12 +14,12 @@ colors:
   ink: "#17171C"
   ink-2: "#4E4E58"
   ink-3: "#686874"
-  accent: "#1F66D1"
-  accent-hover: "#1A57B5"
-  accent-text: "#1A5BC0"
-  accent-soft: "#EBF2FE"
+  accent: "#00709E"
+  accent-hover: "#005E86"
+  accent-text: "#00628B"
+  accent-soft: "#E7F4FA"
   on-accent: "#FFFFFF"
-  focus: "#1F66D1"
+  focus: "#00709E"
   good: "#157F3D"
   good-soft: "#E9F7EE"
   warn: "#A85A07"
@@ -28,10 +28,15 @@ colors:
   crit-hover: "#A82823"
   crit-soft: "#FCEDEC"
   on-crit: "#FFFFFF"
-  # Shop (token bổ sung 07/10/2026, chỉ có bản light; Shop khoá color-scheme: light)
-  brand-deep: "#0E3A73"
-  brand-deep-hover: "#0A2C59"
-  on-brand-muted: "#D6E4FA"
+  # Shop (token bổ sung, chỉ có bản light; Shop khoá color-scheme: light; họ xanh logo #00709E từ LOGO-2)
+  brand-deep: "#063B54"
+  brand-deep-hover: "#042C3E"
+  brand-mid: "#0A5070"
+  on-brand-muted: "#D0EAF6"
+  surface-tint: "#F1F8FB"
+  surface-warm: "#F7FBFD"
+  border-subtle: "#E2EDF2"
+  accent-border: "#B5DCF0"
   crit-border: "#F2C9C6"
   good-border: "#BFE5CC"
   overlay: "rgba(23,23,28,0.48)"
@@ -48,11 +53,11 @@ colors:
   dark-ink: "#EDEDF0"
   dark-ink-2: "#AEAEB8"
   dark-ink-3: "#9696A1"
-  dark-accent: "#2F6FDB"
-  dark-accent-hover: "#285FC4"
-  dark-accent-text: "#7FB0FA"
-  dark-accent-soft: "#1A2740"
-  dark-focus: "#5B95F2"
+  dark-accent: "#0879A8"
+  dark-accent-hover: "#066790"
+  dark-accent-text: "#6CC7EC"
+  dark-accent-soft: "#112833"
+  dark-focus: "#3BB2E2"
   dark-good: "#5CC98A"
   dark-good-soft: "#15271D"
   dark-warn: "#E3AA4B"
@@ -202,10 +207,9 @@ Chiến lược **Restrained**: 90% là xám trung tính (hơi lạnh), 1 màu n
 
 ### Primary
 
-- **Xanh biển `accent` #1F66D1 / dark #2F6FDB:** nền nút chính, mục menu đang chọn (dạng `accent-soft` + `accent-text`),
-  vòng focus, liên kết. Chữ trắng trên nền accent đạt 5.4:1 (light) và 4.75:1 (dark).
-- `accent-text` (#1A5BC0 / dark #7FB0FA) là màu dành cho **chữ** xanh trên nền sáng/tối; không dùng `accent` làm chữ trong dark.
-- `accent-soft` là nền nhạt cho trạng thái chọn và chip thông tin ("Đang xử lý").
+- **Xanh biển logo `accent` #00709E / dark #0879A8:** lấy trực tiếp từ màu chủ đạo của logo Cá Về (`doc/brand/logo-source.jpg`, RGB 0, 112, 158, hue ≈ 197.5°); dùng làm nền nút chính, mục menu đang chọn (dạng `accent-soft` + `accent-text`), vòng focus, viền nhấn. Chữ trắng trên nền accent đạt 5.51:1 (light) và 4.87:1 (dark).
+- `accent-text` (#00628B / dark #6CC7EC) là màu dành cho **chữ** xanh trên nền sáng/tối (đạt 6.73:1 trên nền trắng, 6.00:1 trên `accent-soft`, và ≥ 7.38:1 trên các nền tối); không dùng `accent` làm chữ trong dark.
+- `accent-soft` (#E7F4FA / dark #112833) là nền nhạt cùng họ xanh logo cho trạng thái chọn và chip thông tin ("Đang xử lý").
 
 ### Neutral
 
@@ -403,9 +407,14 @@ Riêng `--shadow-sm` của Shop (`shop-sm`) là bóng 1 lớp của ô đang ch�
 
 | Token | Giá trị | Dùng cho |
 |---|---|---|
-| `brand-deep` | #0E3A73 | banner trang chủ, footer F1, nút "Tìm" header máy tính |
-| `brand-deep-hover` | #0A2C59 | hover nút "Tìm", hover nút trên nền `brand-deep` |
-| `on-brand-muted` | #D6E4FA | chữ phụ trên `brand-deep` và trên `ink` (toast) |
+| `brand-deep` | #063B54 | banner trang chủ, header, footer F1, nút "Tìm" header máy tính (`--brand-deep-rgb: 6, 59, 84` cho lớp phủ/bóng) |
+| `brand-deep-hover` | #042C3E | dải đầu trang, dải pháp lý footer, hover nút "Tìm" và nút trên nền `brand-deep` (`--brand-deep-hover-rgb: 4, 44, 62`) |
+| `brand-mid` | #0A5070 | điểm sáng của `--brand-gradient`, viền ngăn trên nền `brand-deep`, viên giỏ hàng header |
+| `on-brand-muted` | #D0EAF6 | chữ phụ trên `brand-deep`/`brand-mid` (≥ 7.01:1) và trên `ink` (toast, 14.27:1) |
+| `surface-tint` | #F1F8FB | nền dải/khối nhấn dịu cùng họ xanh logo |
+| `surface-warm` | #F7FBFD | nền rất nhạt cho chân trang rút gọn F2, mục điều hướng đang chọn |
+| `border-subtle` | #E2EDF2 | viền mảnh phân vùng trên nền sáng của Shop |
+| `accent-border` | #B5DCF0 | viền hộp thông tin và thẻ có nền `surface-tint`/`accent-soft` |
 | `crit-border` | #F2C9C6 | viền khối tóm tắt lỗi |
 | `good-border` | #BFE5CC | viền SuccessBanner máy tính |
 | `overlay` | rgba(23,23,28,0.48) | lớp phủ dialog, sheet |

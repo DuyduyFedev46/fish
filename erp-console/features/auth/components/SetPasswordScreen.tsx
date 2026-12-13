@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Icon } from "@/shared/ui/Icon";
+import { BrandMark } from "@/shared/ui/BrandMark";
 import { Loading } from "@/shared/ui/StateBox";
 import { homePath } from "@/shared/lib/nav";
 import { MSG } from "@/shared/lib/messages";
@@ -36,9 +36,7 @@ export function SetPasswordScreen() {
     <main className="login setpw">
       <div className="card">
         <div className="lg">
-          <div className="mark">
-            <Icon name="set_meal" />
-          </div>
+          <BrandMark />
           <div>
             <b>Cá Về</b>
             <small>Vận hành</small>

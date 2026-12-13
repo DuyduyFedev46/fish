@@ -6,6 +6,9 @@ Sửa lỗi QA lần 2 (2026-09-24) — phần tài khoản · BR-PQ-19.
 - B3: người còn cờ `must_change_password` (is_staff) không dùng được Django Admin — trang báo
   đặt mật khẩu qua ERP; đăng xuất Admin vẫn được. Superuser không bị ép.
 """
+from unittest import skipUnless
+
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
 
@@ -33,6 +36,7 @@ class B4SamePasswordTests(S48Base):
         self.assertEqual(client.get("/api/auth/me/").status_code, 200)
 
 
+@skipUnless(settings.ADMIN_ENABLED, "Django Admin đang tắt")
 class B3AdminTests(TestCase):
     def setUp(self):
         self.kho1 = staff_user("kho1", roles.WAREHOUSE_STAFF)
@@ -70,6 +74,7 @@ class B3AdminTests(TestCase):
         self.assertEqual(self.client.get("/admin/").status_code, 200)
 
 
+@skipUnless(settings.ADMIN_ENABLED, "Django Admin đang tắt")
 class R7AdminMiddlewarePrefixTests(TestCase):
     """R7 (code review): middleware B3 không reverse() mỗi request — prefix admin tính một lần."""
 

@@ -90,7 +90,7 @@ Ba bước cùng mở mới có hiệu lực: biến môi trường (bảng trê
 (`system.auto_confirm_exact_match` cho DW-26). Đặt nhầm `AI_PRODUCTION_READY=1` trên production là lỗi cấu hình nghiêm trọng: kiểm lại sau mỗi lần `gcloud run services update`.
 
 ### Lịch chạy các job (management command)
-Cơ chế giống `cancel_expired_orders`/`update_batch_status`: Cloud Run Job + Cloud Scheduler (production không có Celery/Redis). Không có endpoint HTTP kích job.
+Cơ chế giống `cancel_expired_orders`/`update_batch_status`: Cloud Run Job + Cloud Scheduler (production không có Celery/Redis). **Từ 12/12/2026 (Duy duyệt F1) có một endpoint nội bộ duy nhất** `POST /api/internal/jobs/periodic-tick/` (header `X-Internal-Token` = `INTERNAL_SERVICE_TOKEN`, chỉ huỷ đơn quá TTL, trả `{ok, cancelled}`) để Cloud Scheduler gọi thẳng vào API: vừa dọn đơn, vừa giữ API ấm và Supabase không bị pause. Các job khác vẫn là Cloud Run Job.
 Bảng dưới là **khuyến nghị**; tạo job và lịch thật là việc deploy do Duy duyệt, chưa tạo trong lô này.
 
 | Job | Lệnh | Tần suất khuyến nghị | Staging | Production |
@@ -285,3 +285,17 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   `quyen-rieng-tu` vì trang đã sửa tay trên staging (cùng 12 trang khác) → trang chính sách staging còn đoạn Google; khi bật key thì
   sửa đoạn đó ở màn Nội dung ERP (câu ở `05-phap-ly.md` §1.2c-A) hoặc Duy cho chạy `--overwrite` (ghi đè cả 13 trang). Chưa đặt
   `VIETMAP_API_KEY` (chờ Duy đăng ký). QA tổng (Opus) chạy sau khi có key.
+- **2026-12-12 — Tối ưu chi phí lô 1 (TICK-01) lên staging** (commit gộp `main`): image `api:v32`, revision `cangca-api-staging-00032-qmx` (rollback: `00031-5mq`/v31; không migration). Thêm `POST /api/internal/jobs/periodic-tick/`. Smoke staging: không token 401, token sai 401, GET 405, token đúng 200 `{ok:true,cancelled:3}` (dọn 3 đơn thử quá TTL), catalog 200. Test `main` tuần tự 4192 OK. **Production chưa đổi**: chờ Duy duyệt, rồi deploy v32 và đổi đích `cangca-ttl-trigger` sang gọi HTTP kèm header token (giữ Cloud Run Job `cangca-ttl` để quay lại). Cũng 12/12: bật lại 6 lô hàng production + dời hạn staging/production tới 12/06/2027 (AuditLog `reopen_batch_extend_expiry`); đặt ngân sách GCP 300.000 VND/tháng (trước đó 25 VND).
+- **2026-12-13 — Production v32 → v33 (Duy duyệt gói (a) + khoá `/admin/`), giữ API ấm**:
+  - Migrate production chạy trước bằng job `cangca-migrate` (image v32, SA `cangca-runtime-prod`, secret `cangca-prod-*`), chỉ thêm, v28 vẫn chạy được.
+  - **Sự cố ~1–2 phút**: revision `cangca-api-00013-m6p` (v32 + `DJANGO_ADMIN_ENABLED=0`) trả 500 mọi request do middleware
+    BR-PQ-19 `reverse("admin:logout")` khi admin không gắn URL. Quay ngay về `00012-cp6`/v28 + adapter `00006-jms`.
+  - Tạm chạy v32 không khoá admin (`00014-pw7`) + adapter v5 `00007-2vb`. Sửa lỗi ở `doc/features/2026-12-13-admin-off-500/`
+    (QA APPROVED), image `api:v33`: staging `cangca-api-staging-00033-f8l` (cũng khoá admin), production `cangca-api-00015-g6x`
+    với `DJANGO_ADMIN_ENABLED=0` (rollback: `00014-pw7`/v32 mở admin). Smoke: site-info/catalog 200, `/admin/` 404, `/api/auth/me/` 401, đăng nhập sai 400, 0 lỗi 5xx.
+  - Jobs `cangca-ttl`, `cangca-batch-status` lên v32 + SA `cangca-runtime-prod` + secret. `cangca-ttl-trigger` đổi sang
+    **HTTP POST `/api/internal/jobs/periodic-tick/` mỗi 10 phút** (header `X-Internal-Token`, giờ VN) — vừa huỷ đơn quá TTL vừa giữ API ấm; chạy thử 200.
+    Quay lại cách cũ: đổi trigger về gọi job `cangca-ttl:run` (job vẫn giữ).
+- **2026-12-13 — Logo thật Cá Về**: staging Shop + ERP build từ `main` `8edc771` (logo + màu web xanh logo `#00709E`, `NEXT_PUBLIC_SITE_URL=https://cangca-loc-staging.web.app`).
+  Production Shop + ERP build từ nhánh `claude/logo-prod` (`bbb26f0` + 5 commit logo, **không** có màu mới — chờ Duy duyệt màu),
+  `NEXT_PUBLIC_SITE_URL=https://cangca-loc.web.app`. Kiểm: e2e general_rules 168/0, full_flow 135/0, ERP 1394 test; Chromium thật 360 + 1280: 0 ảnh vỡ, 0 lỗi console, `og:image` đúng.
