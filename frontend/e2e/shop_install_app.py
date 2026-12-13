@@ -138,8 +138,8 @@ def check_manifest_and_head(browser):
         "els => els.map(e => (e.getAttribute('content') || '').toUpperCase())",
     )
     R.ok(
-        "S1-AC3 <head> có meta theme-color đúng màu nhấn thương hiệu",
-        any(c == "#" + "1F66D1" for c in theme_colors),
+        "S1-AC3 <head> có meta theme-color đúng màu nhấn xanh logo #00709E",
+        any(c == "#" + "00709E" for c in theme_colors),
         theme_colors,
     )
 
@@ -175,10 +175,12 @@ def check_manifest_and_head(browser):
         (status, ctype),
     )
     R.ok(
-        "S1-AC1 manifest đúng start_url='/', scope='/', display='standalone'",
+        "S1-AC1/AC3 manifest đúng start_url='/', scope='/', display='standalone', theme_color='#00709E', background_color='#FFFFFF'",
         manifest.get("start_url") == "/"
         and manifest.get("scope") == "/"
-        and manifest.get("display") == "standalone",
+        and manifest.get("display") == "standalone"
+        and (manifest.get("theme_color") or "").upper() == "#" + "00709E"
+        and (manifest.get("background_color") or "").upper() == "#FFFFFF",
         manifest,
     )
     short_name = manifest.get("short_name") or ""
