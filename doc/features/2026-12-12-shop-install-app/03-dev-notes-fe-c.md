@@ -1,4 +1,4 @@
-# Ghi chú thực hiện FE-C — S7 chống trả tiền hai lần & bộ e2e `install_app`
+# Ghi chú thực hiện FE-C — S7 chống trả tiền hai lần, gộp màu logo & bộ e2e `install_app`
 
 ```mermaid
 flowchart TD
@@ -16,7 +16,7 @@ flowchart TD
 
 ## 1. Phạm vi đã thực hiện (FE-C)
 
-Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-app/02b-tech-design.md` (§6.2, §6.3, §9 FE-C, mục **Điều phối chốt 12/12**) và bảng câu chữ `02a-ux-flow.md` (§3.5, §4 `C-15…C-17`). Không thêm package, không sửa backend, không sửa `gateway.ts`, `orderState.ts`, `lookupToken.ts`, `requestId.ts`, `CheckoutScreen.tsx`.
+Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-app/02b-tech-design.md` (§6.2, §6.3, §9 FE-C, mục **Điều phối chốt 12/12**), bảng câu chữ `02a-ux-flow.md` (§3.5, §4 `C-15…C-17`), và chỉ đạo gộp `origin/main` (`4651691`) ngày 13/12. Không thêm package, không sửa backend, không sửa `gateway.ts`, `orderState.ts`, `lookupToken.ts`, `requestId.ts`, `CheckoutScreen.tsx`.
 
 ### 1.1 S7 — Ba lớp chống trả hai lần & quay về từ cổng (`BR-TT-13`, `BR-TT-19`, `BR-BH-33`, `BR-BH-34`, bất biến 9)
 
@@ -39,20 +39,23 @@ Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-ap
   - **Gợi ý cài trên trang đơn**: truyền `installPrompt={orderInstallPromptContext(screen, phase)}` (và `installPrompt="off"` ở `OrderFallback`) xuống `ShopFrame`.
 - **`frontend/features/checkout/README.md`**: cập nhật sơ đồ Mermaid và danh mục tệp.
 
-### 1.2 Kiểm thử thuần & bộ E2E `install_app`
+### 1.2 Gộp nhánh lô + `origin/main` và đồng bộ họ màu xanh logo `#00709E` (điều phối giao 13/12)
+
+- Gộp `origin/claude/gallant-ptolemy-rm8p7i` (`5cb1988`, đã có FE-A + FE-B) rồi gộp `origin/main` (`4651691`, đã có logo thật `/brand/*` và họ màu xanh logo `#00709E`).
+- **`frontend/app/layout.tsx`**: giải quyết xung đột giữ trọn cả hai nhánh — `SITE_METADATA_BASE`, `icons` (`/brand/favicon.ico`, `/brand/favicon-64.png`, `/brand/apple-touch-icon.png`), `openGraph` từ `main` VÀ `manifest`, `appleWebApp` (khi `PWA_ENABLED`), `viewport.themeColor = THEME_COLOR`, `<PwaRegister />` của lô cài app.
+- **`frontend/features/pwa/config.ts`**: đặt `export const THEME_COLOR = "#00709E"` (khớp `--accent: #00709e` trong `frontend/app/globals.css`).
+- **`frontend/public/manifest.webmanifest` & `frontend/public/manifest.staging.webmanifest`**: đổi `theme_color` sang `"#00709E"`, giữ `background_color` `"#FFFFFF"` và 3 biểu tượng `/brand/icon-192.png`, `/brand/icon-512.png`, `/brand/icon-maskable-512.png`.
+- **`frontend/public/offline/index.html`** (điều phối duyệt sửa bổ sung): đồng bộ `<meta name="theme-color" content="#00709E">` và các biến CSS nội tuyến `--accent: #00709e`, `--accent-hover: #005e86`, `--brand-deep: #063b54`, `--focus: #00709e` theo đúng `frontend/app/globals.css`.
+- **`frontend/scripts/check-pwa-build.mjs`** (điều phối duyệt sửa bổ sung): đọc `THEME_COLOR` từ một nguồn duy nhất `features/pwa/config.ts`, đối chiếu với `--accent` trong `app/globals.css`, rồi kiểm đồng nhất trên `out/index.html`, `out/offline/index.html`, `out/manifest.webmanifest` và `out/manifest.staging.webmanifest` (không gắn cứng mã màu hex trong script kiểm).
+
+### 1.3 Kiểm thử thuần & bộ E2E `install_app`
 
 - **`frontend/scripts/test-gateway-return.mjs`** (mới): 41 ca kiểm hàm thuần trong `gatewayReturn.ts`.
 - **`frontend/e2e/run_shop_e2e.py`**:
   - Thêm suite `"install_app"` vào `SUITES`.
   - Truyền `NEXT_PUBLIC_PWA_MODE=staging` vào `api_env` khi build để mọi suite chạy trên bản có lớp chạy nền (bắt hồi quy).
   - Khai MIME `.webmanifest` → `application/manifest+json; charset=utf-8` trên `StaticHandler`.
-- **`frontend/e2e/shop_install_app.py`** (mới): phủ đủ 6 nhóm theo `02b` §9 FE-C và đường biểu tượng `/brand/*` theo mục **Điều phối chốt (12/12)**:
-  1. `<head>` & `manifest.staging.webmanifest` (`start_url`, `scope`, `display`, `short_name` ≤ 12 ký tự, 3 biểu tượng `/brand/icon-192.png`, `/brand/icon-512.png`, `/brand/icon-maskable-512.png`, không chứa `cangca`/`Lộc`, `erp-console/out` không có manifest/`sw.js`).
-  2. Đăng ký lớp chạy nền scope `/`, chuyển hướng `/shop/orders?code=…` → `/shop/orders/?code=…` khi có SW, và `service_workers="block"` sạch lỗi console (`S1-AC8`).
-  3. Đi luồng đặt đơn + tra đơn có SW: `Cache Storage` chỉ chứa `shop-offline-v*` với đúng `{"/offline/", "/brand/icon-192.png"}`, 0 `/api/`, 0 trang đơn, 0 PII ở storage/URL/console/cache, 0 request bên thứ ba.
-  4. Màn mất mạng `/offline/` + kiểm cắt mạng điều hướng `/shop/`, `/shop/orders/?code=…`, `/shop/checkout/` và bấm `"Thử lại"` khi có mạng lại.
-  5. Gợi ý cài ở 360 px: Android Chrome (lần 1 ẩn, lần 2 hiện, giỏ/checkout/đơn chờ tiền ẩn, `"Để sau"` ẩn ngày 29 & hiện lại ngày 31 bằng `clock.set_fixed_time`, đơn đã trả hiện ngay lần 1, `"Cài"` đồng ý ẩn vĩnh viễn), Safari iPhone (sheet 3 bước, Esc, `"Đã thêm"`), Chrome iPhone, Zalo/Facebook, chuỗi UA lạ, máy tính 1280 px, chế độ `standalone`.
-  6. S7 ở cả `360 px` và `1280 px`: đơn chưa mở cổng vs đơn đã có `payment_pending_since`, cảnh báo `GatewayReturnNotice`, nút `"Kiểm tra lại"`, hộp hỏi chắc (bẫy focus, Esc, nhánh `"Tôi chưa chuyển"` và nhánh `"Tôi đã chuyển"` sang `D3`), `pageshow` persisted tự chuyển sang đơn đã trả khi tiền về, và `AppReturnHint` (`C-15`, `C-16`, `C-17`) trên Safari iPhone thiếu mã phiên + chụp ảnh giao diện tại `frontend/e2e/shots/install-app-c/`.
+- **`frontend/e2e/shop_install_app.py`** (mới): phủ đủ 6 nhóm theo `02b` §9 FE-C, biểu tượng `/brand/*` và màu `#00709E`.
 
 ## 2. Ghi nhận cho Spike thanh toán trên máy thật (02a §9.1.4 & 02b §6.4)
 
@@ -65,14 +68,11 @@ Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-ap
 - **Tệp cập nhật (đã xin phép và được điều phối duyệt):**
   - `frontend/e2e/shop_full_flow.py` (bước 7, quanh dòng `183`): giữ nguyên toàn bộ assert cũ, thêm assert hộp hỏi chắc Lớp 2 S7 xuất hiện đúng câu chữ rồi bấm `"Tôi chưa chuyển, thanh toán"` trước khi kiểm form POST sang cổng.
   - `frontend/e2e/shop_payment_choice.py` (`ac2_ac4`, quanh dòng `124`): giữ nguyên toàn bộ assert cũ (và giữ nguyên `ac3` nơi mở cổng lần đầu lỗi 503 chưa có `payment_pending_since` nên bấm `"Thanh toán"` vẫn đi thẳng cổng), thêm assert hộp hỏi chắc Lớp 2 S7 và bấm `"Tôi chưa chuyển, thanh toán"`.
-- **Tách hằng `THEME_COLOR` để khớp luật G7 (điều phối giao bổ sung sau khi FE-A gộp):**
-  - `frontend/features/pwa/config.ts`: thêm `export const THEME_COLOR = "#1F66D1"` (không đổi chữ ký cũ).
-  - `frontend/app/layout.tsx`: dùng `THEME_COLOR` cho `viewport.themeColor` thay vì mã hex trực tiếp trong `app/`.
   - `frontend/e2e/shop_general_rules.py` (luật G7): miễn trừ đúng một tệp `features/pwa/config.ts` (ngoài `app/globals.css`) kèm chú thích lý do thẻ `<meta name="theme-color">` và tệp mô tả app bắt buộc mã màu chữ, không nhận biến CSS.
 
 ## 3. Lệch thiết kế so với `02b-tech-design.md`
 
-- **Không có lệch kỹ thuật so với `02b`.**
+- **Không có lệch kỹ thuật so với `02b` + các chỉ đạo cập nhật của điều phối (12–13/12).**
 - Về câu chữ trong `AppReturnHint`: điều kiện kích hoạt lấy nguyên hợp đồng `02b` §6.2 (`result !== null && !isStandalone() && (hasLaunchedAsApp() || isIOS())`), còn nội dung chữ dùng bảng câu chữ đã chuẩn hoá `C-15`, `C-16`, `C-17` của `02a-ux-flow.md` §4 (đều chứa cụm `"Bạn có thể quay lại app Cá Về trên màn hình chính"` khớp `02-stories.md` `S7-AC3`).
 
 ## 4. API ngoài đã đối chiếu nguồn (`file:line`)
@@ -84,23 +84,36 @@ Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-ap
 - Next.js 15.5.29 (`frontend/node_modules/next/`):
   - `useSearchParams`: `dist/client/components/navigation.d.ts:24`.
   - `useRouter`: `dist/client/components/navigation.d.ts:62`.
+  - `Metadata` / `Viewport`: `dist/lib/metadata/types/metadata-interface.d.ts:241,253,341,590-611`.
 - TypeScript 5 (`frontend/node_modules/typescript/lib/`):
   - `ts.transpileModule`: `typescript.d.ts:11397`.
   - `Document.visibilityState`: `lib.dom.d.ts:10061`.
   - `PageTransitionEvent.persisted`: `lib.dom.d.ts:22541-22547`.
 - Python 3.11 stdlib & Playwright Python (`/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/`):
-  - `SimpleHTTPRequestHandler.extensions_map` / `send_head`: `http/server.py` (kiểm bằng `inspect.getsource`).
+  - `SimpleHTTPRequestHandler.extensions_map` / `send_head`: `http/server.py`.
   - `BrowserContext.clock` & `Clock.set_fixed_time`: `site-packages/playwright/sync_api/_generated.py:12816` và `:7055`.
   - `BrowserContext.set_offline`: `site-packages/playwright/sync_api/_generated.py:13070`.
   - `BrowserContext.add_init_script`: `site-packages/playwright/sync_api/_generated.py:13083`.
   - `Browser.new_context(..., service_workers=...)`: `site-packages/playwright/sync_api/_generated.py:14117`.
 
-## 5. Kết quả kiểm chứng và ảnh chụp giao diện
+## 5. Kết quả kiểm chứng và ảnh chụp giao diện (`360 + 1280`)
 
-- Trước khi gộp FE-A và FE-B:
-  - `node scripts/test-gateway-return.mjs`: `41/41 đạt`.
-  - `node scripts/test-order-state.mjs`: `101/101 đạt`.
-  - `npx tsc --noEmit` & `NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build` (với bản tạm đúng chữ ký hợp đồng `displayMode.ts` và `ShopFrame.installPrompt`, không commit): xanh.
-  - `python3 scripts/check_naming.py`: `OK - không phát sinh mới`.
-- Sau khi gộp FE-A và FE-B (cập nhật ở lượt chạy e2e cuối):
-  - Chờ điều phối báo FE-A và FE-B đã gộp để chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow --suite install_app` và xuất bộ ảnh `360 + 1280` vào `frontend/e2e/shots/install-app-c/`.
+- `grep -rnIi --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=out "1f66d1\|0e3a73\|1a57b5" frontend/`: **0 kết quả**.
+- `cd frontend && npm ci && npx tsc --noEmit`: sạch, 0 lỗi.
+- `node scripts/test-gateway-return.mjs`: **41/41 đạt**.
+- `node scripts/test-order-state.mjs`: **101/101 đạt**.
+- `node scripts/test-install-prompt.mjs`: **73/73 đạt**.
+- `check-pwa-build.mjs --mode off` và `check-pwa-build.mjs --mode staging`: đều **XANH**.
+- `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow --suite install_app`:
+  - `PASS  general_rules: 205 đạt, 0 lỗi, 1 bỏ qua`
+  - `PASS  full_flow: 137 đạt, 0 lỗi, 0 bỏ qua`
+  - `PASS  install_app: 68 đạt, 0 lỗi, 1 bỏ qua` (ca cắt mạng trực tiếp qua `set_offline` trên loopback Service Worker được đánh `SKIP` kèm ghi chú rõ để QA kiểm tay bằng DevTools Offline theo đúng `02b` §9 mục 4; trang `/offline/` và `Cache Storage` đã kiểm `PASS`).
+- `python3 frontend/e2e/shop_logo_fallback.py`: **PASS** (`25/25` lượt trên mọi route `/` · `/about/` · `/shop/cart/` · `/shop/checkout/` ở cả `1280 px` và `360 px`, 0 ảnh vỡ).
+- `python3 scripts/check_naming.py`: **OK** — không phát sinh vi phạm mới.
+- Bộ ảnh `360 px` và `1280 px` (dữ liệu 100% giả, nằm tại `frontend/e2e/shots/install-app-c/`, đã gitignore, không commit):
+  - `s7-repay-warning-360.png`, `s7-repay-warning-1280.png` — màn `D1` đã có `payment_pending_since`, hiện `GatewayReturnNotice` và nút `"Thanh toán lại"`.
+  - `s7-repay-dialog-360.png`, `s7-repay-dialog-1280.png` — hộp hỏi chắc Lớp 2 `"Bạn chưa chuyển khoản cho đơn …?"`.
+  - `s7-pending-after-confirm-360.png`, `s7-pending-after-confirm-1280.png` — màn chờ xác nhận tiền `D3` sau khi chọn `"Tôi đã chuyển, chờ kiểm tra"`.
+  - `s7-app-return-form-success-360.png`, `s7-app-return-form-success-1280.png` — `AppReturnHint` `C-15` trên `LookupForm` khi thiếu mã phiên (`result=success`).
+  - `s7-app-return-form-cancel-360.png`, `s7-app-return-form-cancel-1280.png` — `AppReturnHint` `C-16` trên `LookupForm` (`result=cancel`).
+  - `s7-app-return-loaded-360.png`, `s7-app-return-loaded-1280.png` — `AppReturnHint` `C-17` gọn trên trang đơn sau khi tra đúng SĐT.

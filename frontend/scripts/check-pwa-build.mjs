@@ -56,6 +56,32 @@ function readRequiredText(relPath) {
   return readFileSync(fullPath, "utf8");
 }
 
+function readSourceThemeColor() {
+  const configPath = join(rootDir, "features/pwa/config.ts");
+  if (!existsSync(configPath)) {
+    fail("thiếu tệp nguồn features/pwa/config.ts để đọc THEME_COLOR");
+    return null;
+  }
+  const configText = readFileSync(configPath, "utf8");
+  const match = /export\s+const\s+THEME_COLOR\s*=\s*["'](#[0-9A-Fa-f]{6})["']/.exec(configText);
+  if (!match) {
+    fail("features/pwa/config.ts thiếu hằng THEME_COLOR dạng mã màu 6 ký tự");
+    return null;
+  }
+  const themeColor = match[1].toUpperCase();
+  const globalsPath = join(rootDir, "app/globals.css");
+  if (existsSync(globalsPath)) {
+    const globalsText = readFileSync(globalsPath, "utf8");
+    const accentMatch = /--accent:\s*(#[0-9A-Fa-f]{6})\s*;/.exec(globalsText);
+    if (accentMatch && accentMatch[1].toUpperCase() !== themeColor) {
+      fail(`THEME_COLOR (${themeColor}) lệch với --accent (${accentMatch[1].toUpperCase()}) trong app/globals.css`);
+    }
+  }
+  return themeColor;
+}
+
+const expectedThemeColor = readSourceThemeColor();
+
 // 1. Kiểm mọi chế độ: sw.js, offline/index.html, và hai tệp mô tả không chứa từ cấm.
 const swText = readRequiredText("sw.js");
 if (swText !== null) {
@@ -74,6 +100,15 @@ if (offlineHtml !== null) {
   if (!/name=["']robots["'][^>]*content=["']noindex["']|content=["']noindex["'][^>]*name=["']robots["']/i.test(offlineHtml)) {
     fail("out/offline/index.html thiếu thẻ meta robots noindex");
   }
+  if (expectedThemeColor) {
+    const offlineThemeRe = new RegExp(
+      `<meta[^>]+(?:name=["']theme-color["'][^>]+content=["']${expectedThemeColor}["']|content=["']${expectedThemeColor}["'][^>]+name=["']theme-color["'])`,
+      "i"
+    );
+    if (!offlineThemeRe.test(offlineHtml)) {
+      fail(`out/offline/index.html thiếu <meta name="theme-color" content="${expectedThemeColor}">`);
+    }
+  }
 }
 
 const allManifestFiles = ["manifest.webmanifest", "manifest.staging.webmanifest"];
@@ -84,7 +119,10 @@ for (const relPath of allManifestFiles) {
   if (rawText.includes("Lộc")) fail(`out/${relPath} chứa tên riêng 'Lộc'`);
   if (/\bLOGO\b/.test(rawText)) fail(`out/${relPath} chứa chữ giữ chỗ 'LOGO'`);
   try {
-    JSON.parse(rawText);
+    const parsed = JSON.parse(rawText);
+    if (expectedThemeColor && String(parsed.theme_color || "").toUpperCase() !== expectedThemeColor) {
+      fail(`out/${relPath}: theme_color (${parsed.theme_color}) phải khớp THEME_COLOR (${expectedThemeColor})`);
+    }
   } catch (err) {
     fail(`out/${relPath} không phải JSON hợp lệ: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -93,11 +131,14 @@ for (const relPath of allManifestFiles) {
 // 2. Kiểm out/index.html theo từng chế độ.
 const indexHtml = readRequiredText("index.html");
 if (indexHtml !== null) {
-  const hasThemeColor =
-    /<meta[^>]+name=["']theme-color["'][^>]+content=["']#1f66d1["']/i.test(indexHtml) ||
-    /<meta[^>]+content=["']#1f66d1["'][^>]+name=["']theme-color["']/i.test(indexHtml);
-  if (!hasThemeColor) {
-    fail("out/index.html thiếu <meta name=\"theme-color\" content=\"#1F66D1\">");
+  if (expectedThemeColor) {
+    const themeColorRe = new RegExp(
+      `<meta[^>]+(?:name=["']theme-color["'][^>]+content=["']${expectedThemeColor}["']|content=["']${expectedThemeColor}["'][^>]+name=["']theme-color["'])`,
+      "i"
+    );
+    if (!themeColorRe.test(indexHtml)) {
+      fail(`out/index.html thiếu <meta name="theme-color" content="${expectedThemeColor}">`);
+    }
   }
 
   if (mode === "off") {
@@ -145,8 +186,8 @@ if (indexHtml !== null) {
         if (manifest.display !== "standalone") {
           fail(`${activeManifestRel}: display phải là "standalone" (hiện là ${manifest.display})`);
         }
-        if (String(manifest.theme_color || "").toUpperCase() !== "#1F66D1") {
-          fail(`${activeManifestRel}: theme_color phải là "#1F66D1"`);
+        if (expectedThemeColor && String(manifest.theme_color || "").toUpperCase() !== expectedThemeColor) {
+          fail(`${activeManifestRel}: theme_color phải khớp THEME_COLOR "${expectedThemeColor}"`);
         }
         if (String(manifest.background_color || "").toUpperCase() !== "#FFFFFF") {
           fail(`${activeManifestRel}: background_color phải là "#FFFFFF"`);

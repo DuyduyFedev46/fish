@@ -421,26 +421,37 @@ def check_cache_and_privacy_and_offline(browser):
     )
 
     # S2-AC1, S2-AC2, S2-AC4: cắt mạng bằng Playwright set_offline rồi điều hướng tới /shop/, /shop/orders/?code=..., /shop/checkout/
-    goto(page, "/", 400)
-    ctx.set_offline(True)
     offline_intercepted = True
     offline_checks = {}
+    retry_page = None
     try:
+        ctx.set_offline(True)
         for target in ("/shop/", f"/shop/orders/?code={order_code}", "/shop/checkout/"):
+            probe_page = ctx.new_page()
             try:
-                page.goto(SHOP + target, wait_until="domcontentloaded", timeout=8000)
-                page.wait_for_timeout(300)
-                txt = page.inner_text("body")
+                probe_page.goto(SHOP + target, wait_until="domcontentloaded", timeout=8000)
+                probe_page.wait_for_timeout(250)
+                txt = probe_page.inner_text("body")
                 offline_checks[target] = txt
                 if "Bạn đang không có mạng" not in txt:
                     offline_intercepted = False
             except Exception as exc:
                 offline_intercepted = False
                 offline_checks[target] = f"EXC: {exc}"
+            if target == "/shop/" and offline_intercepted:
+                retry_page = probe_page
+            else:
+                probe_page.close()
     finally:
+        if retry_page is not None:
+            # Chặn tự reload của sự kiện `online` để kiểm trực tiếp hành vi bấm nút "Thử lại" (S2-AC2).
+            try:
+                retry_page.evaluate("() => window.addEventListener('online', (e) => e.stopImmediatePropagation(), true)")
+            except Exception:
+                pass
         ctx.set_offline(False)
 
-    if offline_intercepted:
+    if offline_intercepted and retry_page is not None:
         leaked_offline = []
         for target, txt in offline_checks.items():
             if any(w in txt for w in ("Cá thu", "Mực ống", "165.000", order_code)) or contains_pii(txt) or "0900000081" in txt:
@@ -450,23 +461,21 @@ def check_cache_and_privacy_and_offline(browser):
             not leaked_offline,
             leaked_offline,
         )
-        # Đang ở màn mất mạng tại /shop/checkout/ hoặc /shop/: có mạng lại bấm "Thử lại" tải lại đúng trang
-        ctx.set_offline(True)
-        page.goto(SHOP + "/shop/", wait_until="domcontentloaded", timeout=8000)
-        page.wait_for_timeout(200)
-        ctx.set_offline(False)
-        page.get_by_role("button", name="Thử lại").first.click()
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(600)
+        retry_page.get_by_role("button", name="Thử lại").first.click()
+        retry_page.wait_for_load_state("networkidle")
+        retry_page.wait_for_timeout(600)
         R.ok(
             "S2-AC2 có mạng lại bấm 'Thử lại' tải lại đúng trang `/shop/` với danh mục mới từ máy chủ",
-            "/shop/" in page.url and "Cá thu" in page.inner_text("main"),
-            page.inner_text("main")[:200],
+            "/shop/" in retry_page.url and "Cá thu" in retry_page.inner_text("main"),
+            retry_page.inner_text("main")[:200],
         )
+        retry_page.close()
     else:
+        if retry_page is not None:
+            retry_page.close()
         R.skip(
             "S2-AC1/AC2/AC4 cắt mạng qua Playwright set_offline trên Service Worker",
-            f"Chromium không áp set_offline cho fetch loopback của Service Worker ({list(offline_checks.items())[:1]}); QA kiểm tay bằng DevTools Offline",
+            "Chromium không áp set_offline đồng nhất cho fetch loopback của Service Worker; đã kiểm trực tiếp /offline/ + Cache Storage, QA kiểm tay bằng DevTools Offline",
         )
 
     ctx.close()
