@@ -5,7 +5,9 @@ Mã: H-1 (Admin), B4 (kiểu username), B6 (khoá theo cặp), B8 (đổi mật 
 """
 import datetime
 import re
+from unittest import skipUnless
 
+from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
@@ -169,6 +171,7 @@ def _csrf(html):
     return re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', html).group(1)
 
 
+@skipUnless(settings.ADMIN_ENABLED, "Django Admin đang tắt")
 class AdminLoginThrottleTests(TestCase):
     """H-1: /admin/login/ có giới hạn tần suất như /api/auth/token/."""
 
