@@ -6,6 +6,9 @@ phải superuser (kể cả Chủ có `auth.change_user`) không mở được t
 không, Chủ tự bật `is_superuser` cho mình hoặc sửa quyền của Group là cửa sau chống BR-PQ-17.
 Ô chọn người (autocomplete) trong form khác vẫn chạy.
 """
+from unittest import skipUnless
+
+from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
@@ -21,6 +24,7 @@ def admin_staff(username, *groups):
     return User.objects.get(pk=user.pk)
 
 
+@skipUnless(settings.ADMIN_ENABLED, "Django Admin đang tắt")
 class S41AdminTests(TestCase):
     def setUp(self):
         self.kho1 = staff_user("kho1", roles.WAREHOUSE_STAFF)
