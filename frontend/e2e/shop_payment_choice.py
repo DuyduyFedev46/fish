@@ -122,6 +122,18 @@ def ac2_ac4(browser, width, phone):
     snap(page, "ac4-back-to-order", width, SUB)
     page.gateway_posts.clear()
     page.get_by_role("button", name="Thanh toán").first.click()
+    page.wait_for_timeout(350)
+    repay_dlg = page.locator("[role=dialog]")
+    repay_txt = repay_dlg.inner_text() if repay_dlg.count() else ""
+    R.ok(
+        f"[{tag}] S7 Lớp 2: đơn đã từng mở cổng bấm 'Thanh toán lại' → hiện hộp hỏi chắc 'Bạn chưa chuyển khoản cho đơn {code}?'",
+        repay_dlg.count() == 1
+        and f"Bạn chưa chuyển khoản cho đơn {code}?" in repay_txt
+        and "Tôi đã chuyển, chờ kiểm tra" in repay_txt
+        and "Tôi chưa chuyển, thanh toán" in repay_txt,
+        repay_txt[:300],
+    )
+    page.get_by_role("button", name="Tôi chưa chuyển, thanh toán").click()
     page.wait_for_timeout(2500)
     R.ok(f"[{tag}] AC4 bấm 'Thanh toán' ở trang đơn → mở cổng lại, không tạo đơn mới",
          len(page.gateway_posts) == 1 and order_count(phone) == before + 1, (len(page.gateway_posts), order_count(phone)))

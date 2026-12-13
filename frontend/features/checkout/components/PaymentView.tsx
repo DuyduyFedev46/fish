@@ -1,11 +1,13 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Banner from "@/components/ui/Banner";
 import Button from "@/components/ui/Button";
 import CartSummary from "@/components/cart/CartSummary";
 import { formatPriceVnd } from "@/lib/format";
 import { formatQty } from "@/lib/quantity";
 import type { OrderLookupResult } from "@/lib/types";
+import GatewayReturnNotice from "./GatewayReturnNotice";
 import HoldCountdown from "./HoldCountdown";
 import PaymentMethod from "./PaymentMethod";
 import OrderLines from "./OrderLines";
@@ -17,6 +19,11 @@ export interface PaymentViewProps {
   mode: "payment" | "retry" | "expired";
   paying: boolean;
   payError: string | null;
+  /** Mốc máy chủ đã mở cổng trước đó ở màn D1 (shop-install-app S7 Lớp 2); có thì cảnh báo và đổi nút sang "Thanh toán lại". */
+  repayOpenedAt?: string | null;
+  checkingPayment?: boolean;
+  onCheckPayment?: () => void;
+  appReturnHint?: ReactNode;
   onPay: () => void;
   onExpire: () => void;
   onReorder: () => void;
@@ -34,7 +41,20 @@ function unitText(qty: string, unit: string, amount: string, rate?: string): str
 }
 
 /** Thanh toán (D1), thanh toán chưa thành công (D2), nền của hộp thoại hết giờ (D4). Không có nút "Huỷ đơn" (BR-BH-28). */
-export default function PaymentView({ order, mode, paying, payError, onPay, onExpire, onReorder, reordering }: PaymentViewProps) {
+export default function PaymentView({
+  order,
+  mode,
+  paying,
+  payError,
+  repayOpenedAt,
+  checkingPayment = false,
+  onCheckPayment,
+  appReturnHint,
+  onPay,
+  onExpire,
+  onReorder,
+  reordering,
+}: PaymentViewProps) {
   const expired = mode === "expired";
   const discount = order.discount.source && order.discount.code ? { code: order.discount.code, amount: order.discount.amount } : undefined;
   const summaryLines = order.lines.map((l) => ({
@@ -47,10 +67,18 @@ export default function PaymentView({ order, mode, paying, payError, onPay, onEx
   return (
     <div className={s.layout}>
       <div className={s.main}>
+        {appReturnHint}
         {mode === "retry" ? (
           <Banner tone="crit" title="Thanh toán chưa thành công" live="polite">
             Bạn đã huỷ hoặc ngân hàng báo lỗi. Đơn vẫn đang được giữ.
           </Banner>
+        ) : null}
+        {repayOpenedAt && onCheckPayment ? (
+          <GatewayReturnNotice
+            openedAt={repayOpenedAt}
+            checking={checkingPayment}
+            onCheck={onCheckPayment}
+          />
         ) : null}
         {expired ? (
           <Banner
@@ -101,7 +129,7 @@ export default function PaymentView({ order, mode, paying, payError, onPay, onEx
           lines={summaryLines}
           discount={discount}
           cta={{
-            label: mode === "retry" ? "Thanh toán lại" : "Thanh toán",
+            label: mode === "retry" || repayOpenedAt ? "Thanh toán lại" : "Thanh toán",
             icon: "lock",
             loading: paying,
             loadingText: "Đang chuyển…",

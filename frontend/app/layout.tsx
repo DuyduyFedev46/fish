@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/CartContext";
 import { ToastProvider } from "@/components/ui/Toast";
+import { APP_SHORT_NAME, MANIFEST_HREF, PWA_ENABLED, THEME_COLOR } from "@/features/pwa/config";
+import PwaRegister from "@/features/pwa/PwaRegister";
 import { DEFAULT_OPEN_GRAPH_IMAGES, SITE_METADATA_BASE } from "@/lib/siteUrl";
 
 // Inter tải lúc build và tự host trong out/_next/static/media: lúc chạy không có request nào tới
@@ -39,6 +41,16 @@ export const metadata: Metadata = {
         },
       }
     : {}),
+  ...(PWA_ENABLED
+    ? {
+        manifest: MANIFEST_HREF,
+        appleWebApp: { capable: true, title: APP_SHORT_NAME, statusBarStyle: "default" },
+      }
+    : {}),
+};
+
+export const viewport: Viewport = {
+  themeColor: THEME_COLOR,
 };
 
 export default function RootLayout({
@@ -49,6 +61,7 @@ export default function RootLayout({
   return (
     <html lang="vi" className={inter.variable}>
       <body>
+        <PwaRegister />
         <CartProvider>
           <ToastProvider>{children}</ToastProvider>
         </CartProvider>

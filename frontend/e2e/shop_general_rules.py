@@ -1171,8 +1171,10 @@ def grep(pattern, paths, exclude=()):
     return [l for l in r.stdout.splitlines() if l]
 
 
-hex_hits = [l for l in grep(r"#[0-9A-Fa-f]{6}\b", ["components", "app", "features", "lib"]) if "globals.css" not in l]
-R.ok("G7 không mã hex rời ở components/app/features/lib (trừ globals.css)", not hex_hits, hex_hits[:5])
+# Thẻ <meta name="theme-color"> và tệp mô tả app bắt buộc mã màu chữ, không dùng được biến CSS -> chỉ miễn trừ đúng 1 tệp features/pwa/config.ts ngoài globals.css.
+HEX_ALLOWED_FILES = {"app/globals.css", "features/pwa/config.ts"}
+hex_hits = [l for l in grep(r"#[0-9A-Fa-f]{6}\b", ["components", "app", "features", "lib"]) if l.split(":", 1)[0] not in HEX_ALLOWED_FILES]
+R.ok("G7 không mã hex rời ở components/app/features/lib (trừ globals.css và features/pwa/config.ts)", not hex_hits, hex_hits[:5])
 # mã hex mà là mã màu thật (#RRGGBB) trong chuỗi TSX tính là hit; mã băm/anchor sẽ lộ ra ở đây để QA xem
 trans = grep(r"transition:\s*all", ["."])
 R.ok("G7 không dùng transition cho mọi thuộc tính trong frontend", not trans, trans[:5])

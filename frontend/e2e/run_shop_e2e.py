@@ -21,6 +21,7 @@ Kịch bản (mỗi cái là một file chạy được riêng, cần SHOP_E2E_W
   content_pages     trang CMS, Góc bếp, thẻ món trong bài, link an toàn, trang giới thiệu
   footer_consent    chân trang, ô đồng ý, chính sách đổi (409), shop đóng, quay về từ cổng thanh toán
   formats_timezones tiền/ngày giờ đúng định dạng VN ở 4 múi giờ trình duyệt
+  install_app       cài Shop lên màn hình điện thoại (manifest, lớp chạy nền, mất mạng, gợi ý cài, S7 chống trả đôi)
 Thoát khác 0 nếu có kịch bản nào FAIL.
 """
 import argparse
@@ -42,7 +43,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shop_e2e_lib import BACKEND, BE_PORT, ERP, ERP_PORT, FRONTEND, QA_PASSWORD, ROOT, SHOP_PORT  # noqa: E402
 
-SUITES = ["payment_choice", "full_flow", "design_screens", "general_rules", "erp_flow", "content_pages", "footer_consent", "formats_timezones"]
+SUITES = ["payment_choice", "full_flow", "design_screens", "general_rules", "erp_flow", "content_pages", "footer_consent", "formats_timezones", "install_app"]
 PYTHON = str(BACKEND / ".venv/bin/python")
 
 
@@ -83,6 +84,10 @@ def run(cmd, env=None, cwd=None, stdin=None, label=""):
 class StaticHandler(http.server.SimpleHTTPRequestHandler):
     """Phục vụ bản build tĩnh; đường không có thì trả 404.html với mã 404 (như Firebase Hosting)."""
     root = "."
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".webmanifest": "application/manifest+json; charset=utf-8",
+    }
 
     def __init__(self, *a, **k):
         super().__init__(*a, directory=self.root, **k)
@@ -158,7 +163,11 @@ def main():
     workdir = Path(args.workdir or tempfile.mkdtemp(prefix="shop_e2e_")).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
     env = be_env(workdir)
-    api_env = {"NEXT_PUBLIC_API_BASE": f"http://localhost:{BE_PORT}", "NEXT_PUBLIC_USE_MOCK": "0"}
+    api_env = {
+        "NEXT_PUBLIC_API_BASE": f"http://localhost:{BE_PORT}",
+        "NEXT_PUBLIC_USE_MOCK": "0",
+        "NEXT_PUBLIC_PWA_MODE": "staging",
+    }
 
     if not args.skip_build:
         run(["npm", "run", "build"], env=api_env, cwd=FRONTEND, label="Shop: npm run build (USE_MOCK=0)")

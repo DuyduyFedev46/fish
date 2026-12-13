@@ -156,13 +156,14 @@ Các job đều idempotent (khoá dòng, chạy lại không làm hai lần). Lo
 **Shop / ERP:**
 - `frontend/.env.local` (mock) đè lên `.env.production`. **Luôn build bằng cách truyền biến trực tiếp**:
   ```bash
-  # staging
-  NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=https://cangca-api-staging-675411800433.asia-southeast1.run.app npm run build
+  # staging (Shop truyền thêm NEXT_PUBLIC_PWA_MODE=staging để bật cài app; ERP không có cờ này)
+  NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=https://cangca-api-staging-675411800433.asia-southeast1.run.app NEXT_PUBLIC_PWA_MODE=staging npm run build
   firebase deploy --only hosting --config firebase.staging.json --project keolai-63ec1
-  # production
+  # production (Shop KHÔNG truyền NEXT_PUBLIC_PWA_MODE cho tới khi Duy duyệt; khi duyệt thêm NEXT_PUBLIC_PWA_MODE=production)
   NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=https://cangca-api-675411800433.asia-southeast1.run.app npm run build
   firebase deploy --only hosting --project keolai-63ec1
   ```
+- **Shop, cờ cài app lên màn hình điện thoại:** `NEXT_PUBLIC_PWA_MODE` = `off` (mặc định khi vắng cờ hoặc giá trị lạ) · `staging` · `production` (đọc ở một chỗ, `frontend/features/pwa/config.ts`). Staging truyền `NEXT_PUBLIC_PWA_MODE=staging` và kiểm `node scripts/check-pwa-build.mjs --mode staging`; production giữ mặc định tắt (`node scripts/check-pwa-build.mjs --mode off`) cho tới khi có tên miền thật và Duy duyệt bật. Khi cần tắt gấp lớp chạy nền trên máy khách đã cài, làm theo runbook `doc/ops/shop-app-go-khan.md`.
 - **ERP, cờ giao diện AI:** `NEXT_PUBLIC_AI_FEATURES` (đọc ở một chỗ, `erp-console/shared/lib/features.ts`). **Mặc định tắt**: vắng cờ hoặc giá trị khác "1" đều ẩn menu, trang `/ai/*`, khối Trợ lý AI và nút AI (SR-HIDE-AI-01). Build với `NEXT_PUBLIC_AI_FEATURES=1` để bật lại. Cờ chỉ ẩn giao diện, backend `AI_ENABLED` là việc riêng.
 - Sau khi build, grep thư mục `out/_next` để chắc bản build trỏ đúng URL. Thư mục `out/` đang chứa bản build nào thì deploy ra đúng bản đó.
 - Staging được gắn header `X-Robots-Tag: noindex, nofollow` qua `firebase.staging.json` để chặn máy tìm kiếm index; sau deploy kiểm bằng `curl -sI https://cangca-loc-staging.web.app/shop/ | grep -i x-robots-tag` và `https://cangca-erp-staging.web.app/`.

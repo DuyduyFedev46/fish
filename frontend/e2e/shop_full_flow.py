@@ -179,8 +179,20 @@ def journey(browser, width):
          "hoá đơn điện tử" not in ptext.lower() and "hoàn tiền" not in ptext.lower(), ptext[:300])
     snap(page, "09-payment", width, SUB)
     pii_sweep(f"[{tag}] trang thanh toán", page, watch)
-    # 7. Bấm Thanh toán: form POST tới cổng đúng thứ tự field
+    # 7. Bấm Thanh toán: đơn đã mở cổng lúc đặt hàng nên Lớp 2 S7 mở hộp hỏi chắc; xác nhận chưa chuyển rồi POST tới cổng
     page.get_by_role("button", name="Thanh toán").click()
+    page.wait_for_timeout(350)
+    repay_dlg = page.locator("[role=dialog]")
+    repay_txt = repay_dlg.inner_text() if repay_dlg.count() else ""
+    R.ok(
+        f"[{tag}] S7 Lớp 2: đơn đã từng mở cổng bấm 'Thanh toán lại' → hiện hộp hỏi chắc 'Bạn chưa chuyển khoản cho đơn {code}?'",
+        repay_dlg.count() == 1
+        and f"Bạn chưa chuyển khoản cho đơn {code}?" in repay_txt
+        and "Tôi đã chuyển, chờ kiểm tra" in repay_txt
+        and "Tôi chưa chuyển, thanh toán" in repay_txt,
+        repay_txt[:300],
+    )
+    page.get_by_role("button", name="Tôi chưa chuyển, thanh toán").click()
     page.wait_for_timeout(2500)
     R.ok(f"[{tag}] bấm Thanh toán → form POST tới cổng (1 lần) có success/cancel/error URL về /shop/orders/?code=",
          len(gateway_posts) >= 1 and all(k in (gateway_posts[0][1] or "") for k in ("success_url", "cancel_url", "order_code" if False else "success_url")),

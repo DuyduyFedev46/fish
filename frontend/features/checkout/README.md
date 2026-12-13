@@ -10,24 +10,34 @@ flowchart TD
   B -- "còn chỗ sai" --> A
   B -- "hết hàng" --> C["Sửa giỏ rồi đặt lại"]
   B -- "mất mạng" --> D["Thử lại cùng mã yêu cầu"]
-  B -- "đặt được" --> E["Trang đơn: thanh toán, giữ hàng 30 phút"]
+  B -- "đặt được" --> E["Mở cổng chuyển khoản quét mã QR, giữ hàng 30 phút"]
   D --> E
   C --> B
-  E --> F["Chuyển khoản quét mã QR"]
-  F --> H["Chờ xác nhận tiền"]
+  E --> K{"Cổng đưa khách quay về đâu?"}
+  K -- "trong app hoặc còn mã phiên" --> P{"Đơn còn chờ tiền mà đã mở cổng?"}
+  K -- "trình duyệt tách bộ nhớ với app" --> L["Nhắc quay lại app, tra bằng mã đơn và số điện thoại"]
+  L --> P
+  P -- "có, ở màn thanh toán" --> W["Cảnh báo đừng trả hai lần, tự hỏi lại 10 giây, hỏi chắc trước khi mở lại cổng"]
+  W -- "chọn đã chuyển" --> H["Chờ xác nhận tiền"]
+  W -- "chọn chưa chuyển" --> E
+  P -- "về từ cổng thành công" --> H
   H --> I["Trang đơn: đã thanh toán, theo dõi giao hàng"]
 ```
 
 Đặt hàng, thanh toán và trang đơn (cũng là trang tra cứu) của Shop, Shop lô 3+4 + VietMap phương án A
-(`doc/features/2026-10-06-shop-giao-dien-moi/02b-tech-design.md` §1, §1.9b, §3.3–3.5, §6).
+(`doc/features/2026-10-06-shop-giao-dien-moi/02b-tech-design.md` §1, §1.9b, §3.3–3.5, §6) và chống trả hai lần khi cài app
+(`doc/features/2026-12-12-shop-install-app/02b-tech-design.md` §6.2–6.3).
 
 ## Nội dung
 
 - `components/CheckoutScreen.tsx` — `/shop/checkout/`: form nhận hàng, ô đồng ý (không tick sẵn), tìm địa chỉ VietMap, gửi đơn,
   các hộp thoại C3 (hết hàng), C4 (mất mạng), C5 (tìm địa chỉ lỗi), C8 (429), C9 (chính sách đổi), X2 (Shop tạm ngưng).
 - `components/OrderScreen.tsx` — `/shop/orders/?code=&result=`: tra cứu (F1/F2) và mọi màn đơn. Chọn màn bằng `orderState.ts`.
-  Màn con: `PaymentView` (D1, D2, nền D4), `PendingView` (D3), `ExpiredView` (D4 trang), `OrderView` (E1–E5), `LookupForm`.
+  Màn con: `PaymentView` (D1, D2, nền D4), `PendingView` (D3), `ExpiredView` (D4 trang), `OrderView` (E1–E5), `LookupForm`,
+  `GatewayReturnNotice` (cảnh báo đơn đã mở cổng), `AppReturnHint` (nhắc quay lại app khi cổng đưa về trình duyệt ngoài).
 - `orderState.ts` — `screenFor(order, result, clock)`: trạng thái máy chủ + `result` URL → màn; đồng hồ giữ hàng; dòng thời gian.
+- `gatewayReturn.ts` — `repayWarning`, `shouldShowAppReturnHint`, `appReturnCopy`, `orderInstallPromptContext` (S7: 3 lớp chống
+  trả hai lần dựa `payment_pending_since` và gợi ý cài trên trang đơn đã thanh toán). Thuần TypeScript, có test `scripts/test-gateway-return.mjs`.
 - `components/AddressField.tsx`, `AdministrativeUnitPicker.tsx` — địa chỉ có cấu trúc (STA-02): kiểu mới/cũ, tỉnh → [huyện] → xã chọn từ `GET /api/shop/administrative-units/`, ô tìm không dấu, nút "Tìm địa chỉ" (chỉ hiện khi `site-info.address_search_enabled === true`), banner gợi ý phường + nút "Dùng phường này", gửi `delivery_address_parts`.
 - `components/AddressSearchSheet.tsx`, `addressSearch.ts` — hộp tìm địa chỉ qua máy chủ Cá Về (`POST /api/shop/address-search/`, `POST /api/shop/address-place/`, 02b §1.9b phương án A): không nạp thư viện bản đồ, không gọi thẳng dịch vụ bản đồ ngoài từ trình duyệt, không xin vị trí, không toạ độ; dòng thông báo VietMap hiện trước request đầu tiên; lỗi 503/mạng đóng hộp rồi mở C5, hai lần lỗi trong phiên thì lần bấm sau mở thẳng C5.
 - `formRules.ts`, `reorder.ts` — luật form, dựng lại giỏ ("Đặt lại", "Mua lại"). Thuần TypeScript, có test.
