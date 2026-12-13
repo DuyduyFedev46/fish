@@ -22,18 +22,20 @@
   --ink-2: #4e4e58;
   --ink-3: #686874;
 
-  /* Nhấn */
-  --accent: #1f66d1;
-  --accent-hover: #1a57b5;
-  --accent-text: #1a5bc0;
-  --accent-soft: #ebf2fe;
+  /* Nhấn (họ màu xanh logo #00709e) */
+  --accent: #00709e;
+  --accent-hover: #005e86;
+  --accent-text: #00628b;
+  --accent-soft: #e7f4fa;
   --on-accent: #ffffff;
-  --focus: #1f66d1;
+  --focus: #00709e;
 
   /* Thương hiệu */
-  --brand-deep: #0e3a73;
-  --brand-deep-hover: #0a2c59;
-  --on-brand-muted: #d6e4fa;
+  --brand-deep: #063b54;
+  --brand-deep-rgb: 6, 59, 84;
+  --brand-deep-hover: #042c3e;
+  --brand-deep-hover-rgb: 4, 44, 62;
+  --on-brand-muted: #d0eaf6;
 
   /* Trạng thái */
   --good: #157f3d;
@@ -111,19 +113,19 @@
   /* Bố cục */
   --container-max: 1200px;
 
-  /* Mở rộng giao diện biển sáng (GUI-05) */
-  --surface-tint: #f3f7fd;
-  --surface-warm: #f8fafd;
-  --border-subtle: #e6ecf5;
-  --accent-border: #bfd6fa;
-  --accent-glow: rgba(31, 102, 209, 0.12);
-  --brand-mid: #154d96;
-  --brand-gradient: linear-gradient(135deg, #0b2f5e 0%, #0e3a73 55%, #154d96 100%);
-  --surface-gradient: linear-gradient(180deg, #f3f7fd 0%, #fbfbfc 100%);
-  --card-gradient: linear-gradient(180deg, #ffffff 0%, #fafcff 100%);
-  --shadow-xs: 0 1px 2px rgba(14, 58, 115, 0.05);
-  --shadow-card: 0 2px 10px rgba(14, 58, 115, 0.06), 0 1px 2px rgba(23, 23, 28, 0.04);
-  --shadow-elevated: 0 10px 28px rgba(14, 58, 115, 0.1), 0 2px 6px rgba(23, 23, 28, 0.05);
+  /* Mở rộng giao diện biển sáng (GUI-05, đồng bộ họ xanh logo LOGO-2) */
+  --surface-tint: #f1f8fb;
+  --surface-warm: #f7fbfd;
+  --border-subtle: #e2edf2;
+  --accent-border: #b5dcf0;
+  --accent-glow: rgba(0, 112, 158, 0.12);
+  --brand-mid: #0a5070;
+  --brand-gradient: linear-gradient(135deg, #053044 0%, #063b54 55%, #0a5070 100%);
+  --surface-gradient: linear-gradient(180deg, #f1f8fb 0%, #fbfbfc 100%);
+  --card-gradient: linear-gradient(180deg, #ffffff 0%, #f9fcfe 100%);
+  --shadow-xs: 0 1px 2px rgba(var(--brand-deep-rgb), 0.05);
+  --shadow-card: 0 2px 10px rgba(var(--brand-deep-rgb), 0.06), 0 1px 2px rgba(23, 23, 28, 0.04);
+  --shadow-elevated: 0 10px 28px rgba(var(--brand-deep-rgb), 0.1), 0 2px 6px rgba(23, 23, 28, 0.05);
 
   /* Nút chat Zalo nổi (GUI-06) */
   --zalo-bg: #005ee6;

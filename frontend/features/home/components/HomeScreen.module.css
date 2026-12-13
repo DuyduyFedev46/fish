@@ -121,8 +121,8 @@
     90deg,
     var(--brand-deep) 0%,
     var(--brand-deep) 38%,
-    rgba(14, 58, 115, 0.72) 64%,
-    rgba(14, 58, 115, 0.12) 100%
+    rgba(var(--brand-deep-rgb), 0.72) 64%,
+    rgba(var(--brand-deep-rgb), 0.12) 100%
   );
 }
 
@@ -143,9 +143,9 @@
   z-index: 0;
   background: linear-gradient(
     90deg,
-    rgba(10, 44, 89, 0.92) 0%,
-    rgba(14, 58, 115, 0.82) 52%,
-    rgba(14, 58, 115, 0.44) 100%
+    rgba(var(--brand-deep-hover-rgb), 0.92) 0%,
+    rgba(var(--brand-deep-rgb), 0.82) 52%,
+    rgba(var(--brand-deep-rgb), 0.44) 100%
   );
   pointer-events: none;
 }
@@ -536,8 +536,8 @@
       90deg,
       var(--brand-deep) 0%,
       var(--brand-deep) 34%,
-      rgba(14, 58, 115, 0.56) 62%,
-      rgba(14, 58, 115, 0.05) 100%
+      rgba(var(--brand-deep-rgb), 0.56) 62%,
+      rgba(var(--brand-deep-rgb), 0.05) 100%
     );
   }
 
