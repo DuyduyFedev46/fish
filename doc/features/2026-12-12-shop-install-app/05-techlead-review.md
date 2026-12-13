@@ -11,12 +11,14 @@ flowchart TD
   E --> F
   F -- "có: R1 và R2" --> G["CẦN SỬA, giao dev sửa rồi soát lại"]
   F -- "không" --> H["Chuyển QA"]
+  G --> I{"Soát lại 13/12: R1, R2 đóng?"}
+  I -- "đóng" --> H
 ```
 
 > Tech Lead (worker Opus) · 2026-12-13 · Nhánh `claude/gallant-ptolemy-rm8p7i` @ `48c40fb` · Soát `git diff origin/main...HEAD`,
 > chỉ phần của lô (bỏ hồ sơ `shop-category-rename` và phần main đã gộp).
 
-## Kết luận: **CẦN SỬA** (1 High, 1 Medium, 3 Low)
+## Kết luận: **APPROVED** sau soát lại 13/12 (lượt đầu CẦN SỬA: 1 High, 1 Medium, 3 Low)
 
 Lớp chạy nền, cờ `NEXT_PUBLIC_PWA_MODE`, header Firebase, gỡ khẩn và gợi ý cài **đúng 02b**, không lộ dữ liệu khách, không thêm
 package. Chặn QA ở **R1**: lớp 1 của S7 mở khoá nút trước khi biết máy chủ đã ghi mốc mở cổng, nên khách quay về app bấm nhanh
@@ -132,3 +134,57 @@ Không chạy build/e2e trong lượt soát này (không bắt buộc ở spec; 
 - **FE-C** (hoặc một worker FE): sửa R1 ở `OrderScreen.tsx` (+ `gatewayReturn.ts`, test, e2e `shop_install_app.py`).
 - **FE-A**: sửa R2 ở `scripts/check-pwa-build.mjs` (+ một dòng runbook nếu thêm cờ).
 - Sau khi sửa: Tech Lead soát lại riêng R1, R2 rồi chuyển QA.
+
+## Soát lại 13/12 (R1, R2) — **APPROVED**
+
+> Soát `git diff 9b7b6ea..529fb6c` (commit `529fb6c`, nhánh `DuyduyFedev46/claude-install-app-r1r2`, đã fast-forward vào
+> `claude/gallant-ptolemy-rm8p7i`): `OrderScreen.tsx`, `gatewayReturn.ts`, `check-pwa-build.mjs`, `shop-app-go-khan.md`,
+> `test-gateway-return.mjs`, `e2e/shop_install_app.py`.
+
+### R1 — đóng
+
+| Khe | Cơ chế đóng | Chỗ |
+|---|---|---|
+| Bấm nhanh trước khi `refresh()` xong | Mốc cục bộ ghi **ngay sau** `startCheckoutSession` thành công, trước khi chuyển sang cổng; `onPay` đọc thẳng `gatewayOpenedAt.current` (không chờ render) nên dù state chưa cập nhật vẫn vào hộp hỏi chắc | `OrderScreen.tsx:418-419`, `:531-543` |
+| `refresh()` lỗi mạng hoặc đang chạy | `requiresRepayConfirm` trả `true` khi `refreshInFlight` hoặc `refreshFailed` (cờ chỉ hạ khi có lượt tra thành công) | `gatewayReturn.ts:52-56`, `OrderScreen.tsx:287-318` |
+| Mất mốc khi khách tải lại trang | Trang mới tra đơn từ máy chủ, `payment_pending_since` đã có → cảnh báo như cũ | `gatewayReturn.ts:16-25` (ưu tiên mốc máy chủ) |
+| Đổi đơn | `resetGatewayTracking()` khi đổi `code` hoặc tra đơn khác bằng form; `codeEpoch` bỏ kết quả `refresh()` của đơn cũ về muộn | `OrderScreen.tsx:145-155`, `:186-194`, `:394-397`, `:300` |
+| Mốc cục bộ lưu ở đâu | Chỉ `useRef` + `useState` trong bộ nhớ trang; không `localStorage`, không URL. Ghi chú: nút "Tôi đã chuyển" truyền mốc này vào `pendingStart()` làm giá trị đầu cho khoá **có sẵn** `shop_pending_since_v1` (sessionStorage, chỉ `{code, at}`, trước đây ghi `Date.now()`); không thêm khoá mới, không dữ liệu khách | `OrderScreen.tsx:57-72` |
+| Dialog mở được khi chưa có cảnh báo | Điều kiện mở đổi sang `canShowRepayDialog` (D1 + `awaiting_payment` + có đơn) để ca "chưa kiểm xong" cũng hỏi chắc | `OrderScreen.tsx:262`, `:625` |
+
+Test: `test-gateway-return.mjs` 56/56 (thêm ca mốc cục bộ, mốc máy chủ thắng, refresh đang chạy/lỗi); e2e thêm ca chặn API tra
+đơn `internetdisconnected` khi quay về → phải ra hộp hỏi chắc, không gọi `checkout-session` (QA chạy).
+
+Ghi chú Low mới (không chặn) **R6**: `refreshFailed` cũng bật khi khách chưa từng mở cổng mà chỉ chuyển tab rồi quay lại lúc mất
+mạng → lần bấm "Thanh toán" đầu tiên cũng qua hộp hỏi chắc. Thận trọng, chấp nhận; QA không tính là lỗi.
+
+### R2 — đóng, chạy thật xanh
+
+`check-pwa-build.mjs` thêm `--kill-switch` và **tự nhận** bản tự huỷ (`registration.unregister()`); chỉ hợp lệ với `--mode off`;
+bản gỡ khẩn bị kiểm có `skipWaiting`, xoá kho `shop-*`, **không** có trình xử lý `fetch`. Runbook dùng `--mode off --kill-switch`.
+
+Chạy đúng runbook bước 1–2 trong worktree (staging API, không cờ PWA), sau đó `git checkout -- public/sw.js`:
+
+```
+$ cp frontend/scripts/sw-kill.js frontend/public/sw.js && node --check frontend/public/sw.js   -> CHECK_OK
+$ npm run build                                                                                 -> exit 0
+$ node scripts/check-pwa-build.mjs --mode off --kill-switch
+check-pwa-build (--mode off --kill-switch): XANH — bản build gỡ khẩn (sw-kill) đạt hợp đồng.     (exit 0)
+$ node scripts/check-no-mock.mjs
+check-no-mock: XANH — không thấy seed mock nào trong bản build.                                (exit 0)
+$ grep -c unregister out/sw.js   -> 1
+```
+
+Ca ngược (đều đỏ đúng): `--mode staging --kill-switch` (exit 1, "cờ --kill-switch chỉ được phép dùng cùng --mode off");
+`out/sw.js` bản thường + `--mode off --kill-switch` (exit 1, thiếu `unregister`, có `fetch`); `out/sw.js` bản gỡ khẩn +
+`--mode staging` (exit 1, "out/sw.js đang là bản gỡ khẩn"). `out/sw.js` bản thường + `--mode off`: XANH.
+
+### Cổng kiểm chứng lượt soát lại
+
+```
+$ cd frontend && npx tsc --noEmit                 -> exit 0
+$ node scripts/test-gateway-return.mjs            -> test-gateway-return: 56/56 đạt
+$ node --check scripts/check-pwa-build.mjs        -> đạt
+```
+
+**Kết luận: APPROVED** — chuyển QA (`install_app`, `general_rules`, `full_flow`, `payment_choice`), rồi spike máy thật 02b §6.4.
