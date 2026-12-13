@@ -1,14 +1,15 @@
-// LOGO-AC4: component dùng chung BrandMark hiện logo thật /brand/logo-mark.png trên ô nền sáng.
+// LOGO-AC4, LOGO-AC6: component dùng chung BrandMark hiện logo thật /brand/logo-mark-160.png trên ô nền sáng.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { BrandMark } from "./BrandMark";
+import { BRAND_MARK_SRC, BrandMark } from "./BrandMark";
 
 describe("BrandMark", () => {
-  it("mặc định: cỡ 44x44 cho màn xác thực, alt rỗng khi đứng cạnh tên thương hiệu", () => {
+  it("mặc định: dùng ảnh tối ưu /brand/logo-mark-160.png cỡ 44x44 cho màn xác thực, alt rỗng khi đứng cạnh tên thương hiệu", () => {
+    expect(BRAND_MARK_SRC).toBe("/brand/logo-mark-160.png");
     const out = renderToStaticMarkup(createElement(BrandMark));
     expect(out).toContain('class="mark mark-logo"');
-    expect(out).toContain('src="/brand/logo-mark.png"');
+    expect(out).toContain(`src="${BRAND_MARK_SRC}"`);
     expect(out).toContain('width="44"');
     expect(out).toContain('height="44"');
     expect(out).toContain('alt=""');

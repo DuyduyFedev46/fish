@@ -35,6 +35,7 @@ vi.mock("next/font/google", () => ({
 }));
 
 import { metadata } from "@/app/layout";
+import { BRAND_MARK_SRC } from "@/shared/ui/BrandMark";
 import { LoginScreen } from "./LoginScreen";
 import { NoRoleScreen } from "./NoRoleScreen";
 import { SetPasswordScreen } from "./SetPasswordScreen";
@@ -53,10 +54,10 @@ const BASE_ME: Me = {
 };
 
 describe("Khối thương hiệu màn xác thực (LOGO-AC4, LOGO-AC6)", () => {
-  it("LoginScreen hiện logo thật /brand/logo-mark.png cỡ 44, không còn set_meal, giữ chữ Cá Về / Vận hành", () => {
+  it("LoginScreen hiện logo thật qua BrandMark cỡ 44, không còn set_meal, giữ chữ Cá Về / Vận hành", () => {
     mockAuthState = { ...mockAuthState, status: "anon", me: null };
     const out = renderToStaticMarkup(createElement(LoginScreen));
-    expect(out).toContain('src="/brand/logo-mark.png"');
+    expect(out).toContain(`src="${BRAND_MARK_SRC}"`);
     expect(out).toContain('width="44"');
     expect(out).toContain('height="44"');
     expect(out).toContain("mark mark-logo");
@@ -66,14 +67,14 @@ describe("Khối thương hiệu màn xác thực (LOGO-AC4, LOGO-AC6)", () => {
     expect(out).toContain("Đăng nhập vận hành");
   });
 
-  it("SetPasswordScreen dùng chung BrandMark (/brand/logo-mark.png), không còn set_meal", () => {
+  it("SetPasswordScreen dùng chung BrandMark, không còn set_meal", () => {
     mockAuthState = {
       ...mockAuthState,
       status: "ready",
       me: { ...BASE_ME, must_change_password: true },
     };
     const out = renderToStaticMarkup(createElement(SetPasswordScreen));
-    expect(out).toContain('src="/brand/logo-mark.png"');
+    expect(out).toContain(`src="${BRAND_MARK_SRC}"`);
     expect(out).toContain('width="44"');
     expect(out).toContain("mark mark-logo");
     expect(out).not.toContain("set_meal");
@@ -81,14 +82,14 @@ describe("Khối thương hiệu màn xác thực (LOGO-AC4, LOGO-AC6)", () => {
     expect(out).toContain("<small>Vận hành</small>");
   });
 
-  it("NoRoleScreen dùng chung BrandMark (/brand/logo-mark.png), không còn set_meal", () => {
+  it("NoRoleScreen dùng chung BrandMark, không còn set_meal", () => {
     mockAuthState = {
       ...mockAuthState,
       status: "ready",
       me: { ...BASE_ME, username: "nogroup1", groups: [], home: "no-role", must_change_password: false },
     };
     const out = renderToStaticMarkup(createElement(NoRoleScreen));
-    expect(out).toContain('src="/brand/logo-mark.png"');
+    expect(out).toContain(`src="${BRAND_MARK_SRC}"`);
     expect(out).toContain('width="44"');
     expect(out).toContain("mark mark-logo");
     expect(out).not.toContain("set_meal");

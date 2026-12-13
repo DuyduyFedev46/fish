@@ -1,4 +1,4 @@
-// LOGO-AC4, LOGO-AC5, LOGO-AC6: thanh bên ERP dùng logo thật /brand/logo-mark.png thay cho set_meal, giữ chữ Cá Về / Vận hành.
+// LOGO-AC4, LOGO-AC5, LOGO-AC6: thanh bên ERP dùng logo thật qua BrandMark thay cho set_meal, giữ chữ Cá Về / Vận hành.
 import { createElement, createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { NAV } from "@/shared/lib/nav";
+import { BRAND_MARK_SRC } from "../BrandMark";
 import { Sidebar } from "./Sidebar";
 
 function renderSidebar(collapsed: boolean, open = false): string {
@@ -29,7 +30,7 @@ function renderSidebar(collapsed: boolean, open = false): string {
 describe("Sidebar logo (LOGO-AC4, LOGO-AC6)", () => {
   it("thanh bên mở: hiện logo thật trên ô nền sáng, không còn icon set_meal, giữ chữ Cá Về / Vận hành", () => {
     const out = renderSidebar(false);
-    expect(out).toContain('src="/brand/logo-mark.png"');
+    expect(out).toContain(`src="${BRAND_MARK_SRC}"`);
     expect(out).toContain('width="32"');
     expect(out).toContain('height="32"');
     expect(out).toContain('alt=""');
@@ -42,7 +43,7 @@ describe("Sidebar logo (LOGO-AC4, LOGO-AC6)", () => {
   it("thanh bên thu gọn: giữ logo thật kèm nhãn đọc màn hình và tooltip tên thương hiệu", () => {
     const out = renderSidebar(true);
     expect(out).toContain("rail-left collapsed");
-    expect(out).toContain('src="/brand/logo-mark.png"');
+    expect(out).toContain(`src="${BRAND_MARK_SRC}"`);
     expect(out).toContain('alt="Cá Về"');
     expect(out).toContain('title="Cá Về · Vận hành"');
     expect(out).not.toContain("set_meal");

@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { cx } from "./ui/cx";
 import s from "./LogoSlot.module.css";
 
-const DEFAULT_LOGO_SRC = "/brand/logo-mark.png";
+const DEFAULT_LOGO_SRC = "/brand/logo-mark-160.png";
 
 export interface LogoSlotProps {
   /** Cỡ logo: 28 (H2) · 30 (H1 điện thoại) · 36 (rút gọn, footer máy tính) · 40 (H1 máy tính). */
@@ -14,7 +14,7 @@ export interface LogoSlotProps {
   /** light: nền trắng. brand: nền accent hoặc brand-deep. */
   tone?: "light" | "brand";
   showTagline?: boolean;
-  /** Đường dẫn file logo trong frontend/public (mặc định `/brand/logo-mark.png`; truyền `""` để chỉ hiện chữ). */
+  /** Đường dẫn file logo trong frontend/public (mặc định `/brand/logo-mark-160.png`; truyền `""` để chỉ hiện chữ). */
   src?: string;
   href?: string;
   onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
@@ -29,18 +29,46 @@ export default function LogoSlot({
   href = "/",
   onClick,
 }: LogoSlotProps) {
-  const imgRef = useRef<HTMLImageElement>(null);
-  const [broken, setBroken] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const detachListenerRef = useRef<(() => void) | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const broken = Boolean(src) && failedSrc === src;
 
-  useEffect(() => {
-    setBroken(false);
-  }, [src]);
+  // Khi ảnh tĩnh lỗi đúng lúc concurrent hydration đang dở (isDehydrated = true), React DOM bỏ qua sự kiện
+  // `error` không thuộc discreteReplayableEvents. Kiểm ngay ở pha commitAttachRef (trước khi vẽ) và gắn trực tiếp
+  // listener DOM gốc lên thẻ <img> để không phụ thuộc hàng đợi sự kiện tổng hợp hay thứ tự passive useEffect (LOGO-AC5).
+  const handleImgRef = useCallback(
+    (el: HTMLImageElement | null) => {
+      if (detachListenerRef.current) {
+        detachListenerRef.current();
+        detachListenerRef.current = null;
+      }
+      imgRef.current = el;
+      if (!el || !src) return;
 
-  // Ảnh tĩnh trong HTML có thể thất bại trước khi React gắn onError lúc hydrate (LOGO-AC5).
+      const markBroken = () => setFailedSrc(src);
+      if (el.complete && el.naturalWidth === 0) {
+        markBroken();
+        return;
+      }
+
+      const handleNativeLoad = () => {
+        if (el.naturalWidth === 0) markBroken();
+      };
+      el.addEventListener("error", markBroken);
+      el.addEventListener("load", handleNativeLoad);
+      detachListenerRef.current = () => {
+        el.removeEventListener("error", markBroken);
+        el.removeEventListener("load", handleNativeLoad);
+      };
+    },
+    [src],
+  );
+
   useEffect(() => {
     const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth === 0) {
-      setBroken(true);
+    if (src && el && el.complete && el.naturalWidth === 0) {
+      setFailedSrc(src);
     }
   }, [src]);
 
@@ -53,14 +81,14 @@ export default function LogoSlot({
     >
       {src && !broken ? (
         <img
-          ref={imgRef}
+          ref={handleImgRef}
           src={src}
           width={size}
           height={size}
           alt=""
           decoding="async"
           className={s.mark}
-          onError={() => setBroken(true)}
+          onError={() => setFailedSrc(src)}
         />
       ) : null}
       <span className={s.words}>
