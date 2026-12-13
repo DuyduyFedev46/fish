@@ -299,3 +299,8 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
 - **2026-12-13 — Logo thật Cá Về**: staging Shop + ERP build từ `main` `8edc771` (logo + màu web xanh logo `#00709E`, `NEXT_PUBLIC_SITE_URL=https://cangca-loc-staging.web.app`).
   Production Shop + ERP build từ nhánh `claude/logo-prod` (`bbb26f0` + 5 commit logo, **không** có màu mới — chờ Duy duyệt màu),
   `NEXT_PUBLIC_SITE_URL=https://cangca-loc.web.app`. Kiểm: e2e general_rules 168/0, full_flow 135/0, ERP 1394 test; Chromium thật 360 + 1280: 0 ảnh vỡ, 0 lỗi console, `og:image` đúng.
+- **2026-12-13 — Shop cài được từ link (shop-install-app S1–S7) lên staging** (main `3ee7481`): Shop staging build với
+  `NEXT_PUBLIC_PWA_MODE=staging` + `NEXT_PUBLIC_SITE_URL=https://cangca-loc-staging.web.app` (tên app "Cá Về (thử)", màu `#00709E`, biểu tượng logo thật).
+  Kiểm: `check-pwa-build --mode staging` XANH; header `/sw.js`, `/offline/`, `/manifest.staging.webmanifest` = `no-cache, max-age=0`, `/brand/*` = `max-age=86400`.
+  TL review CẦN SỬA R1 (High, mở cổng lần 2) + R2 → sửa, TL soát lại APPROVED; QA APPROVED (`04-qa-report.md`). Còn: Duy thử máy thật (mục 5 báo cáo QA).
+  **Production chưa bật** (build production mặc định `PWA_MODE=off`); gỡ khẩn theo `doc/ops/shop-app-go-khan.md`.
