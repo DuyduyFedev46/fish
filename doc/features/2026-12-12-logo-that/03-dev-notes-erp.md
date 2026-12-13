@@ -32,3 +32,11 @@ flowchart TD
 
 ## Việc còn lại
 - Chờ ghép chung với phần Shop và chạy bộ e2e tổng (`general_rules`, `full_flow`) ở bước điều phối / QA.
+
+## Sửa sau QA (B2 giảm dung lượng ảnh logo, kiểm lại B1 25 lượt)
+- **B2 (`erp-console/public/brand/logo-mark-160.png` + `erp-console/shared/ui/BrandMark.tsx`):**
+  - Thêm tệp ảnh mới `erp-console/public/brand/logo-mark-160.png` (`160×160` px, **14 331 byte ≈ 14,0 KB**, nền trong suốt) sinh từ `scripts/build_logo_assets.py`; toàn bộ 6 tệp cũ trong `erp-console/public/brand/` giữ nguyên tuyệt đối (`cmp -s` khớp 100%).
+  - Cập nhật `BrandMark.tsx` xuất hằng `BRAND_MARK_SRC = "/brand/logo-mark-160.png"` và dùng làm `src` của thẻ `<img>`.
+  - Cập nhật `BrandMark.test.ts` cùng 2 tệp test `erp-console/shared/ui/shell/Sidebar.test.ts` và `erp-console/features/auth/components/LoginScreen.test.ts` (điều phối đã duyệt qua Orca): import trực tiếp `BRAND_MARK_SRC` thay cho chuỗi ghi cứng để các lần đổi tệp ảnh về sau không phải sửa lặp ở 3 test, giữ nguyên toàn bộ các assert còn lại (`121/121` tệp test, `1399/1399` ca test xanh).
+- **B1 — Kiểm chứng lặp 25 lượt trên ERP `/login/`:**
+  - Chạy kiểm chứng chặn `route("**/brand/**", abort)` trên bản build tĩnh `erp-console/out` (cổng `3301`) lặp 25 lượt ở `1280` px và `360` px: cả hai cỡ màn đều đạt **25/25** (`0` ảnh vỡ, giữ chữ `"Cá Về"`, `0` lỗi JS), nên giữ nguyên cơ chế xử lý lỗi hiện có của `BrandMark.tsx`.
