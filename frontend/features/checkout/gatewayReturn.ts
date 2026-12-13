@@ -9,14 +9,50 @@ export const REPAY_POLL_MS = 10_000;
 
 export type RepayWarning = { openedAt: string } | null;
 
-/** Màn D1 ("payment", không có result trên URL) mà máy chủ đã ghi mốc mở cổng -> khách có thể đã trả. */
+/**
+ * Chọn mốc mở cổng hiệu lực: ưu tiên mốc máy chủ (`payment_pending_since`), dự phòng bằng mốc cục bộ
+ * trong bộ nhớ trang khi khách vừa quay về mà `refresh()` chưa kịp xong hoặc lỗi mạng (shop-install-app S7).
+ */
+export function resolvePaymentOpenedAt(
+  serverPendingSince?: string | null,
+  localOpenedAt?: string | null
+): string | null {
+  const serverTime = serverPendingSince ? Date.parse(serverPendingSince) : NaN;
+  if (Number.isFinite(serverTime)) return serverPendingSince as string;
+  const localTime = localOpenedAt ? Date.parse(localOpenedAt) : NaN;
+  if (Number.isFinite(localTime)) return localOpenedAt as string;
+  return null;
+}
+
+/** Màn D1 ("payment", không có result trên URL) mà máy chủ hoặc bộ nhớ trang đã ghi mốc mở cổng -> khách có thể đã trả. */
 export function repayWarning(
   order: { state: string; payment_pending_since?: string | null },
-  screen: string | null
+  screen: string | null,
+  localOpenedAt?: string | null
 ): RepayWarning {
   if (screen !== "payment" || order.state !== "awaiting_payment") return null;
-  const t = order.payment_pending_since ? Date.parse(order.payment_pending_since) : NaN;
-  return Number.isFinite(t) ? { openedAt: order.payment_pending_since as string } : null;
+  const openedAt = resolvePaymentOpenedAt(order.payment_pending_since, localOpenedAt);
+  return openedAt ? { openedAt } : null;
+}
+
+export type RepayConfirmGuardInput = {
+  state: string;
+  screen: string | null;
+  paymentPendingSince?: string | null;
+  localOpenedAt?: string | null;
+  refreshInFlight?: boolean;
+  refreshFailed?: boolean;
+};
+
+/**
+ * Có bắt buộc qua hộp hỏi chắc trước khi mở cổng ở màn D1 không:
+ * - Đã có mốc mở cổng từ máy chủ hoặc mốc cục bộ trong bộ nhớ trang, HOẶC
+ * - Lượt `refresh()` sau khi khách quay lại trang đang chạy hoặc vừa lỗi mạng nên chưa biết chắc máy chủ đã mở cổng chưa.
+ */
+export function requiresRepayConfirm(input: RepayConfirmGuardInput): boolean {
+  if (input.screen !== "payment" || input.state !== "awaiting_payment") return false;
+  if (resolvePaymentOpenedAt(input.paymentPendingSince, input.localOpenedAt) !== null) return true;
+  return Boolean(input.refreshInFlight || input.refreshFailed);
 }
 
 export type AppReturnHintInput = {

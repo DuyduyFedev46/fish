@@ -87,12 +87,16 @@ def save_shot(page, name, width, *, full=False):
     return path
 
 
-def stub_gateway(page):
+def stub_gateway(page, *, stay_on_page=False):
     posts = []
 
     def handler(route):
         posts.append((route.request.url, route.request.post_data))
-        route.fulfill(status=200, content_type="text/html", body="<html><body>gateway stub</body></html>")
+        if stay_on_page:
+            # HTTP 204 giữ nguyên tài liệu OrderScreen đang mở (mô phỏng khung Safari nhúng phủ trên app đã cài).
+            route.fulfill(status=204, body="")
+        else:
+            route.fulfill(status=200, content_type="text/html", body="<html><body>gateway stub</body></html>")
 
     page.route(GATEWAY_PATTERN, handler)
     return posts
@@ -803,6 +807,133 @@ def check_s7_double_payment_and_return(browser, width):
         (len(posts_f), page_f.locator("[role=dialog]").count()),
     )
     ctx_f.close()
+
+    # A2. Quay về app ngay sau khi đã mở cổng lần 1 (đơn cũ trong state còn payment_pending_since == null):
+    #   (1) refresh() đang chạy chưa xong mà khách bấm nhanh nút thanh toán -> phải qua hộp hỏi chắc, không gọi checkout lần 2
+    #   (2) refresh() lỗi mạng -> bấm nút thanh toán vẫn qua hộp hỏi chắc, không gọi checkout lần 2
+    phone_inflight = "0900000088" if width == 360 else "0900000089"
+    st_inf, inflight_ord = create_order_api([("CA-THU", "1")], phone=phone_inflight)
+    assert st_inf == 201, (st_inf, inflight_ord)
+    inflight_code = inflight_ord["order_code"]
+    ctx_inf = browser.new_context(viewport={"width": width, "height": 844 if width < 600 else 900})
+    page_inf = ctx_inf.new_page()
+    posts_inf = stub_gateway(page_inf, stay_on_page=True)
+    watch_inf = PageWatch(page_inf)
+    goto(page_inf, "/shop/orders/", 400)
+    page_inf.evaluate(
+        "(a) => sessionStorage.setItem('cangcaloc_order_tokens_v1', JSON.stringify({[a[0]]: a[1]}))",
+        [inflight_code, inflight_ord["lookup_token"]],
+    )
+    goto(page_inf, f"/shop/orders/?code={inflight_code}", 700)
+    # Mở cổng lần 1 (chưa từng mở cổng -> đi thẳng không hộp thoại, giữ nguyên trang như khung Safari nhúng trên app)
+    page_inf.get_by_role("button", name="Thanh toán", exact=True).first.click()
+    page_inf.wait_for_timeout(600)
+    assert len(posts_inf) == 1 and len(watch_inf.api_calls("/checkout/")) == 1, (
+        len(posts_inf),
+        len(watch_inf.api_calls("/checkout/")),
+    )
+
+    # Treo API tra đơn để mô phỏng refresh() đang chạy chưa xong khi khách vừa quay về app và bấm nhanh nút thanh toán
+    page_inf.evaluate(
+        """() => {
+          const origFetch = window.fetch.bind(window);
+          window.__lookupInFlight = 0;
+          window.__holdLookup = true;
+          window.__releaseLookups = [];
+          window.fetch = (...args) => {
+            const raw = args[0];
+            const url = typeof raw === "string" ? raw : (raw && raw.url) || "";
+            if (window.__holdLookup && url.includes("/api/shop/orders/lookup/")) {
+              window.__lookupInFlight += 1;
+              return new Promise((resolve, reject) => {
+                window.__releaseLookups.push(() => origFetch(...args).then(resolve, reject));
+              });
+            }
+            return origFetch(...args);
+          };
+          Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }"""
+    )
+    page_inf.wait_for_timeout(200)
+    in_flight_count = page_inf.evaluate("() => window.__lookupInFlight")
+    checkout_before_fast_tap = len(watch_inf.api_calls("/checkout/"))
+    page_inf.get_by_role("button", name=re.compile("Thanh toán")).first.click()
+    page_inf.wait_for_timeout(300)
+    dlg_inf = page_inf.locator("[role=dialog]")
+    dlg_inf_txt = dlg_inf.inner_text() if dlg_inf.count() else ""
+    R.ok(
+        f"S7-AC5 {tag} quay về app + bấm nhanh thanh toán khi refresh() chưa xong: hiện ngay hộp hỏi chắc, không mở cổng lần 2",
+        in_flight_count >= 1
+        and dlg_inf.count() == 1
+        and f"Bạn chưa chuyển khoản cho đơn {inflight_code}?" in dlg_inf_txt
+        and len(watch_inf.api_calls("/checkout/")) == checkout_before_fast_tap
+        and len(posts_inf) == 1
+        and not watch_inf.errors
+        and not watch_inf.console_errors(),
+        (in_flight_count, dlg_inf.count(), dlg_inf_txt[:200], len(posts_inf)),
+    )
+    page_inf.keyboard.press("Escape")
+    page_inf.evaluate(
+        """() => {
+          window.__holdLookup = false;
+          for (const fn of window.__releaseLookups) fn();
+          window.__releaseLookups = [];
+        }"""
+    )
+    page_inf.wait_for_timeout(400)
+    ctx_inf.close()
+
+    # (2) refresh() lỗi mạng khi quay về app -> bấm thanh toán vẫn phải qua hộp hỏi chắc, không gọi checkout-session
+    phone_net_err = "0900000090" if width == 360 else "0900000091"
+    st_ne, net_err_ord = create_order_api([("CA-THU", "1")], phone=phone_net_err)
+    assert st_ne == 201, (st_ne, net_err_ord)
+    net_err_code = net_err_ord["order_code"]
+    ctx_ne = browser.new_context(viewport={"width": width, "height": 844 if width < 600 else 900})
+    page_ne = ctx_ne.new_page()
+    posts_ne = stub_gateway(page_ne, stay_on_page=True)
+    watch_ne = PageWatch(page_ne)
+    goto(page_ne, "/shop/orders/", 400)
+    page_ne.evaluate(
+        "(a) => sessionStorage.setItem('cangcaloc_order_tokens_v1', JSON.stringify({[a[0]]: a[1]}))",
+        [net_err_code, net_err_ord["lookup_token"]],
+    )
+    goto(page_ne, f"/shop/orders/?code={net_err_code}", 700)
+    page_ne.get_by_role("button", name="Thanh toán", exact=True).first.click()
+    page_ne.wait_for_timeout(600)
+    assert len(posts_ne) == 1 and len(watch_ne.api_calls("/checkout/")) == 1, (
+        len(posts_ne),
+        len(watch_ne.api_calls("/checkout/")),
+    )
+
+    lookup_pat = re.compile(r"/api/shop/orders/lookup/")
+    page_ne.route(lookup_pat, lambda r: r.abort("internetdisconnected"))
+    page_ne.evaluate(
+        """() => {
+          Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }"""
+    )
+    page_ne.wait_for_timeout(400)
+    main_ne = page_ne.inner_text("main")
+    checkout_before_net_tap = len(watch_ne.api_calls("/checkout/"))
+    page_ne.get_by_role("button", name=re.compile("Thanh toán")).first.click()
+    page_ne.wait_for_timeout(300)
+    dlg_ne = page_ne.locator("[role=dialog]")
+    dlg_ne_txt = dlg_ne.inner_text() if dlg_ne.count() else ""
+    R.ok(
+        f"S7-AC5 {tag} quay về app khi refresh() lỗi mạng: vẫn hiện cảnh báo & hộp hỏi chắc, không gọi checkout-session",
+        "Bạn đã mở trang thanh toán lúc" in main_ne
+        and dlg_ne.count() == 1
+        and f"Bạn chưa chuyển khoản cho đơn {net_err_code}?" in dlg_ne_txt
+        and len(watch_ne.api_calls("/checkout/")) == checkout_before_net_tap
+        and len(posts_ne) == 1
+        and not watch_ne.errors
+        and not watch_ne.console_errors(),
+        (main_ne[:200], dlg_ne.count(), dlg_ne_txt[:200], len(posts_ne)),
+    )
+    page_ne.unroute(lookup_pat)
+    ctx_ne.close()
 
     # B. Đơn đã mở cổng (gọi API checkout để có payment_pending_since): Lớp 2 cảnh báo + hộp hỏi chắc + chọn đã chuyển / chưa chuyển
     phone_warn = "0900000086" if width == 360 else "0900000087"

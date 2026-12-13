@@ -25,19 +25,38 @@ function eq(name, got, want) {
 }
 
 const ISO = "2026-12-12T10:05:00Z";
+const LOCAL_ISO = "2026-12-12T10:04:58Z";
 
 // REPAY_POLL_MS
 eq("nhịp hỏi lại màn D1 đã mở cổng là 10 giây", m.REPAY_POLL_MS, 10000);
 
-// repayWarning (Lớp 2)
+// resolvePaymentOpenedAt (chọn mốc máy chủ ?? mốc cục bộ)
+eq("ưu tiên mốc máy chủ khi cả hai hợp lệ", m.resolvePaymentOpenedAt(ISO, LOCAL_ISO), ISO);
+eq("dùng mốc cục bộ khi máy chủ còn null (refresh chưa xong hoặc lỗi mạng)", m.resolvePaymentOpenedAt(null, LOCAL_ISO), LOCAL_ISO);
+eq("dùng mốc cục bộ khi thiếu trường máy chủ", m.resolvePaymentOpenedAt(undefined, LOCAL_ISO), LOCAL_ISO);
+eq("dùng mốc cục bộ khi mốc máy chủ hỏng", m.resolvePaymentOpenedAt("bad-date", LOCAL_ISO), LOCAL_ISO);
+eq("cả hai đều null -> trả null", m.resolvePaymentOpenedAt(null, null), null);
+eq("mốc cục bộ hỏng và máy chủ null -> trả null", m.resolvePaymentOpenedAt(null, "bad-local"), null);
+
+// repayWarning (Lớp 2 + dự phòng mốc cục bộ)
 eq(
   "D1 còn chờ tiền và đã có payment_pending_since -> hiện cảnh báo",
   m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, "payment"),
   { openedAt: ISO }
 );
 eq(
-  "D1 chưa mở cổng (payment_pending_since null) -> không cảnh báo",
-  m.repayWarning({ state: "awaiting_payment", payment_pending_since: null }, "payment"),
+  "D1 payment_pending_since còn null nhưng đã có mốc cục bộ trong bộ nhớ trang -> hiện cảnh báo ngay",
+  m.repayWarning({ state: "awaiting_payment", payment_pending_since: null }, "payment", LOCAL_ISO),
+  { openedAt: LOCAL_ISO }
+);
+eq(
+  "D1 có cả mốc máy chủ và mốc cục bộ -> ưu tiên mốc máy chủ",
+  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, "payment", LOCAL_ISO),
+  { openedAt: ISO }
+);
+eq(
+  "D1 chưa mở cổng (payment_pending_since null và không có mốc cục bộ) -> không cảnh báo",
+  m.repayWarning({ state: "awaiting_payment", payment_pending_since: null }, "payment", null),
   null
 );
 eq(
@@ -51,29 +70,115 @@ eq(
   null
 );
 eq(
-  "D2 (payment_retry, cổng báo cancel/error) -> không hiện cảnh báo chồng lên banner lỗi",
-  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, "payment_retry"),
+  "D2 (payment_retry, cổng báo cancel/error) -> không hiện cảnh báo chồng lên banner lỗi kể cả có mốc cục bộ",
+  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, "payment_retry", LOCAL_ISO),
   null
 );
 eq(
   "D3 (pending) -> không cảnh báo D1",
-  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, "pending"),
+  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, "pending", LOCAL_ISO),
   null
 );
 eq(
   "D4 hộp thoại hết giờ -> không cảnh báo D1",
-  m.repayWarning({ state: "hold_expired", payment_pending_since: ISO }, "expired_dialog"),
+  m.repayWarning({ state: "hold_expired", payment_pending_since: ISO }, "expired_dialog", LOCAL_ISO),
   null
 );
 eq(
   "đơn đã thanh toán -> không cảnh báo",
-  m.repayWarning({ state: "preparing", payment_pending_since: ISO }, "order"),
+  m.repayWarning({ state: "preparing", payment_pending_since: ISO }, "order", LOCAL_ISO),
   null
 );
 eq(
   "screen null -> không cảnh báo",
-  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, null),
+  m.repayWarning({ state: "awaiting_payment", payment_pending_since: ISO }, null, LOCAL_ISO),
   null
+);
+
+// requiresRepayConfirm (chặn mở cổng lần 2 khi refresh chưa xong hoặc vừa lỗi mạng)
+eq(
+  "đơn mới chưa từng mở cổng, không có refresh đang chạy hay lỗi -> mở thẳng cổng",
+  m.requiresRepayConfirm({
+    state: "awaiting_payment",
+    screen: "payment",
+    paymentPendingSince: null,
+    localOpenedAt: null,
+    refreshInFlight: false,
+    refreshFailed: false,
+  }),
+  false
+);
+eq(
+  "quay về app khi đã mở cổng (có mốc cục bộ) và refresh chưa xong -> bắt buộc qua hộp hỏi chắc",
+  m.requiresRepayConfirm({
+    state: "awaiting_payment",
+    screen: "payment",
+    paymentPendingSince: null,
+    localOpenedAt: LOCAL_ISO,
+    refreshInFlight: true,
+    refreshFailed: false,
+  }),
+  true
+);
+eq(
+  "quay về app khi refresh đang chạy dù chưa có mốc cục bộ -> vẫn bắt buộc qua hộp hỏi chắc",
+  m.requiresRepayConfirm({
+    state: "awaiting_payment",
+    screen: "payment",
+    paymentPendingSince: null,
+    localOpenedAt: null,
+    refreshInFlight: true,
+    refreshFailed: false,
+  }),
+  true
+);
+eq(
+  "quay về app nhưng refresh lỗi mạng (có mốc cục bộ) -> bắt buộc qua hộp hỏi chắc",
+  m.requiresRepayConfirm({
+    state: "awaiting_payment",
+    screen: "payment",
+    paymentPendingSince: null,
+    localOpenedAt: LOCAL_ISO,
+    refreshInFlight: false,
+    refreshFailed: true,
+  }),
+  true
+);
+eq(
+  "quay về app nhưng refresh vừa lỗi mạng (kể cả không có mốc cục bộ) -> vẫn bắt buộc qua hộp hỏi chắc",
+  m.requiresRepayConfirm({
+    state: "awaiting_payment",
+    screen: "payment",
+    paymentPendingSince: null,
+    localOpenedAt: null,
+    refreshInFlight: false,
+    refreshFailed: true,
+  }),
+  true
+);
+eq(
+  "máy chủ đã trả payment_pending_since -> bắt buộc qua hộp hỏi chắc",
+  m.requiresRepayConfirm({
+    state: "awaiting_payment",
+    screen: "payment",
+    paymentPendingSince: ISO,
+    localOpenedAt: null,
+    refreshInFlight: false,
+    refreshFailed: false,
+  }),
+  true
+);
+eq(
+  "đơn đã thanh toán hoặc màn khác D1 -> không bật hộp hỏi chắc D1",
+  m.requiresRepayConfirm({
+    state: "preparing",
+    screen: "order",
+    paymentPendingSince: ISO,
+    localOpenedAt: LOCAL_ISO,
+    refreshInFlight: true,
+    refreshFailed: true,
+  }),
+  false
 );
 
 // shouldShowAppReturnHint (Lớp 3)

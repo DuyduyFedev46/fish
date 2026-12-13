@@ -2,7 +2,7 @@
 // Kiểm bản build tĩnh của Shop theo cờ cài app (shop-install-app S1–S3, 02b §3.6 + Điều phối chốt 12/12).
 //
 // Cách dùng (sau `npm run build`):
-//   node scripts/check-pwa-build.mjs --mode off|staging|production [--dir out]
+//   node scripts/check-pwa-build.mjs --mode off|staging|production [--kill-switch] [--dir out]
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -13,6 +13,7 @@ const rootDir = resolve(fileURLToPath(import.meta.url), "..", "..");
 function parseArgs(argv) {
   let mode = "";
   let dir = "out";
+  let killSwitch = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--mode" && argv[i + 1]) {
@@ -25,12 +26,14 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg.startsWith("--dir=")) {
       dir = arg.slice("--dir=".length);
+    } else if (arg === "--kill-switch") {
+      killSwitch = true;
     }
   }
-  return { mode, outDir: resolve(rootDir, dir) };
+  return { mode, outDir: resolve(rootDir, dir), killSwitch };
 }
 
-const { mode, outDir } = parseArgs(process.argv.slice(2));
+const { mode, outDir, killSwitch } = parseArgs(process.argv.slice(2));
 const validModes = new Set(["off", "staging", "production"]);
 if (!validModes.has(mode)) {
   console.error("check-pwa-build: cần truyền --mode off|staging|production");
@@ -82,12 +85,51 @@ function readSourceThemeColor() {
 
 const expectedThemeColor = readSourceThemeColor();
 
+function stripJsComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
 // 1. Kiểm mọi chế độ: sw.js, offline/index.html, và hai tệp mô tả không chứa từ cấm.
+//    Chế độ gỡ khẩn (doc/ops/shop-app-go-khan.md): được bật bằng `--kill-switch` hoặc tự nhận diện khi `out/sw.js`
+//    là bản tự huỷ (`registration.unregister()`), chỉ hợp lệ với `--mode off`.
+if (killSwitch && mode !== "off") {
+  fail(`cờ --kill-switch chỉ được phép dùng cùng --mode off (hiện truyền --mode ${mode})`);
+}
+
+let isKillSwitchBuild = killSwitch;
 const swText = readRequiredText("sw.js");
 if (swText !== null) {
   if (/cangca/i.test(swText)) fail("out/sw.js chứa chuỗi cấm 'cangca'");
-  if (!swText.includes('"/offline/"')) fail('out/sw.js thiếu đường dẫn "/offline/"');
-  if (!swText.includes('"/brand/icon-192.png"')) fail('out/sw.js thiếu biểu tượng "/brand/icon-192.png"');
+  const swCode = stripJsComments(swText);
+  const hasUnregister = /registration\s*\.\s*unregister\s*\(\s*\)/.test(swCode);
+  const hasFetchListener = /addEventListener\s*\(\s*["']fetch["']/.test(swCode);
+
+  if (killSwitch || hasUnregister) {
+    isKillSwitchBuild = true;
+    if (!killSwitch && mode !== "off") {
+      fail(`chế độ ${mode}: out/sw.js đang là bản gỡ khẩn (có registration.unregister()); cần khôi phục public/sw.js bản thường`);
+    }
+    if (!hasUnregister) {
+      fail("bản gỡ khẩn out/sw.js thiếu lệnh registration.unregister()");
+    }
+    if (hasFetchListener) {
+      fail("bản gỡ khẩn out/sw.js không được đăng ký sự kiện fetch");
+    }
+    if (!/skipWaiting\s*\(\s*\)/.test(swCode)) {
+      fail("bản gỡ khẩn out/sw.js thiếu self.skipWaiting() khi install");
+    }
+    if (
+      !/caches\s*\.\s*keys\s*\(\s*\)/.test(swCode) ||
+      !/startsWith\s*\(\s*["']shop-["']\s*\)/.test(swCode) ||
+      !/caches\s*\.\s*delete\s*\(/.test(swCode)
+    ) {
+      fail("bản gỡ khẩn out/sw.js thiếu bước xoá các kho bộ nhớ đệm 'shop-*'");
+    }
+  } else {
+    if (!swText.includes('"/offline/"')) fail('out/sw.js thiếu đường dẫn "/offline/"');
+    if (!swText.includes('"/brand/icon-192.png"')) fail('out/sw.js thiếu biểu tượng "/brand/icon-192.png"');
+    if (!hasFetchListener) fail("out/sw.js bản thường thiếu trình xử lý sự kiện fetch");
+  }
 }
 
 const offlineHtml = readRequiredText("offline/index.html");
@@ -240,10 +282,15 @@ if (indexHtml !== null) {
   }
 }
 
+const runLabel = isKillSwitchBuild ? `--mode ${mode} --kill-switch` : `--mode ${mode}`;
 if (errors.length > 0) {
-  console.error(`check-pwa-build (--mode ${mode}): ĐỎ — ${errors.length} lỗi:`);
+  console.error(`check-pwa-build (${runLabel}): ĐỎ — ${errors.length} lỗi:`);
   for (const err of errors) console.error(`  - ${err}`);
   process.exit(1);
 }
 
-console.log(`check-pwa-build (--mode ${mode}): XANH — bản build đạt hợp đồng PWA.`);
+console.log(
+  isKillSwitchBuild
+    ? `check-pwa-build (${runLabel}): XANH — bản build gỡ khẩn (sw-kill) đạt hợp đồng.`
+    : `check-pwa-build (--mode ${mode}): XANH — bản build đạt hợp đồng PWA.`
+);

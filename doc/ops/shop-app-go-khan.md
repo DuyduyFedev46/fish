@@ -35,12 +35,12 @@ Chạy từ worktree của lô sửa (trên nhánh tách từ `origin/main`):
 cp frontend/scripts/sw-kill.js frontend/public/sw.js
 node --check frontend/public/sw.js
 
-# Bước 2: đóng gói bản thử KHÔNG truyền NEXT_PUBLIC_PWA_MODE (= off, lớp a)
+# Bước 2: đóng gói bản thử KHÔNG truyền NEXT_PUBLIC_PWA_MODE (= off, lớp a) và kiểm đúng bản gỡ khẩn
 cd frontend
 NEXT_PUBLIC_USE_MOCK=0 \
   NEXT_PUBLIC_API_BASE=https://cangca-api-staging-675411800433.asia-southeast1.run.app \
   npm run build
-node scripts/check-pwa-build.mjs --mode off
+node scripts/check-pwa-build.mjs --mode off --kill-switch
 node scripts/check-no-mock.mjs
 
 # Bước 3: đưa lên staging trước để kiểm chứng
@@ -54,7 +54,7 @@ cd frontend
 NEXT_PUBLIC_USE_MOCK=0 \
   NEXT_PUBLIC_API_BASE=https://cangca-api-675411800433.asia-southeast1.run.app \
   npm run build
-node scripts/check-pwa-build.mjs --mode off
+node scripts/check-pwa-build.mjs --mode off --kill-switch
 node scripts/check-no-mock.mjs
 firebase deploy --only hosting --project keolai-63ec1
 ```

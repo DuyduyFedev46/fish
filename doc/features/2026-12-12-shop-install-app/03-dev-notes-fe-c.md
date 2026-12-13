@@ -5,7 +5,7 @@ flowchart TD
   A["Khách ở trang đơn sau khi đi qua cổng thanh toán"] --> B{"Trang đang ở đâu?"}
   B -- "Trình duyệt ngoài, thiếu mã phiên" --> C["Hiện dòng nhắc quay lại app Cá Về và ô tra cứu mã đơn + số điện thoại"]
   B -- "Trình duyệt ngoài, đã tải được đơn" --> D["Hiện trang đơn kèm dòng nhắc gọn quay lại app"]
-  B -- "Trong app hoặc cùng phiên, màn thanh toán" --> E{"Máy chủ đã ghi mốc mở cổng?"}
+  B -- "Trong app hoặc cùng phiên, màn thanh toán" --> E{"Máy chủ hoặc bộ nhớ trang đã ghi mốc mở cổng?"}
   E -- "Chưa mở cổng lần nào" --> F["Nút Thanh toán mở cổng trực tiếp"]
   E -- "Đã mở cổng trước đó" --> G["Cảnh báo giờ mở cổng, tự hỏi lại 10 giây, đổi nút sang Thanh toán lại"]
   G -- "Bấm Thanh toán lại" --> H{"Hộp hỏi chắc khách đã chuyển khoản chưa?"}
@@ -117,3 +117,58 @@ Thực hiện theo đúng hợp đồng `doc/features/2026-12-12-shop-install-ap
   - `s7-app-return-form-success-360.png`, `s7-app-return-form-success-1280.png` — `AppReturnHint` `C-15` trên `LookupForm` khi thiếu mã phiên (`result=success`).
   - `s7-app-return-form-cancel-360.png`, `s7-app-return-form-cancel-1280.png` — `AppReturnHint` `C-16` trên `LookupForm` (`result=cancel`).
   - `s7-app-return-loaded-360.png`, `s7-app-return-loaded-1280.png` — `AppReturnHint` `C-17` gọn trên trang đơn sau khi tra đúng SĐT.
+
+## Sửa theo TL review (`05-techlead-review.md` — R1, R2 · 2026-12-13)
+
+### 1. R1 (High) — Chốt chặt cửa sổ quay về app trước khi `refresh()` xong hoặc khi `refresh()` lỗi mạng (`BR-TT-13`, `BR-TT-19`)
+
+- **`frontend/features/checkout/gatewayReturn.ts`**:
+  - Thêm hàm thuần `resolvePaymentOpenedAt(serverPendingSince, localOpenedAt)`: ưu tiên mốc `payment_pending_since` hợp lệ từ máy chủ, dự phòng bằng mốc cục bộ trong bộ nhớ trang khi `refresh()` chưa kịp trả về hoặc lỗi mạng.
+  - Mở rộng `repayWarning(order, screen, localOpenedAt?)` dùng `resolvePaymentOpenedAt` (tương thích ngược với các lời gọi 2 tham số).
+  - Thêm hàm thuần `requiresRepayConfirm({ state, screen, paymentPendingSince, localOpenedAt, refreshInFlight, refreshFailed })`: bắt buộc qua hộp hỏi chắc ở màn `D1` (`screen === "payment"`, `state === "awaiting_payment"`) khi đã có mốc mở cổng (`payment_pending_since ?? mốc cục bộ`) **hoặc** khi lượt `refresh()` lúc quay về trang đang chạy / vừa lỗi mạng.
+- **`frontend/features/checkout/components/OrderScreen.tsx`**:
+  - Trong `pay()`, ngay sau khi `startCheckoutSession(order.order_code)` thành công, ghi mốc `gatewayOpenedAt.current = new Date().toISOString()` trong bộ nhớ trang (`useRef`, không lưu `localStorage`/`sessionStorage`, không đưa lên URL).
+  - Khi quay về trang (`visibilitychange` sang `"visible"` hoặc `pageshow` có `persisted === true`), giữ `setPaying(false)` để không kẹt `"Đang chuyển…"`, đồng bộ mốc cục bộ để bật ngay cảnh báo `GatewayReturnNotice`, đổi nút sang `"Thanh toán lại"`, kích hoạt nhịp hỏi lại `10 giây` (`REPAY_POLL_MS`), và đánh dấu lượt `refresh({ fromReturn: true })` đang chạy / lỗi mạng để không mở cổng lần 2 mà chưa qua hộp hỏi chắc.
+  - Xoá toàn bộ mốc cục bộ và cờ theo dõi `refresh` (`resetGatewayTracking`) khi đổi `code` trên URL hoặc khi tra sang đơn khác.
+  - Truyền mốc dự phòng cục bộ vào `pendingStart(order, fallbackOpenedAt)` khi khách bấm `"Tôi đã chuyển, chờ kiểm tra"` trong lúc máy chủ chưa kịp trả `payment_pending_since`.
+- **`frontend/scripts/test-gateway-return.mjs`**: nâng lên **56/56 ca đạt** (thêm 15 ca cho `resolvePaymentOpenedAt`, `repayWarning` với mốc cục bộ, và `requiresRepayConfirm` khi `refreshInFlight` / `refreshFailed` / đơn mới chưa mở cổng).
+- **`frontend/e2e/shop_install_app.py`**: bổ sung nhóm kiểm chứng `A2` ở cả `360 px` và `1280 px` (tổng suite nâng từ 68 lên **72 PASS, 0 FAIL, 1 SKIP**):
+  1. Quay về app + bấm nhanh thanh toán ngay khi `refresh()` đang treo chưa xong → hiện ngay hộp hỏi chắc, 0 lượt gọi thêm `/checkout/` hay POST sang cổng.
+  2. Quay về app khi `refresh()` lỗi mạng (`internetdisconnected`) → vẫn hiện cảnh báo giờ mở cổng + mở hộp hỏi chắc, 0 lượt gọi thêm `/checkout/` hay POST sang cổng.
+  3. Đơn mới chưa từng mở cổng (nhóm `A`) → vẫn mở thẳng cổng không qua hộp hỏi chắc như cũ.
+
+### 2. R2 (Medium) — Kiểm bản build gỡ khẩn (`sw-kill.js`) trong `check-pwa-build.mjs` và runbook (`BR-BH-35`, `S3-AC4`, `S3-AC6`)
+
+- **`frontend/scripts/check-pwa-build.mjs`**:
+  - Hỗ trợ cờ `--kill-switch` (chỉ hợp lệ khi đi cùng `--mode off`) **và** tự nhận diện khi `out/sw.js` là bản gỡ khẩn (`registration.unregister()` ở `--mode off`).
+  - Ở chế độ gỡ khẩn: kiểm đúng hợp đồng `scripts/sw-kill.js` (`registration.unregister()`, `skipWaiting()`, xoá các kho `shop-*`, không chứa chuỗi cấm `cangca`, và **không** đăng ký sự kiện `fetch`), bỏ yêu cầu `"/offline/"` và `"/brand/icon-192.png"` của bản thường; đồng thời báo **ĐỎ** nếu truyền `--kill-switch` mà quên chép `sw-kill.js` hoặc nếu để sót `sw-kill.js` khi đóng gói `--mode staging` / `--mode production`.
+- **`doc/ops/shop-app-go-khan.md`**: cập nhật lệnh kiểm bản build ở Bước 2 (staging & production) thành `node scripts/check-pwa-build.mjs --mode off --kill-switch`.
+
+### 3. API ngoài bổ sung đã đối chiếu nguồn (`file:line`)
+
+- React 18 (`frontend/node_modules/@types/react/index.d.ts`): `useState` (`:1883`), `useRef` (`:1993, :2008`), `useEffect` (`:2045`), `useCallback` (`:2069`).
+- Playwright Python (`/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/sync_api/_generated.py`): `Route.abort` (`:664`), `Route.fulfill` (`:695`), `Page.evaluate` (`:8509`), `Page.route` (`:9494`), `Page.unroute` (`:9581`), `Page.get_by_role` (`:10363`).
+
+### 4. Kết quả diễn tập runbook gỡ khẩn & cổng kiểm chứng sau sửa R1, R2
+
+```text
+$ cd frontend && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build && node scripts/check-pwa-build.mjs --mode off
+check-pwa-build (--mode off): XANH — bản build đạt hợp đồng PWA.
+
+$ cd frontend && cp scripts/sw-kill.js out/sw.js && node --check out/sw.js && node scripts/check-pwa-build.mjs --mode off --kill-switch && node scripts/check-pwa-build.mjs --mode off && node scripts/check-no-mock.mjs
+check-pwa-build (--mode off --kill-switch): XANH — bản build gỡ khẩn (sw-kill) đạt hợp đồng.
+check-pwa-build (--mode off --kill-switch): XANH — bản build gỡ khẩn (sw-kill) đạt hợp đồng.
+check-no-mock: 4 file mock, 23 chuỗi seed, 69 file build (out/)
+check-no-mock: XANH — không thấy seed mock nào trong bản build.
+
+$ cd frontend && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 NEXT_PUBLIC_PWA_MODE=staging npm run build && node scripts/check-pwa-build.mjs --mode staging
+check-pwa-build (--mode staging): XANH — bản build đạt hợp đồng PWA.
+
+$ python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow --suite install_app
+PASS  general_rules: 205 đạt, 0 lỗi, 1 bỏ qua
+PASS  full_flow: 137 đạt, 0 lỗi, 0 bỏ qua
+PASS  install_app: 72 đạt, 0 lỗi, 1 bỏ qua
+
+$ python3 scripts/check_naming.py
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+```
