@@ -304,3 +304,10 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   Kiểm: `check-pwa-build --mode staging` XANH; header `/sw.js`, `/offline/`, `/manifest.staging.webmanifest` = `no-cache, max-age=0`, `/brand/*` = `max-age=86400`.
   TL review CẦN SỬA R1 (High, mở cổng lần 2) + R2 → sửa, TL soát lại APPROVED; QA APPROVED (`04-qa-report.md`). Còn: Duy thử máy thật (mục 5 báo cáo QA).
   **Production chưa bật** (build production mặc định `PWA_MODE=off`); gỡ khẩn theo `doc/ops/shop-app-go-khan.md`.
+- **2026-12-13 — Shop production lên từ `main` `dcad767` (Duy duyệt): app cài từ link + màu web xanh logo + gói (a) phía Shop**
+  (địa chỉ chọn theo danh mục hành chính, VietMap tắt khi chưa có key, header bảo mật Firebase, TD-01..10). Build
+  `NEXT_PUBLIC_PWA_MODE=production`, `NEXT_PUBLIC_SITE_URL=https://cangca-loc.web.app`; `check-pwa-build --mode production` XANH.
+  Duy chốt bật app trên `cangca-loc.web.app` dù chưa có tên miền thật (đổi miền thì khách cài lại). ERP production giữ bản `claude/logo-prod`.
+  Smoke Chromium 360 + 1280: service worker đăng ký, cache chỉ `shop-offline-v1` 2 mục, mất mạng → trang "Bạn đang không có mạng",
+  theme `#00709E`, 0 lỗi console/CSP. Quay lại: Firebase console → Hosting `cangca-loc` → Rollback bản trước, rồi chạy gỡ khẩn
+  `doc/ops/shop-app-go-khan.md` nếu cần gỡ service worker trên máy khách. Sheet FIX WEB dòng 13 → Xong.
