@@ -25,21 +25,23 @@ TOOL_PYTHON = TOOL_VENV_DIR / "bin" / "python"
 
 def _ensure_tool_venv_and_reexec() -> None:
     """Tự khởi tạo ``scripts/guide_video/.venv`` (nếu chưa có) và chạy lại bằng Python của venv đó."""
-    current_exe = Path(sys.executable).resolve()
-    if TOOL_PYTHON.exists() and current_exe == TOOL_PYTHON.resolve():
-        return
-    if sys.prefix == str(TOOL_VENV_DIR):
+    if TOOL_VENV_DIR.exists() and Path(sys.prefix).resolve() == TOOL_VENV_DIR.resolve():
+        try:
+            import gtts  # noqa: F401
+        except ImportError:
+            print("[setup] Đang cài bổ sung gTTS vào scripts/guide_video/.venv...", flush=True)
+            subprocess.run([str(TOOL_PYTHON), "-m", "pip", "install", "-q", "gTTS"], check=True)
         return
 
     if not TOOL_PYTHON.exists():
-        print("[setup] Đang khởi tạo scripts/guide_video/.venv (edge-tts + playwright)...", flush=True)
+        print("[setup] Đang khởi tạo scripts/guide_video/.venv (gTTS + edge-tts + playwright)...", flush=True)
         py311 = shutil.which("python3.11") or sys.executable
         subprocess.run(
             [py311, "-m", "venv", "--system-site-packages", str(TOOL_VENV_DIR)],
             check=True,
         )
         subprocess.run(
-            [str(TOOL_PYTHON), "-m", "pip", "install", "-q", "edge-tts", "playwright"],
+            [str(TOOL_PYTHON), "-m", "pip", "install", "-q", "gTTS", "edge-tts", "playwright"],
             check=True,
         )
 
@@ -58,6 +60,7 @@ def main() -> None:
     from guide_video.index import generate_index
     from guide_video.recorder import record_session
     from guide_video.stack import DEFAULT_GIT_REF, ManagedVideoStack, StackConfig, ensure_seeded_database
+    from guide_video.tts import DEFAULT_VOICE_ENGINE, DEFAULT_VOICE_SPEED, VOICE_ENGINES, configure_voice
 
     parser = argparse.ArgumentParser(description="Quay và xuất video hướng dẫn sử dụng Shop & ERP Cá Về.")
     parser.add_argument(
@@ -75,6 +78,18 @@ def main() -> None:
     )
     parser.add_argument("--draft", action="store_true", help="Xuất nhanh không gọi giọng đọc thật để thử bố cục")
     parser.add_argument(
+        "--voice-engine",
+        choices=VOICE_ENGINES,
+        default=DEFAULT_VOICE_ENGINE,
+        help=f"Bộ đọc thuyết minh: google (gTTS), edge (HoaiMyNeural) hoặc say (macOS Linh). Mặc định: {DEFAULT_VOICE_ENGINE}",
+    )
+    parser.add_argument(
+        "--voice-speed",
+        type=float,
+        default=DEFAULT_VOICE_SPEED,
+        help=f"Hệ số tốc độ đọc qua FFmpeg atempo (0.5–3.0, mặc định: {DEFAULT_VOICE_SPEED})",
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
         default=DEFAULT_OUTPUT_DIR,
@@ -85,6 +100,11 @@ def main() -> None:
 
     if not args.all and not args.sessions:
         parser.error("Cần truyền --session <tên> hoặc --all.")
+
+    try:
+        configure_voice(engine=args.voice_engine, speed=args.voice_speed)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     targets: list[LoadedSession] = []
     if args.all:

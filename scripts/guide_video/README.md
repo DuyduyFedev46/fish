@@ -20,7 +20,7 @@ Công cụ `scripts/guide_video/` tự động dựng môi trường local tách
 |---|---|
 | `dsl.py` | Khai báo `Session`, nạp tệp kịch bản trong `sessions/` và bộ thu lời thoại tĩnh trước khi bấm máy. |
 | `stack.py` | Xuất mã nguồn sạch từ `--ref` (mặc định `origin/main` sau `git fetch`) ra `/tmp/cave-video-src-NN` (cache theo SHA), dùng chung venv backend `/tmp/cave-video-shared/backend-venv`, dựng bộ máy chủ cổng `--ports NN` (`NN00` backend, `NN01` Shop static, `NN02` ERP static) trên SQLite tạm `/tmp/cave-video-NN/`, nạp dữ liệu giả và giả lập thanh toán IPN. |
-| `tts.py` | Sinh giọng đọc `edge-tts` (`vi-VN-HoaiMyNeural`), tự động rơi về `say -v Linh` của macOS khi mất mạng, cache theo SHA-256 câu thoại. |
+| `tts.py` | Sinh giọng đọc mặc định bằng `gTTS` (`lang="vi"`, Google Dịch), tăng tốc đọc qua FFmpeg `atempo=1.15`; khi lỗi mạng tự thử lại 3 lần trước khi rơi về `edge-tts` (`vi-VN-HoaiMyNeural`) rồi `say -v Linh` của macOS; xuất WAV PCM 16-bit mono 44.1 kHz và cache theo `(bộ đọc, tốc độ, SHA-256 câu thoại)`. |
 | `recorder.py` | Quay màn hình bằng Playwright Python (`record_video_size` khớp đúng CSS viewport 390×844 / 1440×900 ở DPI 2x), vẽ con trỏ giả, vòng sáng khi bấm, khung khoanh vùng và ghi `recording.json`. |
 | `compose.py` | Dựng thẻ mở đầu (có nhãn **Nội bộ** nếu `internal=True`), phóng cận cảnh `1,6–2,2x` (vào `0,4 s`, ra `0,4 s`), phụ đề tiếng Việt cháy chữ, thẻ kết logo Cá Về và trộn âm thanh chuẩn mẫu. |
 | `index.py` | Sinh `~/Movies/CaVe-HDSD/index.html` có bảng lọc Shop / ERP và trình phát xem trực tiếp. |
@@ -29,15 +29,26 @@ Công cụ `scripts/guide_video/` tự động dựng môi trường local tách
 ## 2. Cài đặt và yêu cầu máy
 
 Không cần cài tay nếu máy đã có `python3.11`, `node`/`npm` và `/opt/homebrew/bin/ffmpeg`:
-- Lần chạy đầu tiên, `render.py` tự tạo `scripts/guide_video/.venv` (cài `edge-tts` và `playwright`, không đụng `backend/requirements.txt`).
+- Lần chạy đầu tiên, `render.py` tự tạo `scripts/guide_video/.venv` (cài `gTTS`, `edge-tts` và `playwright`, không đụng `backend/requirements.txt`). Nếu `.venv` đã tạo từ bản trước chưa có `gTTS`, `render.py` tự cài bổ sung `gTTS`. Có thể cài/cập nhật tay bằng:
+  ```bash
+  scripts/guide_video/.venv/bin/python -m pip install gTTS edge-tts playwright
+  ```
 - `stack.py` xuất mã nguồn sạch của `origin/main` (hoặc `--ref <git-ref>`) bằng `git fetch` + `git archive <sha> | tar -x` vào `/tmp/cave-video-src-NN` để các worker ở nhánh cũ vẫn quay giao diện mới nhất trên `main` mà không đụng tệp trong worktree.
 - Venv Django backend được dùng chung cho mọi worker tại `/tmp/cave-video-shared/backend-venv` (khóa `flock` và kiểm hash `requirements.txt`, không cài lại mỗi lần). `npm ci` của bản xuất nguồn cũng được giữ lại qua các lần chạy khi `package-lock.json` không đổi.
 
 ## 3. Cách chạy
 
 ```bash
-# Quay chính thức một phần trên mã nguồn origin/main mới nhất (xuất ~/Movies/CaVe-HDSD/S1-browse.mp4 + index.html)
+# Quay chính thức một phần trên mã nguồn origin/main mới nhất (mặc định giọng Google gTTS 1.15x, xuất ~/Movies/CaVe-HDSD/S1-browse.mp4 + index.html)
 python3 scripts/guide_video/render.py --session s1_browse --ports 82
+
+# Tuỳ chỉnh bộ đọc (--voice-engine google|edge|say) và tốc độ đọc (--voice-speed, mặc định 1.15)
+python3 scripts/guide_video/render.py --session s1_browse --ports 82 --voice-engine google --voice-speed 1.15
+python3 scripts/guide_video/render.py --session s1_browse --ports 82 --voice-engine edge --voice-speed 1.05
+python3 scripts/guide_video/render.py --session s1_browse --ports 82 --voice-engine say
+
+# Chạy riêng bước TTS để nghe/đo thử toàn bộ lời thoại của một kịch bản ra tệp WAV
+python3 scripts/guide_video/tts.py --session s1_browse --out-wav /tmp/s1_narration.wav
 
 # Chỉ định một ref/commit cụ thể nếu cần đối chiếu
 python3 scripts/guide_video/render.py --session s1_browse --ports 82 --ref origin/main
@@ -128,7 +139,7 @@ Mỗi lần quay, DB tạm được khôi phục sạch từ bản chụp gồm 
 
 ## 6. An toàn dữ liệu (bắt buộc)
 
-- Tuyệt đối không dùng SĐT, tên, địa chỉ thật trong kịch bản hay lời thoại (chỉ dùng dải số giả `0900000xxx`, tên giả `Lê Thị Mẫu`...). `tts.py` tự chặn nếu lời thoại chứa chuỗi giống SĐT ngoài dải giả.
+- Tuyệt đối không dùng SĐT, tên, địa chỉ thật trong kịch bản hay lời thoại (chỉ dùng dải số giả `0900000xxx`, tên giả `Lê Thị Mẫu`...). `tts.py` tự chặn nếu lời thoại chứa chuỗi giống SĐT ngoài dải giả; nội dung gửi lên Google TTS (`gTTS`) hoặc Edge TTS chỉ gồm chuỗi lời thoại tĩnh trong kịch bản (dữ liệu giả), không kèm bất kỳ dữ liệu nào khác.
 - Video Shop (`internal=False`) không được đọc hay hiển thị giá vốn; `recorder.py` tự quét DOM chặn trường giá vốn lọt ra màn công khai.
 - Mọi video ERP bắt buộc `internal=True` để gắn thẻ **Nội bộ** ngay màn mở đầu.
 - Tệp `.mp4` chỉ xuất ra `~/Movies/CaVe-HDSD/`, không commit vào git.
