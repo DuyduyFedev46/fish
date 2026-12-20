@@ -31,6 +31,9 @@ Trạng thái: **ĐÃ DUYỆT** (Duy 20/12: "nợ gì làm hết đi e"). Nguồ
 | LD-5-AC2 | RC Low 4 | Ở 360 px: dòng banner không để dấu `·` treo cuối dòng; toast xoá không che nút "Đặt hàng" (ảnh 360 + 1280). |
 | LD-6-AC1 | Duy 20/12 "ko phải cài đặt à" | Nút trên thanh cài app ghi **"Cài đặt"** thay cho "Cài" (mọi biến thể: có sự kiện cài và mở `/install-app/`). Ở 320, 360 và 1280 px chữ không xuống dòng, thanh vẫn một hàng, không cuộn ngang, chiều cao thanh không đổi (chỗ chừa LD-1 vẫn khớp). |
 | LD-6-AC2 | như trên | Câu hướng dẫn ở `/install-app/` nhắc đúng tên nút "Cài đặt"; e2e và test cập nhật theo nhãn mới. |
+| LD-7-AC1 | Duy 20/12 "2 bản hướng dẫn cho iphone và android, chủ yếu safari và chrome" | Màn `/install-app/` có **2 thẻ chọn: "iPhone (Safari)" và "Android (Chrome)"**, đều luôn xem được. Mở sẵn thẻ đúng máy: iPhone/iPad → iPhone, Android → Android, máy tính hoặc máy lạ → iPhone. Bấm thẻ đổi nội dung tại chỗ, không tải lại trang; bàn phím và trình đọc màn hình dùng được (vai trò tab, `aria-selected`). |
+| LD-7-AC2 | như trên | Thẻ iPhone: các bước Safari (nút Chia sẻ → "Thêm vào MH chính" → "Thêm") có hình minh hoạ như hiện nay, kèm một dòng cho Chrome trên iPhone (cũng qua nút Chia sẻ). Thẻ Android: các bước Chrome (menu ⋮ → "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính" → "Cài đặt"), có hình minh hoạ cùng kiểu; Android có sự kiện cài thì giữ nút "Cài đặt" một chạm ở đầu thẻ. |
+| LD-7-AC3 | như trên | Mở trong Zalo/Facebook/Messenger: vẫn hiện trước tiên lời nhắc mở bằng Safari/Chrome (như hiện nay), 2 thẻ nằm bên dưới. Đã ở trong app đã cài và cờ PWA tắt: giữ như cũ. 320/360/1280 px không cuộn ngang, 0 lỗi console; e2e `install_app` cập nhật. |
 
 Ngoài phạm vi (ghi lại): quan sát RC 2 (quay về SĐT A không điền lại, là chủ đích của bản sửa B1), RC 3 (hai tab), RC 4 (mã địa giới đi lên
 máy chủ khi mở form, không chứa dữ liệu cá nhân); G1 cờ `privacy_consent_required` (production và staging đang `false`, là cấu hình, hỏi Duy);
