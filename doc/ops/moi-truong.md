@@ -325,3 +325,9 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   localhost/staging, test nhớ người nhận 72/72), deploy `cangca-loc`. Smoke: ô "Nhớ thông tin người nhận…" ở `/shop/checkout/`, trang
   chính sách có đoạn mới, thanh cài app trên iPhone, 0 lỗi console, không cuộn ngang 360. Rollback Shop: build lại `ccaa424`; trang
   chính sách: khôi phục bản trước ở màn Nội dung ERP (lịch sử phiên bản).
+- **2026-12-20 — Trả nợ Low LD-1…LD-5 lên staging rồi production** (Duy 20/12 "nợ gì làm hết"; QA lô APPROVED vòng 2, QA tổng Opus
+  APPROVED `doc/features/2026-12-20-low-debt-cleanup/04-qa-report-tong.md`): chỉ Shop + ERP, backend không đổi (`api:v33`).
+  Staging build từ `0357f88`, production từ `11dda40` (`set -e`, xoá `out/ .next/`, `check-pwa-build` + `check-no-mock` xanh, không
+  localhost/staging). Smoke production: iPhone giả lập `/shop/` có chừa chỗ thanh (`data-install-prompt=reserve`), bấm X `scrollY` 0,
+  form đặt hàng có ô nhớ + `aria-describedby`, 0 lỗi console, ERP và catalog 200. Rollback: build lại Shop `b71f0da`, ERP `8da9edb`.
+  QA tổng để 4 đơn thử staging cho TTL tự huỷ. Venv `backend/.venv` ở checkout chính là Django 5.1 (requirements 5.2.18): e2e cần venv dựng lại.
