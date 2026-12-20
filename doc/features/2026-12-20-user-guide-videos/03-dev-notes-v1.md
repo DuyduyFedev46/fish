@@ -20,14 +20,16 @@ flowchart TD
 - **Tài liệu lời thoại:**
   - `doc/features/2026-12-20-user-guide-videos/01-script-v1.md`: bảng tổng hợp bước × lời thoại của cả 5 phần (`S1` bản lời thoại đề xuất thay thế — không tạo/đè `s1_browse.py` của `V0` — cùng `S2`, `S3`, `S4`, `S5`), mọi câu thoại ≤ 20 từ, xưng `mình / bạn`.
 
-### Danh sách MP4 đã xuất và kiểm tra (`--ports 83`)
+### Danh sách MP4 đã xuất lại bằng giọng Google Dịch 1.15x và kiểm tra (`--ports 83`)
 
-| Mã | Tệp MP4 | Độ phân giải | Thời lượng | Dung lượng | Khung hình đã trích & kiểm bằng mắt (`~/Movies/CaVe-HDSD/.frames-v1/`) |
+- Xác nhận dòng log TTS trên cả 4 phiên: `[tts] Bộ đọc đang dùng: google, tốc độ 1.15x` (`origin/main` `0b684c2`).
+
+| Mã | Tệp MP4 | Độ phân giải | Thời lượng mới | Dung lượng mới | Khung hình đã trích & kiểm bằng mắt (`~/Movies/CaVe-HDSD/.frames-v1/`) |
 |---|---|---|---:|---:|---|
-| **S2** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S2-checkout.mp4` | `1080×1920` (30fps, H.264 + AAC) | `115,90s` (`1:56`) | `17,92 MB` | `S2-checkout-01-open.png`, `S2-checkout-02-zoom.png`, `S2-checkout-03-sub.png`, `S2-checkout-04-end.png` |
-| **S3** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S3-lookup.mp4` | `1080×1920` (30fps, H.264 + AAC) | `69,09s` (`1:09`) | `9,54 MB` | `S3-lookup-01-open.png`, `S3-lookup-02-zoom.png`, `S3-lookup-03-sub.png`, `S3-lookup-04-end.png` |
-| **S4** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S4-install_app.mp4` | `1080×1920` (30fps, H.264 + AAC) | `74,29s` (`1:14`) | `12,49 MB` | `S4-install_app-01-open.png`, `S4-install_app-02-zoom-ios.png`, `S4-install_app-03-sub-android.png`, `S4-install_app-04-end.png` |
-| **S5** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S5-policies_kitchen.mp4` | `1080×1920` (30fps, H.264 + AAC) | `83,27s` (`1:23`) | `16,10 MB` | `S5-policies_kitchen-01-open.png`, `S5-policies_kitchen-02-zoom.png`, `S5-policies_kitchen-03-sub.png`, `S5-policies_kitchen-04-end.png` |
+| **S2** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S2-checkout.mp4` | `1080×1920` (30fps, H.264 + AAC) | `119,20s` (`1:59`) | `18,00 MB` | `S2-checkout-01-open.png`, `S2-checkout-02-zoom.png`, `S2-checkout-03-sub.png`, `S2-checkout-04-end.png` |
+| **S3** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S3-lookup.mp4` | `1080×1920` (30fps, H.264 + AAC) | `72,67s` (`1:13`) | `10,16 MB` | `S3-lookup-01-open.png`, `S3-lookup-02-zoom.png`, `S3-lookup-03-sub.png`, `S3-lookup-04-end.png` |
+| **S4** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S4-install_app.mp4` | `1080×1920` (30fps, H.264 + AAC) | `77,89s` (`1:18`) | `12,70 MB` | `S4-install_app-01-open.png`, `S4-install_app-02-zoom-ios.png`, `S4-install_app-03-sub-android.png`, `S4-install_app-04-end.png` |
+| **S5** | `/Users/dangthiduyen/Movies/CaVe-HDSD/S5-policies_kitchen.mp4` | `1080×1920` (30fps, H.264 + AAC) | `88,10s` (`1:28`) | `16,43 MB` | `S5-policies_kitchen-01-open.png`, `S5-policies_kitchen-02-zoom.png`, `S5-policies_kitchen-03-sub.png`, `S5-policies_kitchen-04-end.png` |
 
 - Trang mục lục cập nhật: `/Users/dangthiduyen/Movies/CaVe-HDSD/index.html`.
 
@@ -76,27 +78,26 @@ check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/
 check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
 ```
 
-### 3. `ffprobe` 4 tệp MP4 xuất ra
+### 3. `ffprobe` 4 tệp MP4 xuất lại bằng giọng Google Dịch (`google, tốc độ 1.15x`)
 ```text
 === /Users/dangthiduyen/Movies/CaVe-HDSD/S2-checkout.mp4 ===
 stream|index=0|codec_name=h264|codec_type=video|width=1080|height=1920|r_frame_rate=30/1
 stream|index=1|codec_name=aac|codec_type=audio|sample_rate=44100|channels=1|r_frame_rate=0/0
-format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S2-checkout.mp4|duration=115.900000|size=17915957
+format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S2-checkout.mp4|duration=119.200000|size=17998582
 === /Users/dangthiduyen/Movies/CaVe-HDSD/S3-lookup.mp4 ===
 stream|index=0|codec_name=h264|codec_type=video|width=1080|height=1920|r_frame_rate=30/1
 stream|index=1|codec_name=aac|codec_type=audio|sample_rate=44100|channels=1|r_frame_rate=0/0
-format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S3-lookup.mp4|duration=69.087007|size=9544008
+format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S3-lookup.mp4|duration=72.666667|size=10155274
 === /Users/dangthiduyen/Movies/CaVe-HDSD/S4-install_app.mp4 ===
 stream|index=0|codec_name=h264|codec_type=video|width=1080|height=1920|r_frame_rate=30/1
 stream|index=1|codec_name=aac|codec_type=audio|sample_rate=44100|channels=1|r_frame_rate=0/0
-format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S4-install_app.mp4|duration=74.286009|size=12492533
+format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S4-install_app.mp4|duration=77.885011|size=12698626
 === /Users/dangthiduyen/Movies/CaVe-HDSD/S5-policies_kitchen.mp4 ===
 stream|index=0|codec_name=h264|codec_type=video|width=1080|height=1920|r_frame_rate=30/1
 stream|index=1|codec_name=aac|codec_type=audio|sample_rate=44100|channels=1|r_frame_rate=0/0
-format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S5-policies_kitchen.mp4|duration=83.266667|size=16102692
+format|filename=/Users/dangthiduyen/Movies/CaVe-HDSD/S5-policies_kitchen.mp4|duration=88.100000|size=16429640
 ```
 
 ## (e) Còn lại gì & câu hỏi
 
-- Toàn bộ kịch bản và 4 tệp MP4 của lô `V1` (`S2`, `S3`, `S4`, `S5`, kèm lời thoại `S1` thay thế trong `01-script-v1.md`) đã hoàn tất và kiểm tra khung hình sạch.
-- Sẵn sàng nhận việc mới để xuất lại bằng giọng Google Dịch ngay khi `tts.py` mới gộp vào `main`. Không còn câu hỏi chặn.
+- Toàn bộ kịch bản và 4 tệp MP4 của lô `V1` (`S2`, `S3`, `S4`, `S5`, kèm lời thoại `S1` thay thế trong `01-script-v1.md`) đã được xuất lại bằng giọng Google Dịch (`google, tốc độ 1.15x`), kiểm tra lại khung hình zoom và phụ đề khớp lời, không bị chồng lấp. Không còn câu hỏi chặn.
