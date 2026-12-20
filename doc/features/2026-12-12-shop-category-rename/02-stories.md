@@ -25,7 +25,7 @@ flowchart TD
 ```
 
 > PO · 2026-12-20 (viết lại toàn bộ bản 12/12) · Nguồn: `01-analysis.md` **ĐÃ DUYỆT** (mục "Duy chốt 20/12"), `05-phap-ly.md`
-> (`legal-vn` 20/12), `doc/decisions.md` mục 2026-12-20 · Trạng thái: **CHỜ DUYỆT**
+> (`legal-vn` 20/12), `doc/decisions.md` mục 2026-12-20 · Trạng thái: **ĐÃ DUYỆT** (Duy 20/12 tối: "đêm nay anh duyệt hết"; 3 câu 🟡 lấy theo PO đề xuất)
 
 ## Đổi gì so với bản 12/12
 
