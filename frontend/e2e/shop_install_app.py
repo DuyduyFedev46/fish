@@ -876,6 +876,342 @@ def check_install_prompts(browser):
         ctx_sa.close()
 
 
+VISIBLE_HEADER_TOP_JS = """
+() => {
+  // Phần tử đầu trang đang hiển thị thật ngay dưới khe thanh cài (bỏ qua vỏ display:none và display:contents).
+  const candidates = document.querySelectorAll("[class*='mobileStrip'], header, header > div");
+  for (const el of candidates) {
+    const st = window.getComputedStyle(el);
+    if (st.display === "none" || st.display === "contents" || st.visibility === "hidden") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return r.top;
+  }
+  return null;
+}
+"""
+
+TRACK_FIRST_HEADER_PAINT_INIT_SCRIPT = """
+(() => {
+  window.__firstHeaderTop = null;
+  const sample = () => {
+    if (window.__firstHeaderTop !== null) return;
+    const candidates = document.querySelectorAll("[class*='mobileStrip'], header, header > div");
+    for (const el of candidates) {
+      const st = window.getComputedStyle(el);
+      if (st.display === "none" || st.display === "contents" || st.visibility === "hidden") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        window.__firstHeaderTop = r.top;
+        return;
+      }
+    }
+  };
+  const obs = new MutationObserver(sample);
+  obs.observe(document, { childList: true, subtree: true });
+  window.addEventListener("DOMContentLoaded", sample);
+  requestAnimationFrame(function tick() {
+    sample();
+    if (window.__firstHeaderTop === null) requestAnimationFrame(tick);
+  });
+})();
+"""
+
+
+def measure_header_with_delayed_js(page, path, delay_ms=1500):
+    """Chặn các gói JS tĩnh `delay_ms` ms bằng `page.route`, đo vị trí đầu header trước và sau khi JS chạy (LD-1)."""
+    held_routes = []
+    holding = {"active": True}
+    js_pattern = re.compile(r"/_next/static/.*\.js(\?|$)")
+
+    def handle_js(route):
+        if holding["active"]:
+            held_routes.append(route)
+        else:
+            route.continue_()
+
+    page.route(js_pattern, handle_js)
+    try:
+        page.goto(SHOP + path, wait_until="domcontentloaded")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        reserve_before = page.evaluate("() => document.documentElement.getAttribute('data-install-prompt')")
+        top_dom_ready = page.evaluate(VISIBLE_HEADER_TOP_JS)
+        prompt_count_before = page.locator("[data-testid='install-prompt']").count()
+        page.wait_for_timeout(delay_ms)
+        top_end_of_hold = page.evaluate(VISIBLE_HEADER_TOP_JS)
+        held_count = len(held_routes)
+
+        holding["active"] = False
+        pending = list(held_routes)
+        held_routes.clear()
+        for r in pending:
+            try:
+                r.continue_()
+            except Exception:
+                pass
+
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(400)
+        first_paint_top = page.evaluate("() => window.__firstHeaderTop")
+        top_after = page.evaluate(VISIBLE_HEADER_TOP_JS)
+        reserve_after = page.evaluate("() => document.documentElement.getAttribute('data-install-prompt')")
+        prompt_visible_after = page.locator("[data-testid='install-prompt']:visible").count()
+        return {
+            "heldCount": held_count,
+            "promptBefore": prompt_count_before,
+            "promptAfter": prompt_visible_after,
+            "reserveBefore": reserve_before,
+            "reserveAfter": reserve_after,
+            "topDomReady": top_dom_ready,
+            "topEndOfHold": top_end_of_hold,
+            "firstPaintTop": first_paint_top,
+            "topAfter": top_after,
+        }
+    finally:
+        page.unroute(js_pattern)
+
+
+def check_install_reserve_and_back(browser):
+    base_time = dt.datetime(2026, 12, 20, 9, 0, 0, tzinfo=dt.timezone.utc)
+
+    # 1. LD-1-AC1: Điện thoại mở `/`, `/shop/`, `/about/` khi giữ chunk JS chậm 1,5 giây -> đầu header không nhảy quá 1 px
+    for target_path in ("/", "/shop/", "/about/"):
+        ctx_m = browser.new_context(
+            viewport={"width": 360, "height": 780},
+            user_agent=UA_IOS_SAFARI,
+            has_touch=True,
+            is_mobile=True,
+        )
+        ctx_m.add_init_script(TRACK_FIRST_HEADER_PAINT_INIT_SCRIPT)
+        page_m = ctx_m.new_page()
+        m = measure_header_with_delayed_js(page_m, target_path, delay_ms=1500)
+        initial_top = m["topDomReady"] if m["topDomReady"] is not None else m["firstPaintTop"]
+        pre_js_stable = (
+            m["topDomReady"] is None
+            or (m["topEndOfHold"] is not None and abs(m["topEndOfHold"] - m["topDomReady"]) <= 1)
+        )
+        R.ok(
+            f"LD-1-AC1 điện thoại giữ JS chậm 1,5 giây ở `{target_path}`: chừa chỗ sẵn trước khi JS chạy, đầu header lệch <= 1 px",
+            m["heldCount"] >= 1
+            and m["promptBefore"] == 0
+            and m["reserveBefore"] == "reserve"
+            and m["promptAfter"] == 1
+            and initial_top is not None
+            and m["topAfter"] is not None
+            and initial_top >= 50
+            and pre_js_stable
+            and abs(m["topAfter"] - initial_top) <= 1,
+            m,
+        )
+        ctx_m.close()
+
+    # 2. LD-1-AC2: Khi thanh không hiện (máy tính, đã bấm X trong 7 ngày, /shop/cart/, /shop/checkout/, standalone) -> 0 khoảng trống mọi lúc
+    ctx_desk = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx_desk.add_init_script(TRACK_FIRST_HEADER_PAINT_INIT_SCRIPT)
+    page_desk = ctx_desk.new_page()
+    m_desk = measure_header_with_delayed_js(page_desk, "/", delay_ms=1500)
+    R.ok(
+        "LD-1-AC2 máy tính 1280 px giữ JS 1,5 giây ở `/`: không chừa chỗ và không có khoảng trống trên header ở mọi thời điểm",
+        m_desk["reserveBefore"] is None
+        and m_desk["reserveAfter"] is None
+        and m_desk["promptAfter"] == 0
+        and m_desk["topDomReady"] is not None
+        and abs(m_desk["topDomReady"]) <= 1
+        and m_desk["topAfter"] is not None
+        and abs(m_desk["topAfter"]) <= 1,
+        m_desk,
+    )
+    ctx_desk.close()
+
+    dismissed_2d_ms = int((base_time - dt.timedelta(days=2)).timestamp() * 1000)
+    ctx_dis = browser.new_context(
+        viewport={"width": 360, "height": 780},
+        user_agent=UA_ANDROID_CHROME,
+        has_touch=True,
+        is_mobile=True,
+    )
+    ctx_dis.clock.set_fixed_time(base_time)
+    ctx_dis.add_init_script(TRACK_FIRST_HEADER_PAINT_INIT_SCRIPT)
+    ctx_dis.add_init_script(
+        f"localStorage.setItem('shop_install_prompt_v1', JSON.stringify({{visits: 2, dismissed_at: {dismissed_2d_ms}, installed: false}}));"
+    )
+    page_dis = ctx_dis.new_page()
+    m_dis = measure_header_with_delayed_js(page_dis, "/", delay_ms=1500)
+    R.ok(
+        "LD-1-AC2 điện thoại đã bấm X trong 7 ngày giữ JS 1,5 giây ở `/`: không có khoảng trống trên header trước và sau khi JS chạy",
+        m_dis["reserveBefore"] is None
+        and m_dis["reserveAfter"] is None
+        and m_dis["promptAfter"] == 0
+        and m_dis["topDomReady"] is not None
+        and abs(m_dis["topDomReady"]) <= 1
+        and m_dis["topAfter"] is not None
+        and abs(m_dis["topAfter"]) <= 1,
+        m_dis,
+    )
+    ctx_dis.close()
+
+    for forbidden_path in ("/shop/cart/", "/shop/checkout/"):
+        ctx_fb = browser.new_context(
+            viewport={"width": 360, "height": 780},
+            user_agent=UA_IOS_SAFARI,
+            has_touch=True,
+            is_mobile=True,
+        )
+        ctx_fb.add_init_script(TRACK_FIRST_HEADER_PAINT_INIT_SCRIPT)
+        ctx_fb.add_init_script(
+            "localStorage.setItem('cangcaloc_cart_v1', JSON.stringify([{item_code:'CA-THU',name:'Cá thu',unit:'kg',price:'165000',qty:1}]));"
+        )
+        page_fb = ctx_fb.new_page()
+        m_fb = measure_header_with_delayed_js(page_fb, forbidden_path, delay_ms=1500)
+        R.ok(
+            f"LD-1-AC2 điện thoại giữ JS 1,5 giây ở `{forbidden_path}`: không chừa chỗ trên header ở mọi thời điểm",
+            m_fb["reserveBefore"] is None
+            and m_fb["reserveAfter"] is None
+            and m_fb["promptAfter"] == 0
+            and m_fb["topDomReady"] is not None
+            and abs(m_fb["topDomReady"]) <= 1
+            and m_fb["topAfter"] is not None
+            and abs(m_fb["topAfter"]) <= 1,
+            m_fb,
+        )
+        ctx_fb.close()
+
+    ctx_sa = browser.new_context(
+        viewport={"width": 360, "height": 780},
+        user_agent=UA_IOS_SAFARI,
+        has_touch=True,
+        is_mobile=True,
+    )
+    ctx_sa.add_init_script(STANDALONE_INIT_SCRIPT)
+    ctx_sa.add_init_script(TRACK_FIRST_HEADER_PAINT_INIT_SCRIPT)
+    page_sa = ctx_sa.new_page()
+    m_sa = measure_header_with_delayed_js(page_sa, "/", delay_ms=1500)
+    R.ok(
+        "LD-1-AC2 mở trong app đã cài (standalone) giữ JS 1,5 giây ở `/`: không có khoảng trống trên header ở mọi thời điểm",
+        m_sa["reserveBefore"] is None
+        and m_sa["reserveAfter"] is None
+        and m_sa["promptAfter"] == 0
+        and m_sa["topDomReady"] is not None
+        and abs(m_sa["topDomReady"]) <= 1
+        and m_sa["topAfter"] is not None
+        and abs(m_sa["topAfter"]) <= 1,
+        m_sa,
+    )
+    ctx_sa.close()
+
+    # 3. LD-1-AC2/AC3 chuyển trang phía client sang /shop/cart/ và bấm X: gỡ thuộc tính & thu gọn ngay chỗ chừa
+    ctx_x = browser.new_context(
+        viewport={"width": 360, "height": 780},
+        user_agent=UA_IOS_SAFARI,
+        has_touch=True,
+        is_mobile=True,
+    )
+    page_x = ctx_x.new_page()
+    goto(page_x, "/", 500)
+    top_with_bar = page_x.evaluate(VISIBLE_HEADER_TOP_JS)
+    page_x.locator("header a[href='/shop/cart/']:visible").first.click()
+    page_x.wait_for_url(re.compile(r"/shop/cart/?$"), timeout=10000)
+    page_x.wait_for_timeout(300)
+    attr_on_cart = page_x.evaluate("() => document.documentElement.getAttribute('data-install-prompt')")
+    top_on_cart = page_x.evaluate(VISIBLE_HEADER_TOP_JS)
+    page_x.get_by_role("button", name="Quay lại").first.click()
+    page_x.wait_for_url(re.compile(rf"^{re.escape(SHOP)}/?$"), timeout=10000)
+    page_x.wait_for_timeout(300)
+    page_x.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").first.click()
+    page_x.wait_for_timeout(250)
+    attr_after_x = page_x.evaluate("() => document.documentElement.getAttribute('data-install-prompt')")
+    slot_h_after_x = page_x.evaluate(
+        "() => { const el = document.querySelector('[data-install-slot]'); return el ? el.getBoundingClientRect().height : 0; }"
+    )
+    top_after_x = page_x.evaluate(VISIBLE_HEADER_TOP_JS)
+    R.ok(
+        "LD-1-AC2/AC3 chuyển client sang `/shop/cart/` gỡ chỗ chừa; quay lại `/` bấm X thì thanh và chỗ chừa biến mất ngay (đầu header = 0)",
+        top_with_bar is not None
+        and top_with_bar >= 50
+        and attr_on_cart is None
+        and top_on_cart is not None
+        and abs(top_on_cart) <= 1
+        and attr_after_x is None
+        and slot_h_after_x == 0
+        and top_after_x is not None
+        and abs(top_after_x) <= 1,
+        (top_with_bar, attr_on_cart, top_on_cart, attr_after_x, slot_h_after_x, top_after_x),
+    )
+    ctx_x.close()
+
+    # 4. LD-2-AC1: Từ `/shop/` bấm "Cài" sang `/install-app/`, bấm nút quay lại -> về `/shop/`; áp cho các header phụ khác
+    ctx_back = browser.new_context(
+        viewport={"width": 360, "height": 780},
+        user_agent=UA_IOS_SAFARI,
+        has_touch=True,
+        is_mobile=True,
+    )
+    page_back = ctx_back.new_page()
+    goto(page_back, "/shop/", 500)
+    page_back.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_back.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
+    page_back.wait_for_timeout(300)
+    page_back.get_by_role("button", name="Quay lại").locator("visible=true").first.click()
+    page_back.wait_for_url(re.compile(r"/shop/?$"), timeout=10000)
+    page_back.wait_for_timeout(300)
+    back_to_shop = page_back.url.rstrip("/").endswith("/shop")
+
+    # Kiểm thêm header phụ khác: từ `/blog/` bấm giỏ hàng sang `/shop/cart/` (dự phòng `/shop/`) rồi bấm "Quay lại" -> về `/blog/`
+    goto(page_back, "/blog/", 500)
+    page_back.locator("header a[href='/shop/cart/']:visible").first.click()
+    page_back.wait_for_url(re.compile(r"/shop/cart/?$"), timeout=10000)
+    page_back.wait_for_timeout(300)
+    page_back.get_by_role("button", name="Quay lại").locator("visible=true").first.click()
+    page_back.wait_for_url(re.compile(r"/blog/?$"), timeout=10000)
+    page_back.wait_for_timeout(300)
+    back_to_blog = page_back.url.rstrip("/").endswith("/blog")
+    R.ok(
+        "LD-2-AC1 từ `/shop/` bấm 'Cài' sang `/install-app/` rồi bấm 'Quay lại' -> về `/shop/`; từ `/blog/` sang `/shop/cart/` bấm 'Quay lại' -> về `/blog/`",
+        back_to_shop and back_to_blog,
+        (back_to_shop, back_to_blog, page_back.url),
+    )
+    ctx_back.close()
+
+    # 5. LD-2-AC2: Mở thẳng `/install-app/` (tab mới, và từ trang ngoài khác origin có history.length > 1) -> bấm quay lại về `/`, không rời Shop
+    ctx_direct = browser.new_context(
+        viewport={"width": 360, "height": 780},
+        user_agent=UA_IOS_SAFARI,
+        has_touch=True,
+        is_mobile=True,
+    )
+    page_direct = ctx_direct.new_page()
+    goto(page_direct, "/install-app/", 500)
+    page_direct.get_by_role("button", name="Quay lại").locator("visible=true").first.click()
+    page_direct.wait_for_url(re.compile(rf"^{re.escape(SHOP)}/?$"), timeout=10000)
+    page_direct.wait_for_timeout(300)
+    direct_to_home = page_direct.url.rstrip("/") == SHOP.rstrip("/")
+
+    page_ext = ctx_direct.new_page()
+    ext_url = "https://external-share.example/chat"
+    page_ext.route(
+        re.compile(r"^https://external-share\.example/.*"),
+        lambda r: r.fulfill(
+            status=200,
+            content_type="text/html; charset=utf-8",
+            body=f"<!doctype html><a id='share-link' href='{SHOP}/install-app/'>Mở</a>",
+        ),
+    )
+    page_ext.goto(ext_url)
+    page_ext.click("#share-link")
+    page_ext.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
+    page_ext.wait_for_timeout(400)
+    hist_len = page_ext.evaluate("() => window.history.length")
+    page_ext.get_by_role("button", name="Quay lại").locator("visible=true").first.click()
+    page_ext.wait_for_url(re.compile(rf"^{re.escape(SHOP)}/?$"), timeout=10000)
+    page_ext.wait_for_timeout(300)
+    ext_to_home = page_ext.url.rstrip("/") == SHOP.rstrip("/")
+    R.ok(
+        "LD-2-AC2 mở thẳng `/install-app/` (tab mới hoặc link chia sẻ từ origin ngoài có history.length > 1) -> bấm 'Quay lại' về `/`, không rời Shop",
+        direct_to_home and hist_len >= 2 and ext_to_home,
+        (direct_to_home, hist_len, ext_to_home, page_ext.url),
+    )
+    ctx_direct.close()
+
+
 def check_s7_double_payment_and_return(browser, width):
     tag = f"[{width}]"
 
@@ -1256,6 +1592,7 @@ def main():
         check_service_worker(browser)
         check_cache_and_privacy_and_offline(browser)
         check_install_prompts(browser)
+        check_install_reserve_and_back(browser)
         for width in (360, 1280):
             check_s7_double_payment_and_return(browser, width)
         browser.close()

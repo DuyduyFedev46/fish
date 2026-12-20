@@ -1,5 +1,10 @@
+.slot {
+  width: 100%;
+}
+
 .bar {
   width: 100%;
+  min-height: var(--h-install-bar);
   border-bottom: 1px solid var(--accent-border);
   background-color: var(--surface-tint);
 }

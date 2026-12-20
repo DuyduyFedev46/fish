@@ -13,7 +13,7 @@ import InstallPrompt from "@/features/install-prompt/InstallPrompt";
 import type { InstallPromptContext } from "@/features/install-prompt/promptRules";
 import BottomNav, { type BottomNavTab } from "./BottomNav";
 import ShopFooter, { type FooterLinkEntry } from "./ShopFooter";
-import ShopHeader, { type NavGroup } from "./ShopHeader";
+import ShopHeader, { recordShopNavigation, type NavGroup } from "./ShopHeader";
 import ZaloFloatingButton from "./ZaloFloatingButton";
 import { groupHref } from "./shopLinks";
 import { useCart } from "./CartContext";
@@ -133,6 +133,12 @@ export default function ShopFrame({
   );
 
   const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+
+  // Ghi nhận bước điều hướng trong Shop để nút quay lại của header phụ biết đã có trang trước (LD-2).
+  useEffect(() => {
+    recordShopNavigation(normalized, header);
+  });
+
   const tab: BottomNavTab | null =
     normalized === "/"
       ? "home"

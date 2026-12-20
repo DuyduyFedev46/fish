@@ -59,19 +59,98 @@ export interface ShopHeaderProps {
 const PLACEHOLDER_MOBILE = "Tìm cá, tôm, mực, combo…";
 const PLACEHOLDER_DESKTOP = "Tìm cá thu, mực ống, tôm sú, combo lẩu…";
 
+// Theo dõi bước điều hướng phía client trong Shop để nút quay lại của header phụ (H3)
+// lùi đúng trang trước mà không phụ thuộc `document.referrer` (LD-2).
+let lastShopRoute: string | null = null;
+let lastLocationPathAndSearch: string | null = null;
+let shopNavDepth = 0;
+let pendingBackPop = false;
+let popListenerBound = false;
+let startedFromSameOrigin: boolean | null = null;
+
+function hasInitialSameOriginReferrer(): boolean {
+  if (startedFromSameOrigin !== null) return startedFromSameOrigin;
+  if (typeof window === "undefined" || typeof document === "undefined") return false;
+  try {
+    startedFromSameOrigin =
+      Boolean(document.referrer) && new URL(document.referrer).origin === window.location.origin;
+  } catch {
+    startedFromSameOrigin = false;
+  }
+  return startedFromSameOrigin;
+}
+
+function ensurePopStateListener(): void {
+  if (popListenerBound || typeof window === "undefined") return;
+  popListenerBound = true;
+  window.addEventListener("popstate", () => {
+    const nowPathAndSearch = `${window.location.pathname}${window.location.search}`;
+    if (nowPathAndSearch === lastLocationPathAndSearch) {
+      // Chỉ nhảy neo #hash trong cùng trang (vd mục lục chính sách): không tính là lùi trang.
+      return;
+    }
+    lastLocationPathAndSearch = nowPathAndSearch;
+    if (pendingBackPop) return;
+    pendingBackPop = true;
+    if (shopNavDepth > 0) {
+      shopNavDepth -= 1;
+    }
+  });
+}
+
+/** Ghi nhận mỗi khi khung trang Shop chuyển sang màn khác (gọi từ `ShopFrame`). */
+export function recordShopNavigation(
+  normalizedPath: string,
+  headerVariant: ShopHeaderProps["variant"]
+): void {
+  if (typeof window === "undefined") return;
+  ensurePopStateListener();
+  hasInitialSameOriginReferrer();
+
+  lastLocationPathAndSearch = `${window.location.pathname}${window.location.search}`;
+  const queryPart =
+    normalizedPath === "/blog" || normalizedPath === "/pages" || normalizedPath === "/shop/item"
+      ? window.location.search
+      : "";
+  const routeKey = `${normalizedPath}${queryPart}|${headerVariant}`;
+
+  if (lastShopRoute === null) {
+    lastShopRoute = routeKey;
+    pendingBackPop = false;
+    return;
+  }
+  if (routeKey === lastShopRoute) {
+    pendingBackPop = false;
+    return;
+  }
+
+  lastShopRoute = routeKey;
+  if (pendingBackPop) {
+    pendingBackPop = false;
+    return;
+  }
+  shopNavDepth += 1;
+}
+
 function useGoBack(backHref: string) {
   const router = useRouter();
   return (e?: MouseEvent) => {
     e?.preventDefault();
-    // Vào thẳng từ link chia sẻ thì không có lịch sử của Shop: về trang dự phòng.
-    let sameOrigin = false;
-    try {
-      sameOrigin = !!document.referrer && new URL(document.referrer).origin === window.location.origin;
-    } catch {
-      sameOrigin = false;
+    // Đã đi trong Shop (chuyển trang phía client hoặc từ trang cùng origin) thì lùi lịch sử;
+    // mở thẳng từ link chia sẻ / tab mới thì về trang dự phòng để không rời Shop (LD-2).
+    if (
+      typeof window !== "undefined" &&
+      window.history.length > 1 &&
+      (shopNavDepth > 0 || hasInitialSameOriginReferrer())
+    ) {
+      if (shopNavDepth > 0) {
+        pendingBackPop = true;
+        shopNavDepth -= 1;
+      }
+      router.back();
+    } else {
+      router.push(backHref);
     }
-    if (window.history.length > 1 && sameOrigin) router.back();
-    else router.push(backHref);
   };
 }
 
