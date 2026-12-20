@@ -42,6 +42,7 @@ from apps.catalog.item_files.api import (
 from apps.catalog.items.api import BundleLineViewSet, ItemGroupViewSet, ItemViewSet
 from apps.catalog.items.shop_api import ShopCatalogView, ShopItemDetailView
 from apps.catalog.pricing.api import ItemPriceViewSet, PriceListViewSet, PricingRuleViewSet
+from apps.catalog.promotions.api import ItemPromotionViewSet
 from apps.catalog.vouchers.api import VoucherViewSet
 from apps.catalog.vouchers.shop_api import ShopVoucherCheckView
 from apps.delivery.api import DeliverersView, DeliveryNoteViewSet
@@ -77,6 +78,7 @@ router.register("catalog/bundle-lines", BundleLineViewSet)
 router.register("catalog/price-lists", PriceListViewSet)
 router.register("catalog/item-prices", ItemPriceViewSet)
 router.register("catalog/pricing-rules", PricingRuleViewSet)
+router.register("catalog/item-promotions", ItemPromotionViewSet)
 router.register("catalog/vouchers", VoucherViewSet, basename="catalog-vouchers")
 # inventory
 router.register("inventory/warehouses", WarehouseViewSet)
