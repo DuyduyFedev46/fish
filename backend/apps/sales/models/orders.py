@@ -126,6 +126,9 @@ class SalesOrderLine(models.Model):
     rate = models.DecimalField(  # ảnh chụp ItemPrice tại thời điểm đặt (BR-DM-02)
         "Đơn giá (đ/kg)", max_digits=14, decimal_places=2
     )
+    list_rate = models.DecimalField(
+        "Giá niêm yết lúc đặt", max_digits=14, decimal_places=2, null=True, blank=True
+    )
     bundle_snapshot = models.JSONField(
         "Ảnh chụp công thức combo", default=dict, blank=True,
         help_text="Công thức BundleLine đóng băng lúc đặt (BR-DM-07).",

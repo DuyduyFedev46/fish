@@ -407,6 +407,10 @@ class AiScrubCoversFreeTextFieldsTests(TestCase):
         ("content.Entry", "return_reason"): "mã chọn từ danh sách cố định BR-ND-15",
         ("catalog.Voucher", "disabled_note"): "ghi chú nội bộ của Chủ khi tắt mã (SHOP-3b-01): ≤ 200 ký tự, chặn dãy ≥ 9 chữ "
                                               "số, không dữ liệu khách; AuditLog disable_voucher chỉ ghi note_marker",
+        ("catalog.ItemGroup", "description"): "mô tả mục công khai trên Shop (CR-1): ≤ 200 ký tự, kiểm public_text_error và "
+                                              "public_claim_error, không có dữ liệu khách",
+        ("catalog.ItemPromotion", "end_reason_note"): "ghi chú nội bộ của Chủ khi kết thúc sớm kỳ khuyến mãi (CR-5): ≤ 200 ký tự, "
+                                                      "chặn dãy ≥ 9 chữ số, không dữ liệu khách; AuditLog end_itempromotion chỉ ghi note_marker",
     }
 
     def test_every_note_or_reason_field_is_scrubbed_or_allowlisted(self):
