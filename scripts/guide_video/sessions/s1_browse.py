@@ -1,0 +1,105 @@
+"""Phần S1 — Xem hàng và tìm món trên Shop Cá Về (khung điện thoại khách mua online)."""
+
+from guide_video.dsl import Session
+
+SESSION = Session(
+    code="S1",
+    title="Xem hàng và tìm món",
+    audience="Khách mua online",
+    app="shop",
+    device="mobile",
+    login=None,
+    internal=False,
+)
+
+
+def steps(s) -> None:
+    s.say("Chào bạn! Hôm nay mình cùng xem cách dạo hàng, kiểm tra mức tồn và tìm món hải sản trên Shop Cá Về nhé.")
+
+    s.highlight(
+        css="section[aria-label='Danh mục']",
+        say="Ngay trên trang chủ, bạn có thể chọn nhanh từng nhóm hải sản như Cá, Tôm, Mực, Ghẹ hoặc Combo nấu nhanh.",
+        zoom=True,
+    )
+
+    s.scroll(
+        delta_y=360,
+        say="Kéo xuống một chút là các món hải sản cấp đông theo lô đang mở bán kèm giá niêm yết rõ ràng.",
+    )
+
+    s.goto(
+        "/shop/",
+        say="Để xem đầy đủ mọi mặt hàng, mình mở mục Danh mục của cửa hàng.",
+    )
+    s.wait_for(text="Tất cả hải sản")
+
+    s.highlight(
+        text="Sắp hết",
+        say="Trên thẻ món, Cá Về hiển thị tồn kho theo ba mức dễ hiểu. Món còn ít sẽ có nhãn Sắp hết để bạn tiện đặt sớm.",
+        zoom=True,
+    )
+
+    s.highlight(
+        text="Hết hàng",
+        say="Món nào tạm hết sẽ gắn nhãn Hết hàng kèm nút Liên hệ chúng tôi, không hiện số ký tồn gây rối mắt.",
+        zoom=True,
+    )
+
+    s.click(
+        role=("link", "Cá"),
+        exact=True,
+        say="Giờ mình bấm vào nhóm Cá trên thanh danh mục để lọc riêng các món cá.",
+        zoom=True,
+    )
+
+    s.click(
+        css="#pc-grid-CA-THU",
+        say="Mình bấm vào món Cá thu để xem kỹ thông tin chi tiết trước khi chọn mua.",
+        zoom=True,
+    )
+    s.wait_for(role=("heading", "Cá thu"))
+
+    s.highlight(
+        text="165.000đ",
+        say="Trang chi tiết hiện rõ giá bán theo ký và trạng thái Còn hàng ngay dưới tên món.",
+        zoom=True,
+    )
+
+    s.scroll(
+        text="Cảng cá Phan Thiết",
+        say="Kéo xuống bên dưới, bạn xem được đầy đủ quy cách đóng gói hút chân không, cách bảo quản ngăn đá và nguồn hàng từ cảng.",
+        zoom=True,
+    )
+
+    s.goto(
+        "/shop/",
+        say="Tiếp theo, mình quay lại trang Danh mục để thử tìm nhanh một món theo tên.",
+    )
+    s.wait_for(label="Tìm sản phẩm")
+
+    s.type(
+        label="Tìm sản phẩm",
+        text="mực",
+        say="Bạn bấm vào ô tìm kiếm và gõ từ khoá như mực, gõ có dấu hay không dấu hệ thống đều hiểu.",
+        zoom=True,
+    )
+    s.wait_for(text="Mực ống")
+
+    s.highlight(
+        css="[role='listbox']",
+        say="Bảng gợi ý hiện ngay món Mực ống bên dưới để bạn chọn thẳng hoặc nhấn Enter lọc danh sách.",
+        zoom=True,
+    )
+
+    s.press(
+        "Enter",
+        label="Tìm sản phẩm",
+        say="Nhấn Enter, cửa hàng lọc ra đúng các món khớp với từ khoá bạn cần tìm.",
+    )
+    s.wait_for(text="Kết quả cho")
+
+    s.highlight(
+        role=("link", "Mực ống"),
+        say="Vậy là bạn đã biết cách dạo danh mục, xem giá theo ký, ba mức tồn kho và tìm món trên Shop Cá Về. Hẹn gặp bạn ở phần đặt hàng tiếp theo nhé!",
+        zoom=True,
+    )
