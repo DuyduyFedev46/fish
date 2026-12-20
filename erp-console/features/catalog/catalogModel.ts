@@ -9,6 +9,9 @@ import { CATALOG_MSG as M } from "./messages";
 import type {
   BundleLineInput,
   CatalogItem,
+  ItemGroup,
+  ItemGroupInput,
+  ItemGroupPatch,
   ItemInput,
   ItemType,
   PricingRule,
@@ -373,12 +376,49 @@ export function ruleDiscountText(rule: Pick<PricingRule, "discount_type" | "disc
   return vnd(rule.discount_value);
 }
 
-// ---------------------------------------------------------------- nhóm hàng
+// ---------------------------------------------------------------- nhóm hàng (CR-1, CR-3)
+
+export const GROUP_LIMITS = {
+  name: 120,
+  slug: 80,
+  description: 200,
+  maxSortOrder: 9999,
+} as const;
+
+export type GroupDraft = {
+  name: string;
+  parent: string;
+  sortOrder: string;
+  slug: string;
+  description: string;
+};
+
+export type GroupErrors = Partial<Record<keyof GroupDraft, string>>;
+
+export function emptyGroupDraft(): GroupDraft {
+  return { name: "", parent: "", sortOrder: "0", slug: "", description: "" };
+}
+
+export function draftOfGroup(group: ItemGroup): GroupDraft {
+  return {
+    name: group.name,
+    parent: group.parent !== null ? String(group.parent) : "",
+    sortOrder: String(group.sort_order),
+    slug: group.slug,
+    description: group.description,
+  };
+}
+
+/** Tên nhóm trùng mục ảo "Hot deal" (gộp khoảng trắng, không phân biệt hoa thường). */
+export function isReservedHotDealName(raw: string): boolean {
+  return raw.trim().replace(/\s+/g, " ").toLowerCase() === "hot deal";
+}
 
 export function validateGroupName(raw: string): string | null {
   const name = raw.trim();
   if (!name) return M.groupNameRequired;
-  if (name.length > 120) return M.groupNameTooLong;
+  if (name.length > GROUP_LIMITS.name) return M.groupNameTooLong;
+  if (isReservedHotDealName(name)) return M.groupHotDealReserved;
   return null;
 }
 
@@ -387,9 +427,184 @@ export const GROUP_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export function validateGroupSlug(raw: string, required: boolean): string | null {
   const slug = raw.trim();
   if (!slug) return required ? M.slugRequired : null;
-  if (slug.length > 80) return M.slugTooLong;
+  if (slug.length > GROUP_LIMITS.slug) return M.slugTooLong;
   if (!GROUP_SLUG_RE.test(slug)) return M.slugInvalid;
   return null;
+}
+
+/** Thứ tự hiển thị: số nguyên từ 0 tới 9999. */
+export function validateGroupSortOrder(raw: string): string | null {
+  const text = raw.trim();
+  if (!/^\d+$/.test(text)) return M.groupSortOrderInvalid;
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 0) return M.groupSortOrderInvalid;
+  if (value > GROUP_LIMITS.maxSortOrder) return M.groupSortOrderTooLarge;
+  return null;
+}
+
+/** Mô tả mục trên Shop: tối đa 200 ký tự. */
+export function validateGroupDescription(raw: string): string | null {
+  if (raw.length > GROUP_LIMITS.description) return M.groupDescriptionTooLong;
+  return null;
+}
+
+/** Chuỗi đếm ký tự mô tả nhóm ("12/200"). */
+export function groupDescriptionCountText(raw: string): string {
+  return `${raw.length}/${GROUP_LIMITS.description}`;
+}
+
+export function validateGroupDraft(draft: GroupDraft, editing: boolean): GroupErrors {
+  const errors: GroupErrors = {};
+  const badName = validateGroupName(draft.name);
+  if (badName) errors.name = badName;
+  const badSortOrder = validateGroupSortOrder(draft.sortOrder);
+  if (badSortOrder) errors.sortOrder = badSortOrder;
+  const badSlug = validateGroupSlug(draft.slug, editing);
+  if (badSlug) errors.slug = badSlug;
+  const badDescription = validateGroupDescription(draft.description);
+  if (badDescription) errors.description = badDescription;
+  return errors;
+}
+
+export function hasGroupErrors(errors: GroupErrors): boolean {
+  return Object.values(errors).some(Boolean);
+}
+
+/** Nhóm đang có nhóm con thì bắt buộc là nhóm cấp 1, khoá ô chọn nhóm cha (02b §6.2). */
+export function isGroupParentLocked(editing?: Pick<ItemGroup, "child_count"> | null): boolean {
+  return Boolean(editing && editing.child_count > 0);
+}
+
+function resolveGroupRoot<T extends Pick<ItemGroup, "id" | "parent" | "sort_order" | "name">>(
+  group: T,
+  byId: Map<number, T>,
+): T {
+  let current = group;
+  const seen = new Set<number>([group.id]);
+  while (current.parent !== null) {
+    const parent = byId.get(current.parent);
+    if (!parent || seen.has(parent.id)) break;
+    seen.add(parent.id);
+    current = parent;
+  }
+  return current;
+}
+
+/**
+ * Sắp danh sách nhóm thành cây 2 cấp khớp thứ tự BE (02b §3.5):
+ * cấp 1 theo (`sort_order`, `name`, `id`), theo ngay sau mỗi cha là các nhóm con theo (`sort_order`, `name`, `id`).
+ * Chịu được dữ liệu cũ nhiều cấp hoặc vòng nhờ tập `seen`.
+ */
+export function sortGroupsAsTree<T extends Pick<ItemGroup, "id" | "parent" | "sort_order" | "name">>(
+  groups: readonly T[],
+): T[] {
+  const byId = new Map<number, T>(groups.map((g) => [g.id, g]));
+  return [...groups].sort((a, b) => {
+    const rootA = resolveGroupRoot(a, byId);
+    const rootB = resolveGroupRoot(b, byId);
+    if (rootA.id !== rootB.id) {
+      return (
+        rootA.sort_order - rootB.sort_order ||
+        rootA.name.localeCompare(rootB.name, "vi") ||
+        rootA.id - rootB.id
+      );
+    }
+    const childA = a.id === rootA.id ? 0 : 1;
+    const childB = b.id === rootB.id ? 0 : 1;
+    return (
+      childA - childB ||
+      a.sort_order - b.sort_order ||
+      a.name.localeCompare(b.name, "vi") ||
+      a.id - b.id
+    );
+  });
+}
+
+/** Ô chọn nhóm cha ở modal nhóm: chỉ nhóm cấp 1 (`parent === null`) khác chính nhóm đang sửa. */
+export function eligibleParentGroups(groups: readonly ItemGroup[], editingId?: number | null): ItemGroup[] {
+  const selfId = editingId ?? null;
+  return sortGroupsAsTree(groups).filter((g) => g.parent === null && g.id !== selfId);
+}
+
+export function groupInputOf(draft: GroupDraft): ItemGroupInput {
+  const slug = draft.slug.trim();
+  return {
+    name: draft.name.trim(),
+    parent: draft.parent ? Number(draft.parent) : null,
+    sort_order: Number(draft.sortOrder.trim()),
+    description: draft.description.trim(),
+    ...(slug ? { slug } : {}),
+  };
+}
+
+/** Thân PATCH nhóm hàng: chỉ gửi những trường thật sự khác bản gốc; khoá `parent` khi nhóm đang có con. */
+export function groupPatchOf(original: ItemGroup, draft: GroupDraft): ItemGroupPatch {
+  const patch: ItemGroupPatch = {};
+  const nextName = draft.name.trim();
+  if (nextName !== original.name) patch.name = nextName;
+  if (!isGroupParentLocked(original)) {
+    const nextParent = draft.parent ? Number(draft.parent) : null;
+    if (nextParent !== original.parent) patch.parent = nextParent;
+  }
+  const nextSortOrder = Number(draft.sortOrder.trim());
+  if (nextSortOrder !== original.sort_order) patch.sort_order = nextSortOrder;
+  const nextSlug = draft.slug.trim();
+  if (nextSlug !== original.slug) patch.slug = nextSlug;
+  const nextDescription = draft.description.trim();
+  if (nextDescription !== original.description) patch.description = nextDescription;
+  return patch;
+}
+
+const GROUP_SERVER_FIELD_MAP: Record<string, keyof GroupDraft> = {
+  name: "name",
+  parent: "parent",
+  sort_order: "sortOrder",
+  slug: "slug",
+  description: "description",
+};
+
+/** Ánh xạ lỗi 400 theo trường của DRF sang khoá của `GroupDraft`. */
+export function groupServerErrors(err: unknown): GroupErrors {
+  const out: GroupErrors = {};
+  for (const [field, message] of Object.entries(fieldErrorsOf(err))) {
+    const key = GROUP_SERVER_FIELD_MAP[field];
+    if (key) out[key] = message;
+  }
+  return out;
+}
+
+/** Nhãn hiển thị khi chọn nhóm cho mặt hàng: nhóm con hiện "Cha › Con", nhóm cấp 1 hiện tên nhóm (CR-3-AC1). */
+export function formatGroupOptionLabel(group: Pick<ItemGroup, "name" | "parent" | "parent_name">): string {
+  return group.parent !== null && group.parent_name ? `${group.parent_name} › ${group.name}` : group.name;
+}
+
+/** Danh sách lựa chọn nhóm cho form mặt hàng, đã sắp theo cây và gắn nhãn "Cha › Con". */
+export function groupSelectOptions(groups: readonly ItemGroup[]): { value: string; label: string }[] {
+  const ordered = sortGroupsAsTree(groups);
+  const byId = new Map(ordered.map((g) => [g.id, g]));
+  return ordered.map((g) => {
+    const parentName = g.parent !== null ? (g.parent_name ?? byId.get(g.parent)?.name ?? null) : null;
+    return {
+      value: String(g.id),
+      label: formatGroupOptionLabel({ name: g.name, parent: g.parent, parent_name: parentName }),
+    };
+  });
+}
+
+/** Câu nhắc khi Chủ gắn mặt hàng thẳng vào nhóm cha đang có nhóm con (CR-3-AC2, AC3). */
+export function parentGroupNotice(groupId: string | number, groups: readonly ItemGroup[]): string | null {
+  const raw = typeof groupId === "number" ? String(groupId) : groupId.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  const ordered = sortGroupsAsTree(groups);
+  const selected = ordered.find((g) => g.id === id);
+  if (!selected) return null;
+  const children = ordered.filter((g) => g.parent === selected.id);
+  if (selected.child_count <= 0 && children.length === 0) return null;
+  if (children.length > 0) {
+    return M.parentGroupWithChildrenNotice(selected.name, children.map((c) => c.name).join(", "));
+  }
+  return M.parentGroupWithChildrenFallbackNotice(selected.name);
 }
 
 // ---------------------------------------------------------------- lỗi và URL

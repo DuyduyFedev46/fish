@@ -1,7 +1,8 @@
 "use client";
 
-// Tab "Nhóm hàng" (ED-31 / F1o): bảng Nhóm hàng · Nhóm cha · Số mặt hàng. Chủ có nút "Thêm nhóm hàng" (catalog.add_itemgroup)
-// mở hộp nhập tên và nhóm cha. Ô tìm và bộ lọc nhóm cha chạy phía máy trên danh sách đã tải (danh sách nhóm ngắn).
+// Tab "Nhóm hàng" (ED-31, CR-1): bảng cây 2 cấp Nhóm hàng · Nhóm cha · Thứ tự · Đường dẫn · Số mặt hàng · (Sửa).
+// Cấp 1 sắp theo `sort_order` rồi tên; nhóm con thụt lề ngay dưới nhóm cha theo `sort_order` rồi tên.
+// Chỉ Chủ có nút "Thêm nhóm hàng" (`catalog.add_itemgroup`) và nút "Sửa" (`catalog.change_itemgroup`).
 
 import { useMemo, useState } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
@@ -13,11 +14,13 @@ import { FilterBar } from "@/shared/ui/list/FilterBar";
 import { ListPage } from "@/shared/ui/list/ListPage";
 import { useToast } from "@/shared/ui/overlay/Toast";
 import { NoPermission } from "@/shared/ui/states/NoPermission";
+import { sortGroupsAsTree } from "../catalogModel";
 import { CATALOG_MSG as M } from "../messages";
 import { catalogAbility } from "../permissions";
 import type { ItemGroup } from "../types";
 import { useItemGroups } from "../useCatalogList";
 import { ItemGroupModal } from "./ItemGroupModal";
+import s from "../catalog.module.css";
 
 export function ItemGroupList({ tabs }: { tabs: React.ReactNode }) {
   const { me } = useAuth();
@@ -28,25 +31,38 @@ export function ItemGroupList({ tabs }: { tabs: React.ReactNode }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ItemGroup | null>(null);
   const list = useItemGroups(!!me && ability.viewGroups);
-  const all = list.rows;
+  const all = useMemo(() => (list.rows ? sortGroupsAsTree(list.rows) : undefined), [list.rows]);
   const rows = useMemo(
-    () => (all ? all.filter((g) => matches(q, g.name, g.parent_name ?? "") && (!parent || String(g.parent ?? "") === parent)) : undefined),
+    () =>
+      all
+        ? all.filter(
+            (g) =>
+              matches(q, g.name, g.parent_name ?? "", g.description) &&
+              (!parent || String(g.parent ?? "") === parent),
+          )
+        : undefined,
     [all, q, parent],
   );
-  const parents = useMemo(() => (all ?? []).filter((g) => (all ?? []).some((c) => c.parent === g.id)), [all]);
+  const parents = useMemo(() => (all ?? []).filter((g) => g.child_count > 0 || (all ?? []).some((c) => c.parent === g.id)), [all]);
 
   if (!ability.viewGroups || (list.error instanceof ApiError && list.error.status === 403)) return <NoPermission />;
 
   const columns: Column<ItemGroup>[] = [
-    { key: "name", header: M.colGroupName, render: (g) => g.name },
+    {
+      key: "name",
+      header: M.colGroupName,
+      render: (g) => <span className={g.parent !== null ? s.groupChild : s.groupRoot}>{g.name}</span>,
+    },
     { key: "parent", header: M.colGroupParent, render: (g) => g.parent_name ?? <span className="muted">{M.none}</span> },
+    { key: "sortOrder", header: M.colGroupSortOrder, num: true, width: "88px", render: (g) => g.sort_order },
     { key: "slug", header: M.colGroupSlug, mono: true, hideBelow: 720, render: (g) => g.slug },
-    { key: "count", header: M.colGroupCount, num: true, render: (g) => g.item_count },
+    { key: "count", header: M.colGroupCount, num: true, width: "120px", render: (g) => g.item_count },
     ...(ability.changeGroup
       ? [
           {
             key: "edit",
             header: M.editGroup,
+            width: "92px",
             render: (g: ItemGroup) => (
               <button type="button" className="btn" onClick={() => setEditing(g)} aria-label={`${M.editGroup} ${g.name}`}>
                 {M.editGroup}

@@ -107,6 +107,64 @@
 /* Nút trong ô bảng (Bật/Tắt ưu đãi). */
 .cellAction { min-height: 32px; }
 
+/* ---------- Cây nhóm hàng 2 cấp & câu nhắc nhóm cha (CR-1, CR-3) ---------- */
+.groupRoot {
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+}
+.groupChild {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-4);
+  min-width: 0;
+  color: var(--ink);
+}
+.groupChild::before {
+  content: "";
+  width: var(--space-2);
+  height: var(--space-2);
+  border-left: 1.5px solid var(--border-strong);
+  border-bottom: 1.5px solid var(--border-strong);
+  border-bottom-left-radius: var(--radius-xs);
+  flex: none;
+  margin-top: calc(-1 * var(--space-0-5));
+}
+.groupOrderSlugRow {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+@media (min-width: 640px) {
+  .groupOrderSlugRow {
+    grid-template-columns: 136px minmax(0, 1fr);
+  }
+}
+.fieldWithNotice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.fieldWithNotice :global(.alert-box) {
+  margin-bottom: 0;
+}
+.fieldNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  line-height: var(--leading-normal);
+}
+.fieldNote :global(.mi) {
+  font-size: 15px;
+  color: var(--ink-3);
+  flex: none;
+}
+
 /* ---------- Mã giảm giá (SHOP-3b-02) ---------- */
 .voucherActions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .voucherActionsRow { flex-wrap: nowrap; }

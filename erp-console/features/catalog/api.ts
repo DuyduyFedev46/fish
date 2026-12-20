@@ -5,7 +5,7 @@
 //   POST  /api/catalog/bundle-lines/                                         (công thức combo, mỗi dòng một lần)
 //   GET   /api/catalog/item-prices/?item=<id>    POST /item-prices/          (đặt giá mới; BE tự đóng giá cũ)
 //   GET   /api/catalog/price-lists/              GET/POST/PATCH /pricing-rules/?is_active=&apply_on=
-//   GET   /api/catalog/item-groups/              POST /item-groups/
+//   GET   /api/catalog/item-groups/              POST /item-groups/   PATCH /item-groups/{id}/
 //   GET/POST /api/catalog/vouchers/  GET/PATCH /vouchers/{id}/  POST /vouchers/{id}/disable|enable/  GET /vouchers/{id}/redemptions/
 //                                                                            (SHOP-3b-02; mọi endpoint cần catalog.manage_voucher)
 //   GET   /api/guidance/item/{id}/                                           (chỉ dùng `timeline`)
@@ -124,17 +124,17 @@ export function uploadItemImage(itemId: number, input: UploadImageInput): Promis
   });
 }
 
-/** GET /api/catalog/item-groups/ — nhóm hàng kèm `parent_name` và `item_count`. */
+/** GET /api/catalog/item-groups/ — cây nhóm 2 cấp đã sắp theo thứ tự hiển thị, kèm `child_count` và `item_count`. */
 export function listItemGroups(page = 1, signal?: AbortSignal): Promise<Paginated<ItemGroup>> {
   return apiFetch<Paginated<ItemGroup>>(`/api/catalog/item-groups/${withPage(new URLSearchParams(), page)}`, { signal, mock: mock() });
 }
 
-/** POST /api/catalog/item-groups/ → 201. Tên trùng: 400 `{name:[…]}`. */
+/** POST /api/catalog/item-groups/ → 201. Lỗi trường DRF 400 `{name|parent|sort_order|description|slug:[…]}`. */
 export function createItemGroup(input: ItemGroupInput): Promise<ItemGroup> {
   return apiFetch<ItemGroup>("/api/catalog/item-groups/", { method: "POST", body: input, mock: mock() });
 }
 
-/** PATCH /api/catalog/item-groups/{id}/ — đổi đường dẫn nhóm; chỉ Chủ. Lỗi 400 `{slug:[…]}`. */
+/** PATCH /api/catalog/item-groups/{id}/ — chỉ gửi trường đã đổi; chỉ Chủ (`catalog.change_itemgroup`). */
 export function updateItemGroup(id: number, patch: ItemGroupPatch): Promise<ItemGroup> {
   return apiFetch<ItemGroup>(`/api/catalog/item-groups/${id}/`, { method: "PATCH", body: patch, mock: mock() });
 }

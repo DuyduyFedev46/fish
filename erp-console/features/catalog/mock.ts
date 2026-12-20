@@ -37,7 +37,7 @@ import { beError } from "@/shared/lib/beErrors.mock";
 import { dateKeyInVietnam, todayInVietnam, vnd } from "@/shared/lib/format";
 import type { MockRequest, MockResponse, Paginated } from "@/shared/lib/http";
 import { fold } from "@/shared/lib/search";
-import { addDays } from "./catalogModel";
+import { addDays, GROUP_LIMITS, isReservedHotDealName, sortGroupsAsTree } from "./catalogModel";
 import { mockVoucherRoutes, resetVouchers } from "./voucherMock";
 import { CATALOG_PERM as P } from "./permissions";
 import type {
@@ -91,7 +91,7 @@ type StoredLine = Omit<BundleLine, "component_code" | "component_name">;
 type Store = {
   items: StoredItem[];
   lines: StoredLine[];
-  groups: Omit<ItemGroup, "parent_name" | "item_count">[];
+  groups: Omit<ItemGroup, "parent_name" | "child_count" | "item_count">[];
   priceLists: PriceList[];
   prices: Omit<ItemPrice, "item_name" | "item_code">[];
   rules: Omit<PricingRule, "item_name">[];
@@ -198,13 +198,30 @@ function seed(): Store {
     { id: 2, bundle: 6, component: 4, qty_per_bundle: "0.300" },
     { id: 3, bundle: 6, component: 1, qty_per_bundle: "0.400" },
   ];
-  const groups = [
-    { id: 1, name: "Hải sản tươi", parent: null, slug: "hai-san-tuoi" },
-    { id: 3, name: "Cá", parent: 1, slug: "ca" },
-    { id: 5, name: "Tôm", parent: 1, slug: "tom" },
-    { id: 6, name: "Mực", parent: 1, slug: "muc" },
-    { id: 7, name: "Cua ghẹ", parent: 1, slug: "cua-ghe" },
-    { id: 9, name: "Combo", parent: null, slug: "combo" },
+  const groups: Store["groups"] = [
+    {
+      id: 1,
+      name: "Tươi sống",
+      parent: null,
+      slug: "tuoi-song",
+      sort_order: 1,
+      description: "Hải sản tươi, chưa cấp đông, giữ lạnh từ lúc về vựa tới khi giao.",
+    },
+    { id: 9, name: "Combo", parent: 1, slug: "combo", sort_order: 1, description: "" },
+    { id: 3, name: "Cá", parent: 1, slug: "ca", sort_order: 2, description: "" },
+    { id: 8, name: "Hải sản", parent: 1, slug: "hai-san", sort_order: 3, description: "" },
+    { id: 2, name: "Cấp đông", parent: null, slug: "cap-dong", sort_order: 2, description: "" },
+    {
+      id: 4,
+      name: "Ngâm tương",
+      parent: null,
+      slug: "ngam-tuong",
+      sort_order: 3,
+      description: "Các món ngâm tương do Cá Về tự làm sẽ mở bán sớm. Hiện chưa nhận đặt.",
+    },
+    { id: 5, name: "Tôm", parent: null, slug: "tom", sort_order: 0, description: "" },
+    { id: 6, name: "Mực", parent: null, slug: "muc", sort_order: 0, description: "" },
+    { id: 7, name: "Cua ghẹ", parent: null, slug: "cua-ghe", sort_order: 0, description: "" },
   ];
   const priceLists: PriceList[] = [{ id: 1, name: "Bảng giá bán lẻ", currency: "VND", is_default: true }];
   let priceId = 0;
@@ -278,8 +295,14 @@ function viewItem(it: StoredItem, me: Me): CatalogItem {
 
 function viewGroup(g: Store["groups"][number]): ItemGroup {
   return {
-    ...g,
+    id: g.id,
+    name: g.name,
+    slug: g.slug,
+    parent: g.parent,
     parent_name: g.parent ? groupName(g.parent) : null,
+    sort_order: g.sort_order,
+    description: g.description,
+    child_count: store().groups.filter((c) => c.parent === g.id).length,
     item_count: store().items.filter((i) => i.item_group === g.id).length,
   };
 }
@@ -365,11 +388,36 @@ function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-/** Bản rút gọn của kiểm chữ phía BE (public_text_error): SĐT, giá, mã lô. */
+/** Bản rút gọn của kiểm chữ phía BE (public_text_error): SĐT, giá, mã lô, nguồn nhập. */
 function publicTextError(v: string): string | null {
-  if (/[A-Z0-9][A-Z0-9-]*-\d{6}-[0-9A-F]{5}/.test(v)) return "Không ghi mã lô trong thông tin món.";
-  if ((v.match(/\d/g) ?? []).length >= 9) return "Không ghi số điện thoại trong thông tin món.";
-  if (/\d[\d.,\s]*\s*(đ|₫|vnđ|vnd|nghìn|ngàn|triệu)(?![\p{L}\d])/iu.test(v) || /\d+\s*k\b/i.test(v)) return "Không ghi giá trong thông tin món. Giá lấy từ bảng giá.";
+  if (/\d{9,}/.test(v.replace(/[\s.\-]/g, ""))) return "Không ghi số điện thoại trong thông tin món.";
+  if (
+    /\d[\d.,\s]*\s*(đ|₫|vnđ|vnd|nghìn|ngàn|triệu)(?![\p{L}\d])/iu.test(v) ||
+    /\d+\s*k\b/i.test(v) ||
+    /gi[áa]\s*v[ốo]n/iu.test(v)
+  ) {
+    return "Không ghi giá trong thông tin món. Giá lấy từ bảng giá.";
+  }
+  if (/[A-Z0-9][A-Z0-9-]*-\d{6}-[0-9A-F]{5}/i.test(v)) return "Không ghi mã lô trong thông tin món.";
+  if (
+    /nh[àa]\s*cung\s*c[ấa]p|t[êe]n\s*t[àa]u|ng[àa]y\s*nh[ậa]p|nh[ậa]p\s*l[ôo]/iu.test(v) ||
+    /(?<![A-Za-z])[A-Z]{2}[\s-]?\d{4,6}(?!\d)/.test(v)
+  ) {
+    return "Không ghi nhà cung cấp, tên tàu hay ngày nhập lô trong thông tin món.";
+  }
+  return null;
+}
+
+const FORBIDDEN_PUBLIC_CLAIMS = ["rẻ nhất", "giá sốc nhất thị trường", "giá gốc", "xả kho", "cận hạn"] as const;
+
+/** Mô phỏng `public_claim_error` của BE (02b §8 R7): chặn các cụm chữ cấm L9 (không dấu, không phân biệt hoa thường). */
+function publicClaimError(v: string): string | null {
+  const folded = fold(v).replace(/\s+/g, " ");
+  if (!folded) return null;
+  for (const claim of FORBIDDEN_PUBLIC_CLAIMS) {
+    const pattern = new RegExp(`(^|[^a-z0-9])${fold(claim)}(?=$|[^a-z0-9])`);
+    if (pattern.test(folded)) return `Không dùng chữ "${claim}" trên Shop.`;
+  }
   return null;
 }
 
@@ -538,26 +586,153 @@ function slugError(slug: string, selfId: number | null): string | null {
   return null;
 }
 
-function groupRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearchParams): MockResponse {
-  if (!has(me, P.viewItemGroup) || mode() === "forbidden") return FORBIDDEN;
-  if (req.method === "POST") {
-    if (!has(me, P.addItemGroup)) return FORBIDDEN;
-    if (mode() === "savefail") return SERVER_ERROR;
-    const body = bodyOf(req);
-    const name = text(body.name);
-    const parent = numberOf(body.parent);
-    const f: Record<string, string[]> = {};
-    if (!name) f.name = [REQUIRED];
-    else if (name.length > 120) f.name = ["Đảm bảo trường này có không quá 120 ký tự."];
-    else if (store().groups.some((g) => fold(g.name) === fold(name))) f.name = ["Tên này đã có."];
-    if (parent !== null && !store().groups.some((g) => g.id === parent)) f.parent = ["Nhóm cha không tồn tại."];
-    if (Object.keys(f).length) return { status: 400, body: f };
+function parseMockSortOrder(raw: unknown): number | "invalid" | "too_large" {
+  if (typeof raw === "boolean" || raw === null || raw === "") return "invalid";
+  if (typeof raw === "number") {
+    if (!Number.isSafeInteger(raw) || raw < 0) return "invalid";
+    return raw > GROUP_LIMITS.maxSortOrder ? "too_large" : raw;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!/^-?\d+$/.test(trimmed)) return "invalid";
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) return "invalid";
+    return parsed > GROUP_LIMITS.maxSortOrder ? "too_large" : parsed;
+  }
+  return "invalid";
+}
+
+function parseMockParent(raw: unknown): number | null | "invalid" {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (typeof raw === "boolean") return "invalid";
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : "invalid";
+}
+
+function validateGroupFields(
+  body: Record<string, unknown>,
+  existing: Store["groups"][number] | null,
+): {
+  errors: Record<string, string[]>;
+  values: { name: string; parent: number | null; sort_order: number; description: string; slug: string };
+} {
+  const f: Record<string, string[]> = {};
+  const selfId = existing?.id ?? null;
+
+  let nextName = existing?.name ?? "";
+  if (!existing || "name" in body) {
+    nextName = text(body.name);
+    if (!nextName) f.name = [REQUIRED];
+    else if (nextName.length > GROUP_LIMITS.name) f.name = ["Đảm bảo trường này có không quá 120 ký tự."];
+    else if (isReservedHotDealName(nextName)) f.name = ["Hot deal tự gom món đang giảm giá, không cần tạo nhóm."];
+    else if (store().groups.some((x) => x.id !== selfId && x.name.toLocaleLowerCase("vi") === nextName.toLocaleLowerCase("vi"))) {
+      f.name = ["Tên nhóm đã có."];
+    } else if (!existing || nextName !== existing.name) {
+      const badText = publicTextError(nextName) ?? publicClaimError(nextName);
+      if (badText) f.name = [badText];
+    }
+  }
+
+  let nextParent: number | null = existing?.parent ?? null;
+  if (!existing || "parent" in body) {
+    const parsedParent = parseMockParent(body.parent);
+    if (parsedParent === "invalid") {
+      f.parent = ["Nhóm cha không tồn tại."];
+    } else {
+      nextParent = parsedParent;
+      if (nextParent !== null) {
+        const parentGroup = store().groups.find((x) => x.id === nextParent);
+        if (!parentGroup) {
+          f.parent = ["Nhóm cha không tồn tại."];
+        } else {
+          let hasCycle = false;
+          if (selfId !== null) {
+            const seen = new Set<number>();
+            let node: Store["groups"][number] | undefined = parentGroup;
+            while (node && !seen.has(node.id)) {
+              if (node.id === selfId) {
+                hasCycle = true;
+                break;
+              }
+              seen.add(node.id);
+              node = node.parent !== null ? store().groups.find((x) => x.id === node!.parent) : undefined;
+            }
+          }
+          if (hasCycle) {
+            f.parent = ["Không thể chọn nhóm này hoặc nhóm con của nó làm nhóm cha. Hãy chọn nhóm cha khác."];
+          } else if (parentGroup.parent !== null || (selfId !== null && store().groups.some((c) => c.parent === selfId))) {
+            f.parent = ["Danh mục Shop chỉ có hai cấp."];
+          }
+        }
+      }
+    }
+  }
+
+  let nextSortOrder = existing?.sort_order ?? 0;
+  if ("sort_order" in body && body.sort_order !== undefined) {
+    const parsedOrder = parseMockSortOrder(body.sort_order);
+    if (parsedOrder === "invalid") f.sort_order = ["Thứ tự phải là số nguyên từ 0 trở lên."];
+    else if (parsedOrder === "too_large") f.sort_order = ["Thứ tự tối đa là 9999."];
+    else nextSortOrder = parsedOrder;
+  }
+
+  let nextDescription = existing?.description ?? "";
+  if ("description" in body && body.description !== undefined) {
+    if (typeof body.description !== "string") {
+      f.description = ["Giá trị không hợp lệ."];
+    } else {
+      nextDescription = body.description.trim();
+      if (nextDescription.length > GROUP_LIMITS.description) {
+        f.description = ["Mô tả tối đa 200 ký tự."];
+      } else {
+        const badDesc = publicTextError(nextDescription) ?? publicClaimError(nextDescription);
+        if (badDesc) f.description = [badDesc];
+      }
+    }
+  }
+
+  let nextSlug = existing?.slug ?? "";
+  if (!existing) {
     const slugIn = typeof body.slug === "string" ? body.slug.trim() : "";
     const badSlug = slugError(slugIn, null);
-    if (badSlug) return { status: 400, body: { slug: [badSlug] } };
-    const g = { id: Math.max(0, ...store().groups.map((x) => x.id)) + 1, name, parent, slug: slugIn || uniqueSlug(slugFrom(name)) };
-    store().groups.push(g);
-    return { status: 201, body: viewGroup(g) };
+    if (badSlug) f.slug = [badSlug];
+    else nextSlug = slugIn;
+  } else if ("slug" in body) {
+    const slugIn = typeof body.slug === "string" ? body.slug.trim() : "";
+    const badSlug = slugError(slugIn, existing.id) ?? (slugIn ? null : "Không được để trống.");
+    if (badSlug) f.slug = [badSlug];
+    else nextSlug = slugIn;
+  }
+
+  return {
+    errors: f,
+    values: {
+      name: nextName,
+      parent: nextParent,
+      sort_order: nextSortOrder,
+      description: nextDescription,
+      slug: nextSlug,
+    },
+  };
+}
+
+function groupRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearchParams): MockResponse {
+  if (!has(me, P.viewItemGroup) || mode() === "forbidden") return FORBIDDEN;
+  if (req.method === "POST" && pathname === "/api/catalog/item-groups/") {
+    if (!has(me, P.addItemGroup)) return FORBIDDEN;
+    if (mode() === "savefail") return SERVER_ERROR;
+    const { errors, values } = validateGroupFields(bodyOf(req), null);
+    if (Object.keys(errors).length) return { status: 400, body: errors };
+    const created: Store["groups"][number] = {
+      id: Math.max(0, ...store().groups.map((x) => x.id)) + 1,
+      name: values.name,
+      parent: values.parent,
+      slug: values.slug || uniqueSlug(slugFrom(values.name)),
+      sort_order: values.sort_order,
+      description: values.description,
+    };
+    store().groups.push(created);
+    return { status: 201, body: viewGroup(created) };
   }
   const one = /^\/api\/catalog\/item-groups\/(\d+)\/$/.exec(pathname);
   if (one && req.method === "PATCH") {
@@ -565,16 +740,25 @@ function groupRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearc
     const g = store().groups.find((x) => x.id === Number(one[1]));
     if (!g) return NOT_FOUND;
     if (mode() === "savefail") return SERVER_ERROR;
-    const slug = typeof bodyOf(req).slug === "string" ? String(bodyOf(req).slug).trim() : "";
-    const bad = slugError(slug, g.id) ?? (slug ? null : "Không được để trống.");
-    if (bad) return { status: 400, body: { slug: [bad] } };
-    g.slug = slug;
+    const { errors, values } = validateGroupFields(bodyOf(req), g);
+    if (Object.keys(errors).length) return { status: 400, body: errors };
+    g.name = values.name;
+    g.parent = values.parent;
+    g.sort_order = values.sort_order;
+    g.description = values.description;
+    g.slug = values.slug;
     return { status: 200, body: viewGroup(g) };
   }
   if (req.method !== "GET") return NOT_ALLOWED;
   if (mode() === "fail") return SERVER_ERROR;
-  const rows = mode() === "empty" ? [] : [...store().groups].sort((a, b) => a.name.localeCompare(b.name, "vi"));
-  return { status: 200, body: paged(rows.map(viewGroup), query, 50) };
+  if (one) {
+    const g = store().groups.find((x) => x.id === Number(one[1]));
+    return g ? { status: 200, body: viewGroup(g) } : NOT_FOUND;
+  }
+  const parentParam = (query.get("parent") || "").trim();
+  let rows = mode() === "empty" ? [] : sortGroupsAsTree(store().groups.map(viewGroup));
+  if (parentParam) rows = rows.filter((g) => String(g.parent ?? "") === parentParam);
+  return { status: 200, body: paged(rows, query, 50) };
 }
 
 // ---------------------------------------------------------------- giá và ưu đãi

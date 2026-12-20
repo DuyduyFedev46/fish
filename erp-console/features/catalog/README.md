@@ -37,6 +37,12 @@ Sửa giá cho phép, nhưng giá nằm trong đơn đã đặt KHÔNG đổi. G
 - Tạo combo là hai bước (mặt hàng rồi từng dòng công thức). Nếu một dòng lỗi, mặt hàng đã có: form khoá phần đã lưu và "Thử lại" chỉ gửi các dòng còn thiếu.
 - Bộ lọc, từ khoá, tên, giá không ghi vào URL, localStorage hay log. URL chỉ có id số, `type` và `tab`.
 
+## Cây danh mục Shop 2 cấp (CR-1, CR-3)
+
+- Tab **Nhóm hàng** hiển thị cây tối đa 2 cấp theo thứ tự hiển thị (`sort_order`, bằng nhau theo tên), nhóm con thụt lề ngay dưới nhóm cha. Chỉ Chủ (`catalog.add_itemgroup` / `catalog.change_itemgroup`) có nút thêm và sửa nhóm.
+- Hộp thêm/sửa nhóm cho phép đặt tên, nhóm cha (chỉ nhóm cấp 1 khác chính nó; khoá ô cha khi nhóm đang có nhóm con `child_count > 0`), thứ tự (0…9999), đường dẫn và mô tả trên Shop (≤ 200 ký tự). Khi sửa chỉ gửi các trường đã đổi qua `PATCH /api/catalog/item-groups/{id}/`.
+- Form thêm mặt hàng/combo hiển thị lựa chọn nhóm dạng `"Cha › Con"` theo thứ tự cây; khi chọn một nhóm cha đang có nhóm con thì hiện cảnh báo nhắc Chủ (không chặn lưu).
+
 ## Mã giảm giá (SHOP-3b-02)
 
 Màn riêng `/vouchers/` (danh sách), `/vouchers/new/`, `/vouchers/edit/?id=`. Chỉ người có `catalog.manage_voucher` (Chủ, hoặc người Chủ uỷ) thấy menu và vào được; người khác nhận "không có quyền" và không có request nào được gọi.
