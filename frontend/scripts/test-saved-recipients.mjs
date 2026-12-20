@@ -525,5 +525,57 @@ eq(
   null
 );
 
+// ---------------- 9. Quyết định tự điền khi sửa SĐT (sửa lỗi QA B1) ----------------
+const savedPair = [
+  {
+    name: "Lê Thị Mẫu",
+    phone: "0900000001",
+    scheme: "current",
+    provinceCode: "68",
+    districtCode: "",
+    wardCode: "22945",
+    street: "1 Đường Thử",
+    savedAt: t1,
+    consentVersion: m.REMEMBER_CONSENT_VERSION,
+  },
+  {
+    name: "Trần Văn Giả",
+    phone: "0900000002",
+    scheme: "legacy",
+    provinceCode: "60",
+    districtCode: "593",
+    wardCode: "22915",
+    street: "2 Đường Mẫu",
+    savedAt: t2,
+    consentVersion: m.REMEMBER_CONSENT_VERSION,
+  },
+];
+
+eq(
+  "B1: xoá rồi gõ lại đúng SĐT đang áp dụng gần nhất -> trả null (không ghi đè tên/địa chỉ vừa sửa)",
+  m.resolvePhoneMatchAutofill(savedPair, "0900000001", "0900000001", false),
+  null
+);
+eq(
+  "B1: xoá rồi gõ lại đúng SĐT đang áp dụng dưới dạng +84 -> vẫn trả null",
+  m.resolvePhoneMatchAutofill(savedPair, "+84 900 000 001", "0900000001", true),
+  null
+);
+eq(
+  "Đổi sang SĐT đã lưu KHÁC khi khách chưa bỏ tick -> điền người mới và bật tick",
+  m.resolvePhoneMatchAutofill(savedPair, "0900000002", "0900000001", false),
+  { recipient: savedPair[1], shouldCheckRemember: true }
+);
+eq(
+  "B1: đổi sang SĐT đã lưu KHÁC nhưng khách đã tự bỏ tick trong lần mở form -> điền người mới, KHÔNG tự bật lại tick",
+  m.resolvePhoneMatchAutofill(savedPair, "0900000002", "0900000001", true),
+  { recipient: savedPair[1], shouldCheckRemember: false }
+);
+eq(
+  "Gõ SĐT mới chưa lưu -> trả null",
+  m.resolvePhoneMatchAutofill(savedPair, "0900000099", "0900000001", false),
+  null
+);
+
 console.log(`test-saved-recipients: ${total - failed}/${total} đạt`);
 process.exit(failed ? 1 : 0);

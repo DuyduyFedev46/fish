@@ -68,9 +68,9 @@ import {
   REMEMBER_RECIPIENT_COPY,
   REMEMBER_RECIPIENT_DEFAULT,
   clearSavedRecipients,
-  findSavedRecipientByPhone,
   readSavedRecipients,
   removeSavedRecipientByPhone,
+  resolvePhoneMatchAutofill,
   saveRecipient,
   verifySavedRecipientAddress,
   type SavedRecipient,
@@ -140,6 +140,8 @@ function CheckoutForm() {
   const [rememberRecipient, setRememberRecipient] = useState<boolean>(REMEMBER_RECIPIENT_DEFAULT);
   const [prefilledFromSaved, setPrefilledFromSaved] = useState(false);
   const savedRecipientsRef = useRef<SavedRecipient[]>([]);
+  const lastAppliedPhoneRef = useRef<string | null>(null);
+  const userUncheckedRememberRef = useRef(false);
   const addressVerifyTicketRef = useRef(0);
   const mountedRef = useRef(true);
   const [consent, setConsent] = useState(false); // KHÔNG tick sẵn (BR-BH-17)
@@ -255,12 +257,14 @@ function CheckoutForm() {
   }, []);
 
   /**
-   * Điền người nhận đã lưu lên form (RC-1-AC3, AC4, AC8).
-   * Kiểm mã tỉnh/[quận]/phường còn trong danh mục trước khi điền; mã không còn thì chỉ điền tên, SĐT và số nhà.
+   * Điền người nhận đã lưu lên form (RC-1-AC3, AC4, AC8, sửa lỗi QA B1).
+   * Ghi nhận `lastAppliedPhoneRef` để gõ lại chính SĐT đang điền không ghi đè nội dung khách vừa sửa;
+   * không tự bật lại ô tick nếu khách đã chủ động bỏ tick trong lần mở form này.
    */
   const applySavedRecipient = useCallback(
     (recipient: SavedRecipient, opts: { setPhoneField: boolean; setRememberChecked: boolean }) => {
       const ticket = ++addressVerifyTicketRef.current;
+      lastAppliedPhoneRef.current = recipient.phone;
       setName(recipient.name);
       if (opts.setPhoneField) setPhone(recipient.phone);
       setStreet(recipient.street.slice(0, STREET_MAX));
@@ -268,7 +272,9 @@ function CheckoutForm() {
       setFilledFromMap(false);
       setWardSuggestion(null);
       setPrefilledFromSaved(true);
-      if (opts.setRememberChecked) setRememberRecipient(true);
+      if (opts.setRememberChecked && !userUncheckedRememberRef.current) {
+        setRememberRecipient(true);
+      }
       setErrors((prev) => {
         if (Object.keys(prev).length === 0) return prev;
         const next = { ...prev };
@@ -305,6 +311,20 @@ function CheckoutForm() {
     };
   }, [applySavedRecipient]);
 
+  // Nối dòng giải thích pháp lý `#f-remember-recipient-hint` vào ô tick nhớ qua `aria-describedby` mà không sửa `Checkbox` dùng chung.
+  useEffect(() => {
+    if (shopClosed) return;
+    const box = document.getElementById("f-remember-recipient");
+    if (box && box.getAttribute("aria-describedby") !== "f-remember-recipient-hint") {
+      box.setAttribute("aria-describedby", "f-remember-recipient-hint");
+    }
+  });
+
+  function handleRememberRecipientChange(checked: boolean) {
+    setRememberRecipient(checked);
+    userUncheckedRememberRef.current = !checked;
+  }
+
   function handlePhoneChange(nextPhone: string) {
     const prevNorm = normalizeVnPhone(phone);
     const nextNorm = normalizeVnPhone(nextPhone);
@@ -312,9 +332,17 @@ function CheckoutForm() {
     if (nextNorm !== prevNorm && validPhone(nextNorm)) {
       const latestSaved = readSavedRecipients();
       savedRecipientsRef.current = latestSaved;
-      const matched = findSavedRecipientByPhone(latestSaved, nextPhone);
-      if (matched) {
-        applySavedRecipient(matched, { setPhoneField: false, setRememberChecked: true });
+      const decision = resolvePhoneMatchAutofill(
+        latestSaved,
+        nextPhone,
+        lastAppliedPhoneRef.current,
+        userUncheckedRememberRef.current
+      );
+      if (decision) {
+        applySavedRecipient(decision.recipient, {
+          setPhoneField: false,
+          setRememberChecked: decision.shouldCheckRemember,
+        });
         return;
       }
     }
@@ -325,6 +353,8 @@ function CheckoutForm() {
     addressVerifyTicketRef.current += 1;
     clearSavedRecipients();
     savedRecipientsRef.current = [];
+    lastAppliedPhoneRef.current = null;
+    userUncheckedRememberRef.current = false;
     setPrefilledFromSaved(false);
     setName("");
     setPhone("");
@@ -774,7 +804,7 @@ function CheckoutForm() {
                     id="f-remember-recipient"
                     name="remember_recipient"
                     checked={rememberRecipient}
-                    onChange={setRememberRecipient}
+                    onChange={handleRememberRecipientChange}
                     disabled={submitting}
                   >
                     <span className={s.rememberLabel}>{REMEMBER_RECIPIENT_COPY.label}</span>

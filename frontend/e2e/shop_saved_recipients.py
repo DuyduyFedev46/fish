@@ -392,9 +392,11 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         and page.get_by_label(REMEMBER_LABEL, exact=True).count() == 1,
     )
     report.ok(
-        f"{tag} RC-1-AC1 dòng giải thích pháp lý chữ nhỏ nằm dưới ô tick",
-        hint_el.count() == 1 and hint_el.inner_text().strip() == REMEMBER_HINT,
-        hint_el.inner_text() if hint_el.count() else "",
+        f"{tag} RC-1-AC1 dòng giải thích pháp lý chữ nhỏ nằm dưới ô tick và nối qua aria-describedby",
+        hint_el.count() == 1
+        and hint_el.inner_text().strip() == REMEMBER_HINT
+        and remember_box.get_attribute("aria-describedby") == "f-remember-recipient-hint",
+        (hint_el.inner_text() if hint_el.count() else "", remember_box.get_attribute("aria-describedby")),
     )
     addr_y = page.locator("#f-addr").bounding_box()["y"]
     rem_y = remember_box.bounding_box()["y"]
@@ -492,6 +494,14 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
     )
     clear_btn = page.get_by_role("button", name=CLEAR_ACTION_TEXT)
     clear_box = clear_btn.bounding_box()
+    dot_visible = page.evaluate(
+        """() => {
+          const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Xoá thông tin đã lưu');
+          const dot = btn?.parentElement?.querySelector('[aria-hidden="true"]');
+          if (!dot) return false;
+          return window.getComputedStyle(dot).display !== 'none';
+        }"""
+    )
     main_text = page.inner_text("main")
     report.ok(
         f"{tag} RC-1-AC3 mở lại checkout: tự điền tên, SĐT, tỉnh, phường, số nhà; ô tick đang tick; hiện banner + nút xoá >= 44px",
@@ -505,8 +515,9 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         and clear_btn.count() == 1
         and clear_box is not None
         and clear_box["height"] >= 44
+        and (not dot_visible if width < 560 else dot_visible)
         and no_hscroll(page, width),
-        (page.input_value("#f-name"), page.input_value("#f-phone"), clear_box),
+        (page.input_value("#f-name"), page.input_value("#f-phone"), clear_box, dot_visible),
     )
     save_shot(page, "rc1-prefilled", width)
 
@@ -553,12 +564,31 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         and "Tỉnh Lâm Đồng" in page.locator("#f-addr-province").inner_text(),
     )
 
-    # AC5: sửa tên/địa chỉ của người 1 rồi đặt -> cập nhật bản lưu; đặt thêm người 3 và người 4 -> giữ tối đa 3, bỏ người lâu nhất (002)
+    # AC5 + tái hiện QA B1 (nhánh giữ tick): sửa tên và số nhà, xoá rồi gõ lại số cuối SĐT đang điền -> không mất phần vừa sửa
     page.fill("#f-name", "Lê Thị Mẫu Đổi")
     page.fill("#f-addr", "1B Đường Thử Mới")
+    page.fill("#f-phone", RECIPIENT_1["phone"][:-1])
+    page.wait_for_timeout(100)
+    page.fill("#f-phone", RECIPIENT_1["phone"])
+    page.wait_for_timeout(200)
+    report.ok(
+        f"{tag} QA-B1 (giữ tick): sửa tên/số nhà rồi xoá và gõ lại số cuối SĐT đang điền -> giữ nguyên tên, số nhà, tỉnh/phường",
+        page.input_value("#f-name") == "Lê Thị Mẫu Đổi"
+        and page.input_value("#f-addr") == "1B Đường Thử Mới"
+        and "Tỉnh Lâm Đồng" in page.locator("#f-addr-province").inner_text()
+        and "Phường Phan Thiết" in page.locator("#f-addr-ward").inner_text(),
+        (page.input_value("#f-name"), page.input_value("#f-addr")),
+    )
     page.locator("#f-consent").check()
     page.get_by_role("button", name="Đặt hàng").click()
     page.wait_for_url(GATEWAY_RE, timeout=10000)
+    _, sent_b1_keep = state["created_orders"][-1]
+    report.ok(
+        f"{tag} QA-B1 (giữ tick): payload gửi đơn mang tên và địa chỉ mới khách vừa sửa",
+        sent_b1_keep.get("customer", {}).get("name") == "Lê Thị Mẫu Đổi"
+        and sent_b1_keep.get("delivery_address_parts", {}).get("street") == "1B Đường Thử Mới",
+        sent_b1_keep,
+    )
 
     for extra_rec in (RECIPIENT_3, RECIPIENT_4):
         open_checkout(page, origin)
@@ -576,31 +606,68 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         saved_after_four,
     )
 
-    # 6. AC7: bỏ tick rồi đặt thành công -> xoá bản của SĐT đó (0900000004)
+    # 6. AC7 + tái hiện QA B1 (nhánh bỏ tick): sửa tên và số nhà, bỏ tick, xoá rồi gõ lại số cuối SĐT -> ô vẫn bỏ tick, đơn gửi bản mới, xoá bản lưu SĐT đó
+    open_checkout(page, origin)
+    page.wait_for_function(
+        "() => document.querySelector('#f-addr-ward')?.innerText.includes('Phường Phan Thiết')",
+        timeout=5000,
+    )
+    page.fill("#f-name", "Người Nhận Mới B1")
+    page.fill("#f-addr", "99 Ngõ Địa Chỉ Mới")
+    page.locator("#f-remember-recipient").uncheck()
+    # Xoá số cuối SĐT (0900000004 -> 090000000) rồi gõ lại đúng số 4
+    page.fill("#f-phone", "090000000")
+    page.wait_for_timeout(100)
+    page.fill("#f-phone", "0900000004")
+    page.wait_for_timeout(200)
+    report.ok(
+        f"{tag} QA-B1 (đã bỏ tick): xoá rồi gõ lại số cuối SĐT -> không đè tên/địa chỉ mới và KHÔNG tự bật lại ô tick",
+        page.input_value("#f-name") == "Người Nhận Mới B1"
+        and page.input_value("#f-addr") == "99 Ngõ Địa Chỉ Mới"
+        and not page.locator("#f-remember-recipient").is_checked(),
+        (page.input_value("#f-name"), page.input_value("#f-addr"), page.locator("#f-remember-recipient").is_checked()),
+    )
+    page.locator("#f-consent").check()
+    page.get_by_role("button", name="Đặt hàng").click()
+    page.wait_for_url(GATEWAY_RE, timeout=10000)
+    _, sent_b1_uncheck = state["created_orders"][-1]
+    page.goto(origin + "/shop/orders/", wait_until="networkidle")
+    saved_after_uncheck = json.loads(page.evaluate(f"() => localStorage.getItem({STORAGE_KEY!r})") or "{}").get("recipients", [])
+    report.ok(
+        f"{tag} RC-1-AC7 + QA-B1: payload gửi đúng tên/địa chỉ mới và bản lưu của SĐT 0900000004 đã bị xoá",
+        sent_b1_uncheck.get("customer", {}).get("name") == "Người Nhận Mới B1"
+        and sent_b1_uncheck.get("delivery_address_parts", {}).get("street") == "99 Ngõ Địa Chỉ Mới"
+        and [r["phone"] for r in saved_after_uncheck] == ["0900000003", "0900000001"],
+        (sent_b1_uncheck, saved_after_uncheck),
+    )
+
+    # Kiểm thêm: khách đã chủ động bỏ tick rồi gõ SĐT của người đã lưu KHÁC (003 -> 001) -> đổi thông tin sang 001 nhưng ô vẫn KHÔNG tự tick lại
     open_checkout(page, origin)
     page.wait_for_function(
         "() => document.querySelector('#f-addr-ward')?.innerText.includes('Phường Phan Thiết')",
         timeout=5000,
     )
     page.locator("#f-remember-recipient").uncheck()
-    page.locator("#f-consent").check()
-    page.get_by_role("button", name="Đặt hàng").click()
-    page.wait_for_url(GATEWAY_RE, timeout=10000)
-    page.goto(origin + "/shop/orders/", wait_until="networkidle")
-    saved_after_uncheck = json.loads(page.evaluate(f"() => localStorage.getItem({STORAGE_KEY!r})") or "{}").get("recipients", [])
+    page.fill("#f-phone", "0900000001")
+    page.wait_for_timeout(200)
     report.ok(
-        f"{tag} RC-1-AC7 bỏ tick rồi đặt thành công -> xoá bản lưu của SĐT vừa đặt, giữ các bản còn lại",
-        [r["phone"] for r in saved_after_uncheck] == ["0900000003", "0900000001"],
-        saved_after_uncheck,
+        f"{tag} QA-B1: khách đã bỏ tick rồi gõ SĐT bản lưu khác -> điền người kia nhưng ô nhớ vẫn giữ bỏ tick",
+        page.input_value("#f-name") == "Lê Thị Mẫu Đổi" and not page.locator("#f-remember-recipient").is_checked(),
+        (page.input_value("#f-name"), page.locator("#f-remember-recipient").is_checked()),
     )
 
-    # 7. AC6: bấm "Xoá thông tin đã lưu" -> xoá khoá ngay, form về trống, ô tick bỏ chọn, hiện Toast
-    open_checkout(page, origin)
+    # 7. AC6 + Quan sát 4: bấm "Xoá thông tin đã lưu" -> xoá khoá ngay, form về trống, ô tick bỏ chọn, Toast không che nút Đặt hàng
     page.get_by_role("button", name=CLEAR_ACTION_TEXT).click()
     page.wait_for_timeout(350)
     toast_text = " ".join(page.locator("[role=status]").all_inner_texts())
+    toast_clear_of_cta = True
+    if width < 768:
+        toast_box = page.locator("body > div[role=status]").bounding_box()
+        cta_box = page.get_by_role("button", name="Đặt hàng").bounding_box()
+        if toast_box and cta_box:
+            toast_clear_of_cta = (toast_box["y"] + toast_box["height"]) <= cta_box["y"]
     report.ok(
-        f"{tag} RC-1-AC6 bấm '{CLEAR_ACTION_TEXT}': xoá khoá ngay, form trống, ô tick bỏ chọn, hiện Toast",
+        f"{tag} RC-1-AC6 bấm '{CLEAR_ACTION_TEXT}': xoá khoá ngay, form trống, ô tick bỏ chọn, hiện Toast (360 px không che nút Đặt hàng)",
         page.evaluate(f"() => localStorage.getItem({STORAGE_KEY!r})") is None
         and page.input_value("#f-name") == ""
         and page.input_value("#f-phone") == ""
@@ -609,8 +676,9 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         and not page.locator("#f-remember-recipient").is_checked()
         and page.get_by_role("button", name=CLEAR_ACTION_TEXT).count() == 0
         and CLEARED_TOAST_TEXT in toast_text
+        and toast_clear_of_cta
         and no_hscroll(page, width),
-        toast_text,
+        (toast_text, toast_clear_of_cta),
     )
     save_shot(page, "rc1-after-clear", width)
 

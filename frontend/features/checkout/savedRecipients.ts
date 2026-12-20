@@ -311,6 +311,29 @@ export function findSavedRecipientByPhone(
   return recipients.find((item) => item.phone === phone) ?? null;
 }
 
+/**
+ * Quyết định khi khách sửa ô SĐT có nên tự điền người nhận đã lưu lên form hay không (RC-1-AC4, sửa lỗi QA B1):
+ * - Chỉ điền khi SĐT đủ 10 số hợp lệ khớp một bản lưu VÀ khác SĐT của bản lưu vừa áp dụng gần nhất (`lastAppliedPhone`),
+ *   để khách xoá/gõ lại chính SĐT đang điền không bị ghi đè họ tên và địa chỉ vừa sửa.
+ * - Không bao giờ tự bật lại ô tick nhớ nếu khách đã chủ động bỏ tick trong lần mở form này (`userUncheckedRemember`).
+ */
+export function resolvePhoneMatchAutofill(
+  recipients: readonly SavedRecipient[],
+  rawPhone: string,
+  lastAppliedPhone: string | null,
+  userUncheckedRemember: boolean
+): { recipient: SavedRecipient; shouldCheckRemember: boolean } | null {
+  const matched = findSavedRecipientByPhone(recipients, rawPhone);
+  if (!matched) return null;
+  if (lastAppliedPhone !== null && matched.phone === normalizeVnPhone(lastAppliedPhone)) {
+    return null;
+  }
+  return {
+    recipient: matched,
+    shouldCheckRemember: !userUncheckedRemember,
+  };
+}
+
 export type LoadAdministrativeUnitsFn = (
   scheme: AddressScheme,
   level: "province" | "district" | "ward",

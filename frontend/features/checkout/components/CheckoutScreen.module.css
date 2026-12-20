@@ -190,17 +190,18 @@
   white-space: nowrap;
 }
 
-/* RC-1: banner báo đã điền sẵn thông tin người nhận lần trước + nút xoá ngay trên máy (vùng chạm >= 44px). */
+/* RC-1: banner báo đã điền sẵn thông tin người nhận lần trước + nút xoá ngay trên máy (vùng chạm >= 44px).
+ * Ở điện thoại (< 560px) xếp hai dòng gọn, ẩn dấu chấm giữa để không treo cuối dòng. */
 .prefilledBanner {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-2);
+  flex-direction: column;
+  align-items: flex-start;
   row-gap: 0;
   margin-bottom: calc(var(--space-2) * -1);
 }
 
 .prefilledDot {
+  display: none;
   color: var(--ink-3);
 }
 
@@ -229,7 +230,22 @@
 
 @media (min-width: 560px) {
   .prefilledBanner {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-2);
     margin-block: -11px;
+  }
+
+  .prefilledDot {
+    display: inline;
+  }
+}
+
+/* Điện thoại: đẩy Toast nổi phía trên thanh tóm tắt đơn dính đáy để không che nút "Đặt hàng" (QA Quan sát 4). */
+@media (max-width: 767px) {
+  :global(body):has(.layout) > :global(div[role="status"][aria-live="polite"]) {
+    bottom: calc(168px + env(safe-area-inset-bottom));
   }
 }
 

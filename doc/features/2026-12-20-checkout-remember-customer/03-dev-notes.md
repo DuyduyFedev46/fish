@@ -47,7 +47,19 @@ flowchart TD
 - `useToast` tại `frontend/components/ui/Toast.tsx:119`
 - `focusSoon` tại `frontend/components/ui/focusSoon.ts:4`
 
-## 3. Lệch contract / việc còn lại ngoài phạm vi lượt này
+## 3. Sửa phản hồi QA lần 1 (`04-qa-report.md` — B1, Quan sát 2, Quan sát 4)
+
+- **B1 (chặn — sửa lại chính SĐT đang điền làm mất họ tên/địa chỉ vừa sửa và tự tick lại ô nhớ):**
+  - Thêm hàm thuần `resolvePhoneMatchAutofill` trong `savedRecipients.ts` cùng hai ref `lastAppliedPhoneRef` và `userUncheckedRememberRef` trong `CheckoutScreen.tsx`.
+  - `handlePhoneChange` chỉ điền lại khi SĐT chuẩn hoá vừa gõ khớp một bản lưu **khác** SĐT của bản lưu vừa áp dụng gần nhất (`lastAppliedPhoneRef`). Xoá rồi gõ lại đúng SĐT đang điền giữ nguyên toàn bộ họ tên, tỉnh/quận/phường và số nhà khách vừa sửa.
+  - Khi khách chủ động bỏ tick ô nhớ trong phiên mở form (`userUncheckedRememberRef = true`), mọi lần điền tự động sau đó trong cùng lần mở form không tự bật lại ô tick.
+  - Bổ sung 5 ca unit test trong `test-saved-recipients.mjs` (tổng 72 ca) và 4 ca e2e tái hiện trực tiếp B1 (cả nhánh giữ tick, nhánh bỏ tick và nhánh đổi sang SĐT bản lưu khác sau khi bỏ tick) ở 360 px + 1280 px trong `shop_saved_recipients.py`.
+- **Quan sát 2 (Low — `aria-describedby`):** gắn `aria-describedby="f-remember-recipient-hint"` cho `#f-remember-recipient` bằng `useEffect` ngay trong `CheckoutScreen.tsx` (không đụng `Checkbox.tsx` dùng chung).
+- **Quan sát 4 (Low — dấu `·` treo ở 360 px & Toast che nút Đặt hàng):**
+  - Ở màn hẹp (`< 560 px`), `.prefilledBanner` xếp gọn 2 dòng và ẩn `.prefilledDot` (`display: none`) để không còn dấu `·` treo cuối dòng 1; từ `560 px` trở lên hiện lại một dòng có dấu `·`.
+  - Đẩy vùng Toast nổi phía trên thanh tóm tắt dính đáy khi đang ở màn đặt hàng (`:global(body):has(.layout)` với `bottom: calc(168px + env(safe-area-inset-bottom))` ở `< 768 px`) ngay trong `CheckoutScreen.module.css`, không che nút "Đặt hàng".
+
+## 4. Lệch contract / việc còn lại ngoài phạm vi lượt này
 
 - Không có lệch contract API (tính năng hoàn toàn ở trình duyệt khách, không thêm/sửa endpoint).
 - `RC-1-AC11` (cập nhật đoạn thông báo nhớ trên máy vào trang Chính sách quyền riêng tư trên CMS): theo spec không làm ở lượt FE này (xử lý theo memo `legal-vn` ở lô nội dung/CMS).
