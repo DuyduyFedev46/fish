@@ -47,7 +47,7 @@ describe("CMS-01 & CMS-02 Console Tests", () => {
     expect(canView(nvKhoUser, "content-categories")).toBe(false);
   });
 
-  it("CMS-01-AC7: Quản lý thấy mục Nội dung trong menu và có quyền xem", () => {
+  it("CMS-01-AC7 + EM-1: Quản lý vẫn có quyền xem Nội dung/Chuyên mục dù mục tạm ẩn khỏi menu gọn", () => {
     const quanLyUser: Viewer = {
       groups: [ROLE.manager],
       permissions: [
@@ -61,8 +61,8 @@ describe("CMS-01 & CMS-02 Console Tests", () => {
     };
 
     const nav = visibleNav(quanLyUser);
-    expect(nav.some((item) => item.key === "content")).toBe(true);
-    expect(nav.some((item) => item.key === "content-categories")).toBe(true);
+    expect(nav.some((item) => item.key === "content")).toBe(false);
+    expect(nav.some((item) => item.key === "content-categories")).toBe(false);
     expect(canView(quanLyUser, "content")).toBe(true);
     expect(canView(quanLyUser, "content-categories")).toBe(true);
   });

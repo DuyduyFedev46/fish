@@ -1,7 +1,20 @@
 // Menu trái theo UI-RULES §2.1: thứ tự, nhóm, quyền, mục con, mục `soon`. Người xem tự dựng (mock chưa có quyền mới).
 import { describe, expect, it } from "vitest";
-import { canView, homeLabel, homePath, menuItems, NAV, NAV_SECTIONS, navMatch, PERM, visibleNav, type Viewer } from "@/shared/lib/nav";
-import { ROLE } from "@/shared/lib/roles";
+import {
+  ACTIVE_NAV_KEYS,
+  canView,
+  homeLabel,
+  homePath,
+  menuItems,
+  NAV,
+  NAV_SECTIONS,
+  navMatch,
+  PERM,
+  visibleNav,
+  type ViewKey,
+  type Viewer,
+} from "@/shared/lib/nav";
+import { HOME_CONFIRMATION_QUEUE, ROLE } from "@/shared/lib/roles";
 
 const viewer = (over: Partial<Viewer>): Viewer => ({
   groups: [],
@@ -88,9 +101,10 @@ describe("menuItems", () => {
     expect(canView(viewer({ groups: [ROLE.owner, ROLE.deliveryStaff], permissions: [] }), "my-deliveries")).toBe(true);
   });
 
-  it("NV kho thấy kho, mua hàng, kiểm kê, danh mục; không thấy báo cáo lãi lỗ hay nhân sự", () => {
+  it("NV kho thấy kho, mua hàng, danh mục trên menu gọn; kiểm kê tạm ẩn nhưng vẫn có quyền mở thẳng", () => {
     const keys = menuItems(WAREHOUSE).map((n) => n.key);
-    expect(keys).toEqual(["overview", "purchasing", "inventory", "stocktake", "catalog"]);
+    expect(keys).toEqual(["overview", "purchasing", "inventory", "catalog"]);
+    expect(canView(WAREHOUSE, "stocktake")).toBe(true);
   });
 
   it("không đăng nhập hoặc no-role: menu rỗng", () => {
@@ -153,5 +167,234 @@ describe("Lô 5 CSKH: Quét mã tem và Kịch bản gọi", () => {
     expect(menuItems(OWNER).some((n) => n.key === "delivery-lookup" || n.key === "call-scripts")).toBe(false);
     expect(navMatch("/deliveries/lookup/")?.key).toBe("delivery-lookup");
     expect(navMatch("/confirmation/scripts/")?.key).toBe("call-scripts");
+  });
+});
+
+describe("EM-1: menu ERP gọn cho giai đoạn mới mở Shop", () => {
+  const HIDDEN_KEYS: ViewKey[] = [
+    "suppliers",
+    "returns",
+    "stocktake",
+    "ledger",
+    "reports",
+    "sales-invoices",
+    "purchase-invoices",
+    "content",
+    "content-categories",
+    "audit-logs",
+    "ai-policy",
+    "ai-report",
+    "ai-settings",
+    "ai-actions",
+  ];
+
+  const OWNER_FULL = viewer({
+    groups: [ROLE.owner],
+    can_view_profit: true,
+    ai_features_enabled: true,
+    permissions: Object.values(PERM),
+  });
+  const MANAGER_FULL = viewer({
+    groups: [ROLE.manager],
+    ai_features_enabled: true,
+    permissions: [
+      PERM.viewDashboard,
+      PERM.viewSalesOrder,
+      PERM.viewRefund,
+      PERM.cancelPaidOrder,
+      PERM.viewCustomerList,
+      PERM.confirmWithCustomer,
+      PERM.viewCallScript,
+      PERM.viewDeliveryNote,
+      PERM.printLabel,
+      PERM.packDeliveryNote,
+      PERM.assignDelivery,
+      PERM.viewPurchaseReceipt,
+      PERM.addPurchaseReceipt,
+      PERM.changePurchaseReceipt,
+      PERM.viewSupplier,
+      PERM.viewBatch,
+      PERM.publishBatch,
+      PERM.viewReturn,
+      PERM.viewStockReconciliation,
+      PERM.addStockReconciliation,
+      PERM.changeStockReconciliation,
+      PERM.viewLedger,
+      PERM.viewItem,
+      PERM.viewItemPrice,
+      PERM.changeItemImage,
+      PERM.viewSalesInvoice,
+      PERM.viewPurchaseInvoice,
+      PERM.viewContentEntry,
+      PERM.publishContentEntry,
+      PERM.addCategory,
+      PERM.changeCategory,
+      PERM.viewAuditLog,
+    ],
+  });
+  const WAREHOUSE_FULL = viewer({
+    groups: [ROLE.warehouseStaff],
+    ai_features_enabled: true,
+    permissions: [
+      PERM.viewDashboard,
+      PERM.viewSalesOrder,
+      PERM.viewDeliveryNote,
+      PERM.packDeliveryNote,
+      PERM.printLabel,
+      PERM.viewPurchaseReceipt,
+      PERM.addPurchaseReceipt,
+      PERM.changePurchaseReceipt,
+      PERM.viewSupplier,
+      PERM.viewBatch,
+      PERM.viewReturn,
+      PERM.viewStockReconciliation,
+      PERM.addStockReconciliation,
+      PERM.changeStockReconciliation,
+      PERM.viewLedger,
+      PERM.viewItem,
+      PERM.viewSalesInvoice,
+    ],
+  });
+  const DELIVERY_FULL = viewer({
+    groups: [ROLE.deliveryStaff],
+    home: "my-deliveries",
+    ai_features_enabled: true,
+    permissions: [PERM.viewSalesOrder, PERM.viewDeliveryNote, PERM.viewReturn],
+  });
+  const CUSTOMER_SERVICE_FULL = viewer({
+    groups: [ROLE.customerService],
+    home: HOME_CONFIRMATION_QUEUE,
+    ai_features_enabled: true,
+    permissions: [PERM.viewSalesOrder, PERM.viewDeliveryNote, PERM.confirmWithCustomer, PERM.changeRecipient, PERM.viewCallScript],
+  });
+  const SUPERUSER_FULL = viewer({
+    groups: [],
+    is_superuser: true,
+    can_view_profit: true,
+    ai_features_enabled: true,
+    permissions: Object.values(PERM),
+  });
+
+  it("EM-1-AC1 & AC5: ACTIVE_NAV_KEYS phân hoạch đúng 30 mục NAV; Chủ chỉ thấy cột Giữ và không còn khu Kế toán / Website", () => {
+    expect(NAV).toHaveLength(30);
+    expect(ACTIVE_NAV_KEYS.size).toBe(16);
+    for (const k of ACTIVE_NAV_KEYS) expect(NAV.some((n) => n.key === k)).toBe(true);
+    expect(HIDDEN_KEYS).toHaveLength(14);
+    for (const k of HIDDEN_KEYS) expect(ACTIVE_NAV_KEYS.has(k)).toBe(false);
+
+    expect(menuItems(OWNER_FULL).map((n) => n.key)).toEqual([
+      "overview",
+      "orders",
+      "customers",
+      "confirmation",
+      "deliveries",
+      "purchasing",
+      "inventory",
+      "catalog",
+      "vouchers",
+      "staff",
+      "permissions",
+    ]);
+    expect(visibleNav(OWNER_FULL).map((n) => n.key)).toEqual([
+      "overview",
+      "orders",
+      "payments",
+      "refunds",
+      "customers",
+      "confirmation",
+      "call-scripts",
+      "deliveries",
+      "delivery-lookup",
+      "purchasing",
+      "inventory",
+      "catalog",
+      "vouchers",
+      "staff",
+      "permissions",
+    ]);
+    const ownerSections = NAV_SECTIONS.filter((sec) => menuItems(OWNER_FULL).some((i) => i.section === sec));
+    expect(ownerSections).toEqual(["", "Bán hàng", "Hàng hoá & kho", "Quản trị"]);
+  });
+
+  it("EM-1-AC2 & AC3: từng vai chỉ thấy giao của cột Giữ và quyền vai đó; không mục ẩn nào lọt vào visibleNav/menuItems", () => {
+    expect(menuItems(MANAGER_FULL).map((n) => n.key)).toEqual([
+      "overview",
+      "orders",
+      "customers",
+      "confirmation",
+      "deliveries",
+      "purchasing",
+      "inventory",
+      "catalog",
+    ]);
+    expect(NAV_SECTIONS.filter((sec) => menuItems(MANAGER_FULL).some((i) => i.section === sec))).toEqual([
+      "",
+      "Bán hàng",
+      "Hàng hoá & kho",
+    ]);
+
+    expect(menuItems(WAREHOUSE_FULL).map((n) => n.key)).toEqual([
+      "overview",
+      "orders",
+      "deliveries",
+      "purchasing",
+      "inventory",
+      "catalog",
+    ]);
+    expect(menuItems(DELIVERY_FULL).map((n) => n.key)).toEqual(["my-deliveries"]);
+    expect(visibleNav(DELIVERY_FULL).map((n) => n.key)).toEqual(["my-deliveries"]);
+    expect(menuItems(CUSTOMER_SERVICE_FULL).map((n) => n.key)).toEqual(["orders", "confirmation", "deliveries"]);
+    expect(visibleNav(CUSTOMER_SERVICE_FULL).map((n) => n.key)).toEqual([
+      "orders",
+      "confirmation",
+      "call-scripts",
+      "deliveries",
+    ]);
+    expect(menuItems(SUPERUSER_FULL).map((n) => n.key)).toEqual(menuItems(OWNER_FULL).map((n) => n.key));
+
+    for (const roleViewer of [
+      OWNER_FULL,
+      MANAGER_FULL,
+      WAREHOUSE_FULL,
+      DELIVERY_FULL,
+      CUSTOMER_SERVICE_FULL,
+      SUPERUSER_FULL,
+    ]) {
+      const visKeys = visibleNav(roleViewer).map((n) => n.key);
+      const expectedIntersection = NAV.filter((n) => n.visible(roleViewer) && ACTIVE_NAV_KEYS.has(n.key)).map((n) => n.key);
+      expect(visKeys).toEqual(expectedIntersection);
+      for (const k of visKeys) expect(canView(roleViewer, k)).toBe(true);
+      for (const hidden of HIDDEN_KEYS) expect(visKeys).not.toContain(hidden);
+    }
+  });
+
+  it("EM-1-AC4: trang bị ẩn vẫn giữ nguyên trong NAV và canView không đổi (gõ thẳng địa chỉ vẫn mở)", () => {
+    for (const hidden of HIDDEN_KEYS) {
+      expect(canView(OWNER_FULL, hidden)).toBe(true);
+    }
+    expect(canView(MANAGER_FULL, "reports")).toBe(false);
+    expect(canView(MANAGER_FULL, "content")).toBe(true);
+    expect(canView(WAREHOUSE_FULL, "stocktake")).toBe(true);
+    expect(canView(WAREHOUSE_FULL, "content")).toBe(false);
+  });
+
+  it("EM-1-AC6: vai có trang đầu là mục tạm ẩn vẫn vào đúng trang đầu như cũ, không rơi về /no-role/", () => {
+    const onlyContent = viewer({ groups: [ROLE.manager], permissions: [PERM.viewContentEntry] });
+    expect(menuItems(onlyContent)).toEqual([]);
+    expect(homePath(onlyContent)).toBe("/content/");
+
+    const onlyStocktake = viewer({ groups: [ROLE.warehouseStaff], permissions: [PERM.viewStockReconciliation] });
+    expect(menuItems(onlyStocktake)).toEqual([]);
+    expect(homePath(onlyStocktake)).toBe("/stocktake/");
+
+    const onlyReports = viewer({ groups: [ROLE.owner], can_view_profit: true, permissions: [] });
+    expect(menuItems(onlyReports)).toEqual([]);
+    expect(homePath(onlyReports)).toBe("/reports/");
+
+    const hiddenFirstThenVisible = viewer({
+      groups: [ROLE.warehouseStaff],
+      permissions: [PERM.viewSupplier, PERM.viewItem],
+    });
+    expect(homePath(hiddenFirstThenVisible)).toBe("/suppliers/");
   });
 });
