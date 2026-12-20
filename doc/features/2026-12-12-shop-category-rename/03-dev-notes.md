@@ -190,3 +190,180 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 - Lô B (`B-BE`, `B-ERP`): API/service kỳ khuyến mãi `/api/catalog/item-promotions/` (ghi `AuditLog` `end_itempromotion` chỉ dùng `note_marker`, không ghi nguyên văn `end_reason_note`), năng lực `set_price`, cảnh báo `below_cost_warning` theo `inventory.view_costprice`.
 - Lô C (`C-BE`, `C-SHOP`, `C-ERP`): hàm `selling_price`, mục Hot deal, `PRICE_CHANGED`, trần tổng giảm 50%, chi tiết đơn ERP.
 - Lô D (`D-BE`, `D-ERP`, `D-SHOP`): đơn vị hiển thị combo (`display_unit`), trạng thái `COMING_SOON` chặn đặt ở máy chủ.
+
+
+---
+
+## Lô A-BE — Cây danh mục hai cấp ERP & Shop, hồi quy nhập Excel và lọc nhóm Combo (CR-1, CR-2, CR-3 (test), CR-4 (hồi quy))
+
+> Vai: `be-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-1** (AC1…AC13, AC15), **CR-2** (AC1, AC2, AC4, AC5, AC8, AC9, AC10, AC13), **CR-3** (AC4…AC7), **CR-4** (hồi quy `group.slug`) (`02c-giao-viec.md:52, 152-164`).
+
+### 1. Tệp đã thêm / sửa
+
+- `backend/apps/catalog/items/serializers.py` (**chỉ** `ItemGroupSerializer` và trường phụ trợ `GroupSortOrderField`, không đụng `BundleLineSerializer` hay `ItemSerializer`):
+  - Trả tường minh đúng **9 khoá** (`02b` §3.5): `id`, `name`, `slug`, `parent`, `parent_name`, `sort_order`, `description`, `child_count`, `item_count`.
+  - `name`: `UniqueValidator` với thông điệp `"Tên nhóm đã có."` (`CR-1-AC8`); chặn tên trùng mục ảo `"Hot deal"` không phân biệt hoa thường và khoảng trắng thừa (`CR-1-AC9`); khi tạo hoặc đổi tên kiểm `public_text_error` rồi `public_claim_error` (`CR-1-AC10`, L9).
+  - `description`: chuỗi ≤ 200 ký tự (`"Mô tả tối đa 200 ký tự."`, `CR-1-AC11`), mặc định `""`, kiểm `public_text_error` và `public_claim_error` (`CR-1-AC4`, `AC10`).
+  - `sort_order` (`GroupSortOrderField`): số nguyên `0…9999`, mặc định `0`; chặn số âm, số lẻ/thập phân, chữ, `bool`, `null` với `"Thứ tự phải là số nguyên từ 0 trở lên."` và `> 9999` với `"Thứ tự tối đa là 9999."` (`CR-1-AC11`, `02b` §3.5).
+  - `parent`: kiểm vòng `N13-3` trước (`CR-1-AC7`), sau đó chặn độ sâu > 2 cấp cả chiều xuôi (`parent.parent_id is not None`, `CR-1-AC5`) và chiều ngược (`self.instance.children.exists()`, `CR-1-AC6`) với `"Danh mục Shop chỉ có hai cấp."`.
+- `backend/apps/catalog/items/api.py` (**chỉ** `ItemGroupViewSet`, không đụng `ItemViewSet` hay `BundleLineViewSet`):
+  - Annotate `item_count=Count("items", distinct=True)`, `child_count=Count("children", distinct=True)` (không N+1), cùng `root_sort=Coalesce("parent__sort_order", "sort_order")`, `root_name=Coalesce("parent__name", "name")`, `root_id=Coalesce("parent_id", "id")`, `is_child=Case(When(parent__isnull=True, then=Value(0)), default=Value(1))`, sắp theo `("root_sort", "root_name", "root_id", "is_child", "sort_order", "name", "id")`, giữ nguyên `ItemGroup.Meta.ordering` (`CR-1-AC3`, `02b` §3.5).
+  - `perform_update`: ghi `AuditLog` `update_itemgroup` với `changes = {field: {"from", "to"}}` cho đúng các trường đã đổi trong `name`, `slug`, `parent` (id), `sort_order`, `description`; không đổi thì không ghi (`CR-1-AC12`).
+- `backend/apps/catalog/items/shop_api.py`:
+  - `GET /api/shop/catalog/` dựng mảng phẳng `groups[]` đúng **6 khoá** (`slug`, `name`, `parent_slug`, `sort_order`, `description`, `item_count`): nhóm cấp 1 sắp theo `(sort_order, name, slug)`, theo sau là các nhóm con không rỗng cùng quy tắc; `item_count` nhóm cha cộng món riêng + mọi nhóm con; ẩn nhóm rỗng (`CR-2-AC1, AC2, AC4, AC5, AC9`).
+  - Xử lý dữ liệu cũ an toàn (`02b` §3.1): nhóm sâu > 2 cấp gom về tổ tiên cấp 1; đi chuỗi cha có tập `seen` (gặp vòng cũ coi là cấp 1, không treo); `description` và `short_note`/ô chữ chi tiết đi qua `_safe_text` (`public_text_error` + `public_claim_error`).
+  - `items[]` giữ 11 khoá của lô A với `group` đúng **3 khoá** (`slug`, `name`, `parent_slug`), sắp theo vị trí nhóm trong `groups` rồi `item_code`; `GET /api/shop/catalog/<item_code>/` dùng chung `_item_public` nên đồng bộ `group.parent_slug`.
+- `backend/apps/catalog/items/README.md`: cập nhật tài liệu contract cây nhóm ERP 9 khoá và Shop 6 khoá.
+- Kiểm thử mới (TDD — đỏ trước, xanh sau, tổng 28 test mới):
+  - `backend/apps/catalog/items/tests/test_item_group_tree.py` (14 test: `CR-1-AC1…AC15`).
+  - `backend/apps/catalog/items/tests/test_shop_category_tree.py` (10 test: `CR-2-AC1, AC2, AC4, AC5, AC8, AC9, AC10, AC13`, dữ liệu cũ 3 cấp/vòng/mô tả bẩn, hồi quy `CR-4`).
+  - `backend/apps/catalog/item_files/tests/test_group_tree_import.py` (4 test: `CR-3-AC4…AC7`).
+- Kiểm thử cũ đã sửa (chỉ ở chỗ tập khoá đổi theo contract mới):
+  - `backend/apps/catalog/items/tests/test_shop_catalog.py`:
+    - `CatalogShapeTests.test_contract_shape_groups_and_items` (`groups[]` 3 → 6 khoá, `row["group"]` 2 → 3 khoá).
+    - `CatalogShapeTests.test_inactive_and_unpriced_items_hidden_and_not_counted` (`groups[]` 3 → 6 khoá).
+  - `backend/apps/catalog/pricing/tests/test_r14_pricing.py`:
+    - `ItemGroupTests.test_r14_parent_name_and_item_count` (nhóm ERP 6 → 9 khoá).
+  - (`test_shop_api.py` và `test_r14_items.py` không gán cứng tập khoá cũ nên giữ nguyên, xanh 100%).
+
+### 2. Endpoint & contract thực tế
+
+- **Migration:** Không (dùng nền lô 0).
+- **Lệch thiết kế:** Không.
+- **ERP — `GET / POST / PATCH /api/catalog/item-groups/` (`BusinessModelPermissions`):**
+```json
+{
+  "id": 12,
+  "name": "Cá",
+  "slug": "ca",
+  "parent": 30,
+  "parent_name": "Tươi sống",
+  "sort_order": 2,
+  "description": "",
+  "child_count": 0,
+  "item_count": 1
+}
+```
+- **Shop công khai — `GET /api/shop/catalog/` (`AllowAny`, chỉ GET; lô A gốc 2 khoá `groups`, `items`):**
+```json
+{
+  "groups": [
+    {
+      "slug": "tuoi-song",
+      "name": "Tươi sống",
+      "parent_slug": null,
+      "sort_order": 1,
+      "description": "Hải sản tươi, chưa cấp đông, giữ lạnh từ lúc về vựa tới khi giao.",
+      "item_count": 6
+    },
+    {
+      "slug": "ca",
+      "name": "Cá",
+      "parent_slug": "tuoi-song",
+      "sort_order": 2,
+      "description": "",
+      "item_count": 1
+    }
+  ],
+  "items": [
+    {
+      "item_code": "CA-THU",
+      "name": "Cá thu",
+      "item_type": "SIMPLE",
+      "unit": "kg",
+      "price": "200000",
+      "stock_level": "in",
+      "min_qty": "0.5",
+      "qty_step": "0.5",
+      "group": {"slug": "ca", "name": "Cá", "parent_slug": "tuoi-song"},
+      "short_note": "",
+      "image": null
+    }
+  ]
+}
+```
+- **Business rule & bất biến đã cài / kiểm:** `BR-DM-25`, `BR-DM-27…33`, `BR-DM-34`, `BR-DM-35`, `BR-DM-36`, `BR-DM-38`, `BR-BH-01`, `BR-BH-23`, `BR-PQ`, `BR-PQ-04`, `SHOP-2-01`, `SHOP-2b-02`, `L9`; bất biến 1 (không rò giá vốn/lô/số kg tồn), bất biến 2 (phân quyền 3 tầng), bất biến 8 (tương thích dữ liệu cũ), bất biến 9 (không rò dữ liệu cá nhân khách, chỉ dùng dữ liệu giả).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- Repo:
+  - `apps.catalog.models.ItemGroup`, `Item`, `BundleLine`: `backend/apps/catalog/models/items.py:12`, `50`, `110`
+  - `apps.catalog.items.public_text.public_text_error`, `public_claim_error`: `backend/apps/catalog/items/public_text.py:28`, `74`
+  - `apps.catalog.items.services.sale_unit`, `qty_rule`, `stock_level`: `backend/apps/catalog/items/services.py:60`, `65`, `86`
+  - `apps.catalog.pricing.services.effective_price`: `backend/apps/catalog/pricing/services.py:42`
+  - `apps.catalog.images.serializers.serialize_item_image_public`: `backend/apps/catalog/images/serializers.py:51`
+  - `apps.common.api.BusinessModelPermissions`: `backend/apps/common/api.py:36`
+  - `apps.common.audit.record_audit`: `backend/apps/common/audit.py:96`
+  - `apps.common.slugs.SLUG_MAX_LENGTH`, `slugify_vi`, `unique_slug`: `backend/apps/common/slugs.py:11`, `16`, `25`
+  - `apps.sales.utils.money_str`: `backend/apps/sales/utils.py:44`
+- Django (`Django==5.2.18` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `Count`: `django/db/models/aggregates.py:159`
+  - `Value`, `When`, `Case`: `django/db/models/expressions.py:1141`, `1573`, `1650`
+  - `IntegerField`: `django/db/models/fields/__init__.py:2062`
+  - `Coalesce`: `django/db/models/functions/comparison.py:70`
+- Django REST Framework (`djangorestframework==3.18.3` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `Field`, `CharField`, `SerializerMethodField`: `rest_framework/fields.py:283`, `718`, `1913`
+  - `ModelSerializer`: `rest_framework/serializers.py:919`
+  - `ValidationError`: `rest_framework/exceptions.py:143`
+  - `UniqueValidator`: `rest_framework/validators.py:69`
+  - `ModelViewSet`: `rest_framework/viewsets.py:243`
+  - `APIView`: `rest_framework/views.py:105`
+  - `AllowAny`: `rest_framework/permissions.py:133`
+  - `Response`: `rest_framework/response.py:14`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py collectstatic --noinput`:
+```text
+0 static files copied to '/Users/dangthiduyen/orca/workspaces/loc/claude-cr-a-be/backend/staticfiles', 154 unmodified, 403 post-processed.
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py test --parallel 1`:
+```text
+..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................Finished: executed 0, downgraded 0, overdue escalated 0.
+.................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................QA-INFO thiếu no-store (200): ['/api/sales/payments/']
+...QA-INFO DELETE khach co don -> 409
+....QA-LO2 escalate lần 2 -> 201 AiAction cùng bước: 2
+.......QA-LO2 batch.retrieve theo Group: {'chu': 200, 'ql': 200, 'kho': 200, 'giao': 404, 'cskh': 404, 'direct': 404} rò-giá-vốn: {'chu': ['purchase_rate', 'landed_unit_cost', '110000'], 'ql': [], 'kho': []}
+.....................................................................................................................................................................................................................................................................CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+Job huỷ TTL khoẻ (không có đơn BOOKED quá hạn treo).
+...................................................................................................................................................................................................................................................Error auto-confirming txn TXN-L7-EXACT -> order SO261221-DC9F2A: ValueError
+......DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH2
+....DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+.............................................................................................................  accounts: đã đổi tên 5 Group (giữ id)
+  accounts: đã đổi tên 5 Group (giữ id)
+...........s......................ss...........................................................................ssss.ss.......ssssssssss.......
+----------------------------------------------------------------------
+Ran 4244 tests in 270.414s
+
+OK (skipped=19)
+Destroying test database for alias 'default'...
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test .venv/bin/python manage.py makemigrations --check --dry-run`:
+```text
+System check identified some issues:
+
+WARNINGS:
+?: (content.W001) Thiếu cấu hình người bán: SELLER_NAME, SELLER_BUSINESS_TYPE, SELLER_REG_NO, SELLER_TAX_CODE, SELLER_ADDRESS, SELLER_PHONE, SELLER_EMAIL
+	HINT: Đặt các biến SELLER_* trong môi trường hoặc .env trước khi go-live.
+No changes detected
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Điều còn nợ cho các lô sau
+
+- Lô `C-BE`: mở rộng `shop_api.py` sang `selling_prices` + `hot_deal_count` ở gốc và 5 khoá khuyến mãi trên `items[]` (`compare_at_price`, `discount_percent`, `is_hot_deal`, `hot_deal_rank`, `promotion_ends_at`); `PRICE_CHANGED` và trần tổng giảm 50%.
+- Lô `D-BE`: thêm `availability` (`"available"` / `"coming_soon"`) và `display_unit` trên `shop_api.py` và `ItemSerializer` (tổng đủ 17 khoá `items[]`).
