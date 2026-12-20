@@ -1,27 +1,36 @@
-# Kịch bản và lời thoại video hướng dẫn lô V3 (E7–E11)
+# Kịch bản và lời thoại video hướng dẫn lô V3 (E7, E8, E8B, E9, E10, E11)
 
 ```mermaid
 flowchart TD
-  A["Đọc màn thật trên vận hành và dữ liệu giả"] --> B["Soạn kịch bản và lời thoại năm phần nội bộ"]
-  B --> C["Gọi xác nhận đơn, điều phối giao hàng, hoàn tiền"]
-  C --> D["Danh bạ khách hàng, nhân sự và phân quyền"]
+  A["Đọc màn thật trên vận hành và dữ liệu giả"] --> B["Soạn kịch bản và lời thoại sáu phần nội bộ"]
+  B --> C["Gọi xác nhận, điều phối giao hàng trên máy tính và điện thoại"]
+  C --> D["Hoàn tiền chờ chuyển, danh bạ khách, nhân sự và phân quyền"]
   D --> E["Quay video thử trên máy chủ riêng và khớp tiếng với hình"]
   E --> F{"Duy xem và duyệt bộ video?"}
   F -- "cần chỉnh" --> B
   F -- "đạt" --> G["Đưa vào thư mục hướng dẫn sử dụng nội bộ"]
 ```
 
-> Lô **V3** (`E7` → `E11`) · Bề mặt: **ERP vận hành** (`1440×900`, xuất `1920×1080`, thẻ mở đầu gắn nhãn **Nội bộ**, xưng **"anh chị"**) · Toàn bộ dữ liệu trên màn là dữ liệu giả của `seed_qa`, lời thoại không đọc giá vốn và không đọc số điện thoại khách.
+> Lô **V3** (`E7`, `E8`, `E8B`, `E9`, `E10`, `E11`) · Bề mặt: **ERP vận hành** (máy tính `1440×900` xuất `1920×1080`; riêng `E8B` quay khung điện thoại `390×844` xuất `1080×1920`; thẻ mở đầu gắn nhãn **Nội bộ**, xưng **"anh chị"**) · Toàn bộ dữ liệu trên màn là dữ liệu giả của `seed_qa`, lời thoại không đọc giá vốn và không đọc số điện thoại khách.
 
-## 1. Tổng quan 5 phần trong lô V3
+## 1. Tổng quan 6 phần trong lô V3
 
-| Mã | Tên phần | Tệp kịch bản | Người xem | Tài khoản giả | Số bước (có thoại / tổng lệnh) | Luật nghiệp vụ nhắc trong thoại |
-|---|---|---|---|---|---|---|
-| E7 | Gọi xác nhận đơn | `scripts/guide_video/sessions/e7_confirmation.py` | Nhân viên gọi xác nhận | `qa_cs1` | 17 / 24 | Kịch bản gọi theo tình huống; giữ đơn mềm 5 phút tránh gọi trùng; cấm gõ số điện thoại/tài khoản vào ghi chú; quá 3 lần không nghe máy chuyển Quản lý quyết định; xác nhận xong tự sang Đang soạn hàng |
-| E8 | Giao hàng | `scripts/guide_video/sessions/e8_deliveries.py` | Quản lý, Nhân viên giao | `qa_manager` | 21 / 25 | Tự chọn lô theo hạn dùng sớm nhất (FEFO); hiện tải công việc từng người giao; tem che số điện thoại chỉ giữ 4 số cuối và ghi rõ đã trả tiền; quét mã tem chặn số điện thoại và cảnh báo tem cũ; lên xe không đổi người giao; Đã giao xong không quay lui |
-| E9 | Hoàn tiền chờ chuyển | `scripts/guide_video/sessions/e9_pending_refunds.py` | Chủ, Quản lý | `qa_owner` | 18 / 24 | Không xoá chứng từ (chỉ huỷ kèm lý do); lập phiếu hoàn tiền chưa làm tiền rời tài khoản; Quản lý theo dõi nhưng chỉ Chủ xác nhận tiền rời túi; lưu mã giao dịch ngân hàng đối chiếu sao kê, không lưu số tài khoản khách |
-| E10 | Khách hàng | `scripts/guide_video/sessions/e10_customers.py` | Chủ, Nhân viên gọi xác nhận | `qa_owner` | 15 / 20 | Dưới 4 chữ số không dò số điện thoại; truy vấn gửi ngầm không lộ số trên URL; trang khách không gắn AI; thống kê mua hàng tự tính từ đơn; che dữ liệu khách theo phạm vi vai trò và cửa sổ 7 ngày sau giao |
-| E11 | Nhân sự và phân quyền | `scripts/guide_video/sessions/e11_staff_permissions.py` | Chủ | `qa_owner` | 25 / 25 | Tên đăng nhập cố định giữ vết nhật ký; mật khẩu tạm bắt buộc đổi lần đầu; quyền nhiều nhóm tự cộng dồn; giá vốn/lãi lỗ/tiền khoá Chỉ Chủ; mở rộng dữ liệu khách phải xác nhận lần hai; khoá tài khoản bằng Cho nghỉ (không xoá) và chặn khi còn phiếu Đang giao |
+| Mã | Tên phần | Tệp kịch bản | Khung hình | Người xem | Tài khoản giả | Số bước (có thoại / tổng lệnh) | Luật nghiệp vụ nhắc trong thoại |
+|---|---|---|---|---|---|---|---|
+| E7 | Gọi xác nhận đơn | `scripts/guide_video/sessions/e7_confirmation.py` | `desktop` | Nhân viên gọi xác nhận | `qa_cs1` | 17 / 24 | Kịch bản gọi theo tình huống; giữ đơn mềm 5 phút tránh gọi trùng; cấm gõ số điện thoại/tài khoản vào ghi chú; quá 3 lần không nghe máy chuyển Quản lý quyết định; xác nhận xong tự sang Đang soạn hàng |
+| E8 | Giao hàng: phân việc, in tem, quét mã tem | `scripts/guide_video/sessions/e8_deliveries.py` | `desktop` | Quản lý, Nhân viên kho | `qa_manager` | 16 / 23 | Tự chọn lô theo hạn dùng sớm nhất (FEFO); hiện tải công việc từng người giao; tem che số điện thoại chỉ giữ 4 số cuối; quét mã tem chặn số điện thoại và cảnh báo tem cũ; lên xe không đổi người giao |
+| E8B | Việc giao của tôi trên điện thoại | `scripts/guide_video/sessions/e8b_my_deliveries.py` | `mobile` | Nhân viên giao | `qa_courier1` | 16 / 22 | Chỉ thấy phiếu gán cho mình; chờ lấy ở kho chưa lộ số điện thoại khách; nhắc đã thanh toán không thu thêm; báo thất bại bắt buộc lý do và chờ kho duyệt tái nhập; Đã giao xong không quay lui, quá 7 ngày tự ẩn khách |
+| E9 | Hoàn tiền chờ chuyển | `scripts/guide_video/sessions/e9_pending_refunds.py` | `desktop` | Chủ, Quản lý | `qa_owner` | 18 / 24 | Không xoá chứng từ (chỉ huỷ kèm lý do); lập phiếu hoàn tiền chưa làm tiền rời tài khoản; Quản lý theo dõi nhưng chỉ Chủ xác nhận tiền rời túi; lưu mã giao dịch ngân hàng đối chiếu sao kê, không lưu số tài khoản khách |
+| E10 | Khách hàng | `scripts/guide_video/sessions/e10_customers.py` | `desktop` | Chủ, Nhân viên gọi xác nhận | `qa_owner` | 15 / 20 | Dưới 4 chữ số không dò số điện thoại; truy vấn gửi ngầm không lộ số trên URL; trang khách không gắn AI; thống kê mua hàng tự tính từ đơn; che dữ liệu khách theo phạm vi vai trò và cửa sổ 7 ngày sau giao |
+| E11 | Nhân sự và phân quyền | `scripts/guide_video/sessions/e11_staff_permissions.py` | `desktop` | Chủ | `qa_owner` | 25 / 25 | Tên đăng nhập cố định giữ vết nhật ký; mật khẩu tạm bắt buộc đổi lần đầu; quyền nhiều nhóm tự cộng dồn; giá vốn/lãi lỗ/tiền khoá Chỉ Chủ; mở rộng dữ liệu khách phải xác nhận lần hai; khoá tài khoản bằng Cho nghỉ (không xoá) và chặn khi còn phiếu Đang giao |
+
+### Ghi chú dữ liệu seed cho V0 / `stack.py`
+- **`E8B` (`qa_courier1`) không cần thêm seed mới:** `manage.py seed_qa` (`backend/apps/accounts/qa_fixture/build.py`) đã dựng sẵn cho `qa_courier1` đủ 3 phiếu giao:
+  - `QA-GH-06` (đơn `QA-SO-06`): trạng thái **Chờ lấy hàng** (`READY`)
+  - `QA-GH-07` (đơn `QA-SO-07`): trạng thái **Đang giao** (`DELIVERING`)
+  - `QA-GH-08` (đơn `QA-SO-08`): trạng thái **Đã giao** (`COMPLETED`)
+  Bộ chọn của `e8b_my_deliveries.py` bám `[data-group='READY'] li:first-child` và `[data-group='DELIVERING'] li:first-child` nên chạy ổn định cả trên DB mới lẫn khi chạy nối tiếp sau `e8_deliveries.py`.
+- **Lưu ý nhỏ ở màn `Quét mã tem` (`E8`):** `seed_qa` đặt mã phiếu `QA-GH-nn` trong khi bộ kiểm tra mã tem (`TAG_CODE_RE = /^GH-[A-Z0-9-]{3,40}\.\d{1,3}$/`) chỉ nhận tiền tố `GH-` (như phiếu của `seed_demo` có hậu tố ngẫu nhiên `GH-HD-2609-118-XXXXX`). Hiện `e8_deliveries.py` khoanh vùng ô `Mã tem` và nút `Tra mã` (không gửi mã không tồn tại nên không sinh lỗi đỏ). Nếu `stack.py` của V0 muốn demo gõ mã tem mở thẳng phiếu, chỉ cần in sẵn 1 lượt tem cho phiếu có mã cố định bắt đầu bằng `GH-` (ví dụ `GH-HD-DEMO-01`).
 
 ---
 
@@ -58,35 +67,61 @@ flowchart TD
 
 ---
 
-### E8 — Giao hàng (`e8_deliveries.py`)
+### E8 — Giao hàng: phân việc, in tem, quét mã tem (`e8_deliveries.py`)
 
 | Bước | Hành động trên màn | Zoom | Lời thoại (`≤ 20 từ/câu`) |
 |---|---|---|---|
-| 1 | Giữ khung mở đầu | — | Chào anh chị, phần này hướng dẫn điều phối giao hàng từ lúc soạn tới khi giao xong. |
-| 2 | Mở `/deliveries/` | — | Quản lý mở mục Giao hàng để xem các phiếu đang chờ kho đóng gói. |
-| 3 | Bấm mã phiếu `QA-GH-05` | Có | Bấm vào mã phiếu đang soạn hàng để kiểm tra lô xuất và phân người giao. |
-| 4 | Khoanh vùng khối `Hàng soạn theo lô` | Có | Hệ thống tự chọn lô hạn dùng sớm nhất theo quy tắc FEFO để kho lấy đúng hàng. |
-| 5 | Bấm nút `Thao tác khác` (`…`) | Có | Mở Thao tác khác để phân công người giao ngay khi kho đang đóng thùng. |
-| 6 | Chọn `Giao cho người giao` | Có | Chọn Giao cho người giao để mở danh sách nhân viên giao đang trực. |
-| 7 | Chọn `QA Giao 1 (giả)` | Có | Mỗi người hiện rõ số phiếu đang giao và chờ lấy để Quản lý chia đều việc. |
-| 8 | Bấm nút `Giao phiếu` | Có | Bấm Giao phiếu để đẩy đơn về màn Việc giao của tôi trên điện thoại người giao. |
-| 9 | Chờ cập nhật người giao `QA Giao 1 (giả)` | — | *(chờ lưu phân công)* |
-| 10 | Bấm nút `In tem` | Có | Bấm In tem để xuất nhãn dán thùng, che số điện thoại chỉ giữ bốn số cuối. |
-| 11 | Chờ nhãn `Đã in (lần 1)` | — | *(chờ ghi nhận lượt in)* |
-| 12 | Bấm nút `Đã đóng gói` | Có | Dán tem xong, bấm Đã đóng gói để chuyển phiếu sang trạng thái Chờ lấy hàng. |
-| 13 | Chờ bước `Người giao nhận hàng đi giao` | — | *(chờ chuyển trạng thái)* |
-| 14 | Bấm `← Giao hàng` ở đầu trang | Có | Quay lại danh sách Giao hàng để xem công cụ quét mã tem tại bàn đóng gói. |
-| 15 | Bấm liên kết `Quét mã tem` | Có | Mở Quét mã tem để dùng súng mã vạch hoặc camera mở đúng phiếu trên thùng. |
-| 16 | Khoanh vùng ô `Mã tem` | Có | Ô mã tem chặn gõ nhầm số điện thoại khách và cảnh báo ngay nếu quét tem cũ. |
-| 17 | Bấm `← Giao hàng` ở đầu trang | Có | Quay lại Giao hàng để theo dõi bước nhận hàng lên xe và giao cho khách. |
-| 18 | Bấm thẻ `Chờ lấy hàng` | Có | Trên điện thoại, nhân viên giao mở Việc giao của tôi để thấy ngay thẻ Chờ lấy hàng. |
-| 19 | Bấm mã phiếu `QA-GH-05` | Có | Mở phiếu vừa đóng gói khi nhân viên nhận thùng hàng lên xe. |
-| 20 | Bấm nút `Thao tác khác` (`…`) | Có | Khi hàng đã lên xe thì không đổi người giao nữa để tránh thất lạc thùng hàng. |
-| 21 | Chọn `Đã lấy hàng, bắt đầu giao` | Có | Chọn Đã lấy hàng, bắt đầu giao; thẻ giao luôn nhắc đơn đã trả tiền, không thu thêm. |
-| 22 | Bấm nút `Đã giao xong` | Có | Giao tận tay khách xong, bấm Đã giao xong để mở hộp xác nhận lần cuối. |
-| 23 | Bấm nút xác nhận trong hộp thoại | Có | Xác nhận Đã giao xong; đây là bước cuối không sửa lại được và đơn tự hoàn tất. |
-| 24 | Chờ mốc `Giao xong` | — | *(chờ hoàn tất đơn)* |
-| 25 | Khoanh vùng `#delivery-detail` | — | Phiếu đã khép vòng đời giao hàng và lưu đầy đủ mốc giờ vào dòng thời gian. |
+| 1 | Giữ khung mở đầu | — | Chào anh chị, phần này hướng dẫn Quản lý phân việc giao hàng, in tem và quét mã tem. |
+| 2 | Mở `/deliveries/` | — | Từ menu Bán hàng bên trái, Quản lý mở mục Giao hàng. |
+| 3 | Chờ hiện `QA-GH-05` | — | *(chờ tải bảng)* |
+| 4 | Khoanh vùng dải thẻ trạng thái | Có | Danh sách chia phiếu rõ theo từng chặng từ Chờ gọi xác nhận, Đang soạn hàng tới Đã giao. |
+| 5 | Bấm mã phiếu `QA-GH-05` | Có | Bấm vào mã phiếu đang soạn hàng để kiểm tra lô xuất kho và phân người giao. |
+| 6 | Chờ hiện `Hàng soạn theo lô` | — | *(chờ tải phiếu)* |
+| 7 | Khoanh vùng khối `Hàng soạn theo lô` | Có | Hệ thống tự chọn lô có hạn dùng sớm nhất theo quy tắc FEFO để kho lấy đúng thùng. |
+| 8 | Bấm nút `Thao tác khác` (`…`) | Có | Mở Thao tác khác để phân công người giao hoặc in phiếu soạn nội bộ. |
+| 9 | Chọn `Giao cho người giao` | Có | Chọn Giao cho người giao để mở danh sách nhân viên giao đang trực. |
+| 10 | Chờ hiện hộp `Chọn người giao` | — | *(chờ tải danh sách người giao)* |
+| 11 | Chọn `QA Giao 1 (giả)` | Có | Mỗi người hiện rõ số phiếu đang giao và chờ lấy để Quản lý chia đều việc. |
+| 12 | Bấm nút `Giao phiếu` | Có | Bấm Giao phiếu để đẩy đơn sang màn Việc giao của tôi trên điện thoại người giao. |
+| 13 | Chờ cập nhật người giao `QA Giao 1 (giả)` | — | *(chờ lưu phân công)* |
+| 14 | Bấm nút `In tem` | Có | Bấm In tem để xuất nhãn dán thùng, số điện thoại khách tự che chỉ giữ bốn số cuối. |
+| 15 | Chờ nhãn `Đã in (lần 1)` | — | *(chờ ghi nhận lượt in)* |
+| 16 | Bấm nút `Đã đóng gói` | Có | Dán tem lên thùng xong, bấm Đã đóng gói để chuyển phiếu sang trạng thái Chờ lấy hàng. |
+| 17 | Chờ bước `Người giao nhận hàng đi giao` | — | *(chờ chuyển trạng thái)* |
+| 18 | Bấm `← Giao hàng` ở đầu trang | Có | Quay lại danh sách Giao hàng để xem công cụ tra phiếu nhanh bằng mã tem. |
+| 19 | Bấm liên kết `Quét mã tem` | Có | Tại bàn đóng gói, bấm Quét mã tem để dùng súng mã vạch hoặc camera mở đúng phiếu. |
+| 20 | Chờ hiện `Mã trên tem` | — | *(chờ mở trang quét tem)* |
+| 21 | Khoanh vùng ô `Mã tem` | Có | Khi quét tem còn hiệu lực, hệ thống mở thẳng trang phiếu giao tương ứng. |
+| 22 | Khoanh vùng nút `Tra mã` | Có | Ô mã tem chặn gõ nhầm số điện thoại khách và cảnh báo ngay nếu quét phải tem cũ. |
+| 23 | Giữ khung kết | — | Phiếu đã lên xe thì không đổi người giao nữa; mời anh chị xem tiếp phần điện thoại. |
+
+---
+
+### E8B — Việc giao của tôi trên điện thoại (`e8b_my_deliveries.py`)
+
+| Bước | Hành động trên màn (`390×844`) | Zoom | Lời thoại (`≤ 20 từ/câu`) |
+|---|---|---|---|
+| 1 | Giữ khung mở đầu | — | Chào anh chị, phần này hướng dẫn nhân viên giao dùng màn Việc giao của tôi trên điện thoại. |
+| 2 | Mở `/my-deliveries/` | — | Đăng nhập trên điện thoại, nhân viên giao vào thẳng Việc giao của tôi, chỉ thấy phiếu của mình. |
+| 3 | Chờ hiện nhóm `Chờ lấy hàng` | — | *(chờ tải phiếu giao)* |
+| 4 | Khoanh vùng `#my-deliveries` | — | Phiếu chia thành thẻ lớn dễ bấm ngoài trời theo thứ tự Đang giao và Chờ lấy hàng. |
+| 5 | Cuộn tới thẻ `Chờ lấy hàng` đầu tiên | — | Kéo tới nhóm Chờ lấy hàng để xem thùng hàng kho vừa đóng gói xong. |
+| 6 | Khoanh vùng thẻ `Chờ lấy hàng` | Có | Khi phiếu còn chờ lấy ở kho, số điện thoại khách chưa hiện ra để bảo mật thông tin. |
+| 7 | Bấm nút `Đã lấy hàng, bắt đầu giao` | Có | Nhận thùng hàng lên xe xong, anh chị bấm Đã lấy hàng, bắt đầu giao. |
+| 8 | Chờ thông báo `Đã chuyển sang Đang giao` | — | *(chờ chuyển trạng thái)* |
+| 9 | Cuộn lên thẻ `Đang giao` đầu tiên | — | Phiếu vừa nhận chuyển ngay lên nhóm Đang giao để tiện thao tác trên đường. |
+| 10 | Khoanh vùng thẻ `Đang giao` | Có | Mỗi thẻ đều nhắc rõ đơn Đã thanh toán, không thu thêm tiền của khách. |
+| 11 | Khoanh vùng nút `Gọi khách` | Có | Lúc đang đi giao, nút Gọi khách mới hiện ra để bấm mở thẳng cuộc gọi điện thoại. |
+| 12 | Bấm nút `Báo giao thất bại` | Có | Nếu khách vắng nhà hoặc sai địa chỉ, anh chị bấm Báo giao thất bại. |
+| 13 | Chờ mở hộp `Phiếu giao cần báo thất bại` | — | *(chờ mở hộp thoại)* |
+| 14 | Khoanh vùng danh sách `Lý do` | Có | Bắt buộc chọn đúng lý do; sau đó mang hàng về kho chờ Quản lý duyệt tái nhập. |
+| 15 | Bấm nút `Quay lại` để đóng hộp thoại | Có | Bấm Quay lại để đóng hộp báo thất bại khi khách nhận hàng bình thường. |
+| 16 | Bấm nút `Đã giao xong` trên thẻ | Có | Trao hàng tận tay khách xong, anh chị bấm nút Đã giao xong trên thẻ. |
+| 17 | Chờ mở hộp `Xác nhận đã giao xong` | — | *(chờ mở hộp xác nhận)* |
+| 18 | Khoanh vùng hộp xác nhận | Có | Hệ thống hỏi xác nhận lại một lần để tránh bấm nhầm khi cầm điện thoại ngoài đường. |
+| 19 | Bấm xác nhận `Đã giao xong` | Có | Xác nhận Đã giao xong; phiếu khép lại vĩnh viễn và đơn hàng tự chuyển sang Hoàn tất. |
+| 20 | Chờ thông báo `Đơn đã hoàn tất` | — | *(chờ hoàn tất đơn)* |
+| 21 | Cuộn xuống nhóm `Đã xong` | — | Phiếu chuyển xuống nhóm Đã xong trong ngày; quá bảy ngày hệ thống tự ẩn thông tin khách. |
 
 ---
 
