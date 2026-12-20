@@ -1,39 +1,53 @@
 import type { BrowserPlatform } from "./browserDetect";
 
 /**
- * Luật hiển thị dải gợi ý cài app Cá Về (shop-install-app S4–S6, BR-BH-34, 02b §5.3).
+ * Luật hiển thị thanh cài app trên cùng và chọn nhánh màn `/install-app/` (shop-install-topbar IT-1, IT-2).
  * Hàm thuần không phụ thuộc DOM/storage.
  */
-export const DISMISS_DAYS = 30;
+export const DISMISS_DAYS = 7;
 export const DISMISS_MS = DISMISS_DAYS * 24 * 60 * 60 * 1000;
 
-/** Danh sách đường dẫn cho phép hiện gợi ý ở chế độ mặc định (02b §5.3). */
-export const ALLOWED_PATHS = ["/", "/shop/", "/blog/", "/about/"] as const;
+/**
+ * Các đường dẫn cấm hiện thanh cài ở chế độ mặc định (IT-1-AC6, cộng chính màn hướng dẫn `/install-app/`).
+ * Riêng `/shop/orders/` khi đơn đã thanh toán xong thì `OrderScreen` truyền `context = "order_paid"`.
+ */
+export const FORBIDDEN_PATHS = ["/shop/cart/", "/shop/checkout/", "/shop/orders/", "/install-app/"] as const;
 
 export type InstallPromptContext = "default" | "order_paid" | "off";
 
-export type PromptVariant =
-  | "android_install"
-  | "ios_guide"
-  | "ios_open_safari"
-  | "in_app_hint";
+export type PromptVariant = "native_install" | "guide_link";
+
+export type InstallGuideBranch =
+  | "pwa_disabled"
+  | "already_in_app"
+  | "in_app"
+  | "ios_safari"
+  | "ios_other"
+  | "android_native"
+  | "android_manual"
+  | "desktop";
 
 export interface PromptRuleInput {
   platform: BrowserPlatform;
   standalone: boolean;
   pwaEnabled: boolean;
   hasInstallEvent: boolean;
-  visits: number;
+  visits?: number;
   dismissedAt: number | null;
   installed: boolean;
   context: InstallPromptContext;
   pathname: string;
   now: number;
-  /** Đang có thanh giỏ/mua dính đáy trên điện thoại (vd CartBar ở /shop/) -> nhường chỗ, tránh che nút mua (S4-AC1). */
-  hasBottomOverlay?: boolean;
 }
 
-/** Chuẩn hoá đường dẫn về dạng có dấu `/` đầu và `/` cuối để so khớp ALLOWED_PATHS. */
+export interface InstallGuideInput {
+  pwaEnabled: boolean;
+  standalone: boolean;
+  platform: BrowserPlatform;
+  hasInstallEvent: boolean;
+}
+
+/** Chuẩn hoá đường dẫn về dạng có dấu `/` đầu và `/` cuối để so khớp đường dẫn. */
 export function normalizePathname(pathname: string): string {
   const clean = (pathname || "/").split(/[?#]/)[0].trim();
   if (!clean || clean === "/") return "/";
@@ -42,9 +56,11 @@ export function normalizePathname(pathname: string): string {
   return trimmed ? `${trimmed}/` : "/";
 }
 
-export function isAllowedPath(pathname: string): boolean {
+export function isForbiddenPath(pathname: string): boolean {
   const normalized = normalizePathname(pathname);
-  return (ALLOWED_PATHS as readonly string[]).includes(normalized);
+  return (FORBIDDEN_PATHS as readonly string[]).some(
+    (prefix) => normalized === prefix || normalized.startsWith(prefix)
+  );
 }
 
 export function isWithinDismissCooldown(dismissedAt: number | null | undefined, now: number): boolean {
@@ -53,34 +69,49 @@ export function isWithinDismissCooldown(dismissedAt: number | null | undefined, 
 }
 
 export function shouldShow(input: PromptRuleInput): PromptVariant | null {
-  // 1. Cờ môi trường tắt, đang chạy trong app đã cài, hoặc máy đã cài xong.
+  // 1. Cờ môi trường tắt, đang chạy trong app đã cài, hoặc máy đã cài xong (IT-1-AC3, IT-1-AC7).
   if (!input.pwaEnabled || input.standalone || input.installed) return null;
 
-  // 2. Đang trong 30 ngày ẩn sau khi bấm "Để sau" / "Đã thêm" / huỷ hộp hệ điều hành.
+  // 2. Đang trong 7 ngày ẩn sau khi bấm nút X (IT-1-AC2, IT-1-AC8).
   if (isWithinDismissCooldown(input.dismissedAt, input.now)) return null;
 
-  // 3. Ngữ cảnh trang và thời điểm gợi ý.
+  // 3. Ngữ cảnh trang và nơi cấm (IT-1-AC1, IT-1-AC6). Hiện ngay từ lần mở đầu tiên.
   if (input.context === "off") return null;
-  if (input.hasBottomOverlay) return null;
+  const normalized = normalizePathname(input.pathname);
+  if (normalized === "/install-app/" || normalized.startsWith("/install-app/")) return null;
+  if (input.context === "default" && isForbiddenPath(normalized)) return null;
 
-  if (input.context === "default") {
-    if (input.visits < 2) return null;
-    if (!isAllowedPath(input.pathname)) return null;
-  }
-
-  // 4. Chọn biến thể theo nền tảng trình duyệt.
+  // 4. Mọi trình duyệt điện thoại đều hiện thanh; máy tính và chuỗi lạ không hiện (IT-1-AC1, IT-1-AC5, IT-1-AC7).
   switch (input.platform) {
-    case "in_app":
-      return "in_app_hint";
     case "android":
-      return input.hasInstallEvent ? "android_install" : null;
+      return input.hasInstallEvent ? "native_install" : "guide_link";
+    case "in_app":
     case "ios_safari":
-      return "ios_guide";
     case "ios_other":
-      return "ios_open_safari";
+      return "guide_link";
     case "desktop":
     case "unknown":
     default:
       return null;
+  }
+}
+
+export function resolveInstallGuideBranch(input: InstallGuideInput): InstallGuideBranch {
+  if (!input.pwaEnabled) return "pwa_disabled";
+  if (input.standalone) return "already_in_app";
+
+  switch (input.platform) {
+    case "in_app":
+      return "in_app";
+    case "ios_safari":
+      return "ios_safari";
+    case "ios_other":
+      return "ios_other";
+    case "android":
+      return input.hasInstallEvent ? "android_native" : "android_manual";
+    case "desktop":
+    case "unknown":
+    default:
+      return "desktop";
   }
 }

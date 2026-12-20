@@ -73,7 +73,6 @@ export default function ShopFrame({
   const [groupsLoading, setGroupsLoading] = useState(true);
   // undefined: đang tải; string: tóm tắt CMS (có thể rỗng); null: không có trang hoặc lỗi -> câu dự phòng.
   const [bannerStrip, setBannerStrip] = useState<string | null | undefined>(undefined);
-  const [promptVisible, setPromptVisible] = useState(false);
 
   // Ba nguồn độc lập, gọi song song. Lỗi nguồn nào thì ẩn khối liên quan, không vỡ bố cục (1-03 AC7, 1-05 AC6).
   useEffect(() => {
@@ -146,13 +145,11 @@ export default function ShopFrame({
             : null;
 
   return (
-    <div
-      className={tone === "muted" ? `${s.frame} ${s.muted}` : s.frame}
-      data-install-prompt={promptVisible ? "1" : undefined}
-    >
+    <div className={tone === "muted" ? `${s.frame} ${s.muted}` : s.frame}>
       <a href="#main-content" className={s.skip}>
         Bỏ qua tới nội dung chính
       </a>
+      <InstallPrompt context={installPrompt} />
       <ShopHeader
         variant={header}
         desktopVariant={desktopHeader}
@@ -192,11 +189,6 @@ export default function ShopFrame({
         noticeImage={seller?.website_notice_image?.trim() || undefined}
         currentPath={normalized}
         reserveBottomNav={bottomNav}
-      />
-      <InstallPrompt
-        context={installPrompt}
-        hasBottomNav={bottomNav}
-        onVisibilityChange={setPromptVisible}
       />
       {bottomNav ? <BottomNav current={tab} cartCount={lineCount} /> : null}
       <ZaloFloatingButton zaloUrl={zaloUrl ?? ""} hidden={header === "checkout"} />
