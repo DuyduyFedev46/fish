@@ -64,3 +64,10 @@ flowchart TD
 - Không có lệch contract API (tính năng hoàn toàn ở trình duyệt khách, không thêm/sửa endpoint).
 - `RC-1-AC11` (cập nhật đoạn thông báo nhớ trên máy vào trang Chính sách quyền riêng tư trên CMS): theo spec không làm ở lượt FE này (xử lý theo memo `legal-vn` ở lô nội dung/CMS).
 - Chạy e2e tích hợp trên bộ cổng cố định `8000/3000/3100` (`run_shop_e2e.py --suite general_rules --suite full_flow`): dành cho bước điều phối viên / QA theo quy định cổng cố định.
+
+## 5. RC-1-AC11 — Cập nhật mục 5 trang Quyền riêng tư trong nguồn nạp CMS (`mkt-brand`)
+
+- `backend/apps/content/management/shop_content/pages.json` (`slug: quyen-rieng-tu`): thay 2 phần tử của mục `## 5. Lưu trên trình duyệt của bạn` bằng nguyên văn 5 dòng Duy đã duyệt ngày 20/12 (`05-phap-ly.md` §4, dòng 120–124) — nêu rõ cờ gợi ý cài app, nhớ thông tin người nhận khi khách tick (tối đa 3 người, xoá được ngay), cam kết khi đặt hộ người khác và không dùng cookie quảng cáo/theo dõi hành vi.
+- `backend/apps/content/tests/test_load_shop_content.py`: thêm ca kiểm `test_privacy_policy_section_5_covers_remembered_recipient_and_app_install_prompt` trong `LoadShopContentPolicyTextTests` xác minh nội dung mới sau `load_shop_content` và không còn đoạn cũ phủ nhận lưu họ tên/SĐT/địa chỉ.
+- Việc chạy lệnh nạp CMS (`load_shop_content`) lên staging/production do điều phối viên thực hiện trước khi `RC-1` lên production.
+- Kiểm chứng: `json.load` (`JSON_OK`), `collectstatic --noinput` (exit 0), `manage.py test apps.content --parallel 1` (`Ran 222 tests in 21.659s — OK`), `makemigrations --check --dry-run` (`No changes detected`), `check_naming.py` (`OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới`).

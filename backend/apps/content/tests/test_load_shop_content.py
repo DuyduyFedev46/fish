@@ -497,6 +497,20 @@ class LoadShopContentPolicyTextTests(LoadShopContentBase):
         self.assertNotIn("vị trí bạn ghim", privacy)
         self.assertIn("Google Cloud và Supabase", privacy)
 
+    def test_privacy_policy_section_5_covers_remembered_recipient_and_app_install_prompt(self):
+        """RC-1-AC11 (05-phap-ly §4, decisions 2026-12-20, bất biến 9): mục 5 trang quyen-rieng-tu nêu nhớ người nhận trên máy khách (khi tick, tối đa 3 người, nút xoá), cam kết đặt hộ người khác và cờ gợi ý cài app; không còn đoạn cũ phủ nhận lưu họ tên/SĐT/địa chỉ trên trình duyệt."""
+        self.run_cmd()
+        privacy = self.page_text("quyen-rieng-tu")
+        self.assertIn("Nhớ thông tin người nhận trên máy này cho lần đặt sau", privacy)
+        self.assertIn("Xoá thông tin đã lưu", privacy)
+        self.assertIn("tối đa 3 người", privacy)
+        self.assertIn("Đặt hộ người khác", privacy)
+        self.assertIn("gợi ý cài app", privacy)
+        self.assertNotIn(
+            "mã tra đơn tạm thời trên chính trình duyệt của bạn để trang chạy đúng. Các thông tin này không chứa họ tên, số điện thoại hay địa chỉ, và Cá Về không thu về. Shop không dùng",
+            privacy,
+        )
+
     def test_shop_5_06_every_loaded_entry_passes_cms_scan(self):
         """Mọi trang, bài nạp sẵn không có cụm khẳng định cấm theo máy quét CMS (02b §3.7.5)."""
         from apps.content.body.scan import scan_entry_warnings
