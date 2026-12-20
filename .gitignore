@@ -67,3 +67,7 @@ firebase2_Reports*
 
 # Bản build khung thử QA (vite) — sinh lại được
 erp-console/e2e/qa_harness_*/dist/
+
+# Bộ nhớ đệm công cụ quay video hướng dẫn (scripts/guide_video)
+scripts/guide_video/.cache/
+scripts/guide_video/tmp/
