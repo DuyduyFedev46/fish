@@ -315,3 +315,14 @@ Nguồn: `doc/design/shop/README.md` (chốt 06–07/10) và trả lời của D
   xoá; không gửi server. Ngoại lệ có chủ đích cho luật "không lưu tên, SĐT, địa chỉ trên máy" của form đặt hàng. Câu đồng ý và
   mặc định ô tick theo memo `legal-vn`. Hồ sơ `doc/features/2026-12-20-checkout-remember-customer/`.
   Câu chữ mục 5 trang Quyền riêng tư theo memo `05-phap-ly.md` §4: **Duy duyệt 20/12** (RC-1-AC11).
+
+## 2026-12-20 — Danh mục Shop: Tươi sống, Cấp đông, Hot deal giảm giá thật, Ngâm tương "Sắp có" — [DUY CHỐT]
+
+- **Hàng trên web không còn mặc định là cấp đông** (cập nhật mục 2026-11-14): Lộc xác nhận cá thu, tôm sú, mực ống, bạch tuộc, ghẹ xanh là
+  hàng tươi đánh bắt trong ngày bảo quản mát → mục "Tươi sống"; cá hồi Na Uy (hàng nhập) → mục cấp 1 mới "Cấp đông". Chữ công khai đang nói
+  "cấp đông" sửa thành câu đúng sự thật, `mkt-brand` soạn, Lộc xác nhận.
+- **Hot deal là giảm giá thật** (Lộc 20/12): giá khuyến mãi có hạn trên món, áp ở mọi chỗ trong thời hạn, Shop hiện giá gạch (giá đã bán ít nhất
+  7 ngày ngay trước, hệ thống tự lấy) và % giảm; mục Hot deal tự gom món đang khuyến mãi. Dùng thêm mã giảm giá được, tổng giảm đơn ≤ 50% giá
+  niêm yết (giữ quyết định 2026-10-10). Memo `doc/features/2026-12-12-shop-category-rename/05-phap-ly.md`.
+- **Ngâm tương** tự sản xuất, bán theo hũ qua combo một thành phần. Chưa có giấy an toàn thực phẩm thì chỉ hiện "Sắp có" (không giá, không đặt).
+  Hồ sơ `doc/features/2026-12-12-shop-category-rename/`.

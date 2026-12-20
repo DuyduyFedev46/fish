@@ -19,7 +19,7 @@ flowchart TD
   I -- "sửa" --> A
 ```
 
-> BA · 2026-12-12, cập nhật 2026-12-20 sau câu trả lời của Lộc · Trạng thái: **CHỜ DUYỆT**
+> BA · 2026-12-12, cập nhật 2026-12-20 sau câu trả lời của Lộc · Trạng thái: **ĐÃ DUYỆT** (Duy 20/12, xem mục "Duy chốt 20/12")
 
 ## 0. Câu trả lời của Lộc 20/12
 
@@ -352,3 +352,15 @@ do `legal-vn` viết song song; phân tích này không kết luận luật.
 - **02c-giao-viec.md**
   - Chia lại lô: (1) cây nhóm + thứ tự (giữ), (2) giá khuyến mãi BE + ERP, (3) Shop Hot deal + giá gạch + giỏ, (4) đơn vị hũ +
     món mẫu, (5) chữ công khai (`mkt-brand`); bỏ lô/việc nhãn Hot deal cũ; lô 2–3 chờ N3, N4 và `05-phap-ly.md`; lô 4 chờ N5, N6.
+
+## Duy chốt 20/12
+
+| Câu | Duy chọn |
+|---|---|
+| N1, Q-L1 | **Cá hồi Na Uy vào nhóm cấp 1 mới "Cấp đông"**; cá thu, tôm sú, mực ống, bạch tuộc, ghẹ xanh vào Tươi sống (cá thu → Cá; 4 món còn lại → Hải sản). "Cấp đông" là dữ liệu, thứ tự do Lộc đặt; mặc định sau Tươi sống, trước Ngâm tương. |
+| N3, Q-L2 | **Món Hot deal dùng thêm mã giảm giá được; tổng giảm của đơn ≤ 50% tiền hàng theo giá niêm yết**, phần vượt tự cắt (khớp decisions 2026-10-10). |
+| N4 | PA-A: giá khuyến mãi có hạn riêng (theo khuyên). |
+| N5 | **Hũ ngâm tương bán qua combo một thành phần, Shop hiện "đ/hũ"**; thành phẩm nhập lô theo kg, Lộc tự nhập giá vốn mỗi mẻ. |
+| N6 | **Production hiện mục Ngâm tương với món mẫu ở trạng thái "Sắp có"**: không giá, không thêm giỏ, không đặt trước, server chặn tạo đơn (`05-phap-ly.md`). Mở bán khi Lộc có giấy an toàn thực phẩm và gửi tên, giá, quy cách, hạn dùng, ảnh. |
+| Còn lại | Theo phương án khuyên: N2 `mkt-brand` soạn câu chung "hải sản tươi và cấp đông" cho chữ công khai, Lộc xác nhận; N7 Combo lọc theo nhóm; N8 khuyến mãi theo ngày giờ VN; N9 quyền `set_price`; N10/Q-L3 trần 50% chỉ nhắc khi đặt giá, không chặn; Q-L4 giá gạch là giá đã bán ít nhất 7 ngày ngay trước đợt (hệ thống tự lấy, không nhập tay). |
+
