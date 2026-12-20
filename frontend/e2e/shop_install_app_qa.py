@@ -104,10 +104,11 @@ def group_a(p, browser):
         bar_visible = page.locator("[data-testid='install-prompt']:visible").count()
         shot(page, "it1-android-topbar", width)
         if width == 360:
-            R.ok("IT-1-AC1 [360] Pixel 7 lần mở đầu: hiện thanh trên cùng + nút 'Cài' + nút X 'Đóng gợi ý cài app', không cuộn ngang",
+            R.ok("IT-1-AC1/LD-6-AC1 [360] Pixel 7 lần mở đầu: hiện thanh trên cùng + nút 'Cài đặt' + nút X 'Đóng gợi ý cài app', không cuộn ngang",
                  bar_visible == 1
                  and "Cài app Cá Về để lần sau đặt nhanh" in page.locator("[data-testid='install-prompt']").inner_text()
-                 and page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1
+                 and page.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").count() == 1
+                 and page.get_by_role("button", name="Cài", exact=True).count() == 0
                  and page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").count() == 1
                  and no_hscroll(page, width), bar_visible)
             # Thanh nằm trên ShopHeader, không che logo/giỏ/ô tìm kiếm và không đè nút mua ở /shop/ hay trang món
@@ -123,10 +124,10 @@ def group_a(p, browser):
                 }""")
                 R.ok(f"IT-1-AC1 [360] thanh trên cùng ở `{check_path}` nằm trên ShopHeader, không che header", pos.get("ok"), pos)
             shot(page, "it1-android-shop", width)
-            # Bấm Cài rồi huỷ -> thanh vẫn còn; bấm X -> ẩn ngay, localStorage chỉ cờ kỹ thuật, 0 request mạng
-            page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+            # Bấm Cài đặt rồi huỷ -> thanh vẫn còn; bấm X -> ẩn ngay, localStorage chỉ cờ kỹ thuật, 0 request mạng
+            page.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
             page.wait_for_timeout(250)
-            R.ok("IT-1-AC4 [360] bấm 'Cài' rồi huỷ ở hộp của máy: thanh vẫn còn hiện",
+            R.ok("IT-1-AC4 [360] bấm 'Cài đặt' rồi huỷ ở hộp của máy: thanh vẫn còn hiện",
                  page.locator("[data-testid='install-prompt']:visible").count() == 1)
             reqs_before_close = len(watch.requests)
             page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").first.click()
@@ -148,7 +149,7 @@ def group_a(p, browser):
     page.evaluate("""() => { const ev = new Event("beforeinstallprompt", {cancelable:true}); ev.prompt=()=>Promise.resolve(); ev.userChoice=Promise.resolve({outcome:"accepted"}); window.dispatchEvent(ev); }""")
     page.wait_for_timeout(300)
     is_sa = page.evaluate("() => matchMedia('(display-mode: standalone)').matches")
-    R.ok("IT-1-AC7/S1-AC4 [360] standalone: matchMedia đúng và KHÔNG bao giờ hiện thanh 'Cài' dù có sự kiện cài",
+    R.ok("IT-1-AC7/S1-AC4 [360] standalone: matchMedia đúng và KHÔNG bao giờ hiện thanh 'Cài đặt' dù có sự kiện cài",
          is_sa and page.locator("[data-testid='install-prompt']:visible").count() == 0, is_sa)
     shot(page, "s1-standalone-home", 360)
     R.ok("S1-AC4 [360] standalone: trang chủ hiện danh mục/giá như web (có giá dạng 1.234đ), không màn đăng nhập",
@@ -158,17 +159,17 @@ def group_a(p, browser):
          "Bạn đang dùng app Cá Về rồi" in page.inner_text("main"))
     ctx.close()
 
-    # A3 iPhone Safari (iPhone 13 UA): lần 1 hiện thanh, bấm "Cài" mở /install-app/ có hướng dẫn 3 bước SVG
+    # A3 iPhone Safari (iPhone 13 UA): lần 1 hiện thanh, bấm "Cài đặt" mở /install-app/ có hướng dẫn 3 bước SVG
     for width in (360, 1280):
         ctx = browser.new_context(**{**iphone, "viewport": VP[width] if width == 360 else {"width": 1280, "height": 900}, "is_mobile": width == 360, "has_touch": width == 360})
         page = ctx.new_page()
         goto(page, "/", 600)
         shot(page, "it1-ios-topbar", width)
         if width == 360:
-            R.ok("IT-1-AC1/AC5 [360] iPhone Safari lần mở đầu: hiện thanh trên cùng có nút 'Cài'",
+            R.ok("IT-1-AC1/AC5 [360] iPhone Safari lần mở đầu: hiện thanh trên cùng có nút 'Cài đặt'",
                  page.locator("[data-testid='install-prompt']:visible").count() == 1
-                 and page.get_by_role("button", name="Cài", exact=True).count() == 1)
-            page.get_by_role("button", name="Cài", exact=True).first.click()
+                 and page.get_by_role("button", name="Cài đặt", exact=True).count() == 1)
+            page.get_by_role("button", name="Cài đặt", exact=True).first.click()
             page.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
             page.wait_for_timeout(400)
             txt = page.inner_text("main")

@@ -6,6 +6,7 @@ import type { BrowserPlatform } from "./browserDetect";
  */
 export const DISMISS_DAYS = 7;
 export const DISMISS_MS = DISMISS_DAYS * 24 * 60 * 60 * 1000;
+export const INSTALL_PROMPT_BUTTON_LABEL = "Cài đặt";
 
 /**
  * Các đường dẫn cấm hiện thanh cài ở chế độ mặc định (IT-1-AC6, cộng chính màn hướng dẫn `/install-app/`).
