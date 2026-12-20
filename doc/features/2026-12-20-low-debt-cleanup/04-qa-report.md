@@ -73,3 +73,10 @@ Không chạy test Django và adapter (đợt này không đổi backend).
 ## Lệnh đã chạy
 
 `npm ci` (frontend, erp-console: sạch, 0 lỗ hổng) · build Shop (`NEXT_PUBLIC_PWA_MODE=staging`) và ERP (tắt/bật `NEXT_PUBLIC_AI_FEATURES`) · các bộ trong bảng Hồi quy · script Playwright tạm cho LD-1…LD-5 (nằm ở thư mục nháp, ngoài repo).
+
+## Vòng 2 (điều phối viên chạy lại ca chặn, 20/12)
+
+- B1 sửa ở `77cb478` (`focus({ preventScroll: true })`, tách `focusMain.ts`), gộp nhánh `claude/ld-integrate` `dc57551`.
+- `python3 frontend/e2e/run_shop_e2e.py --suite install_app`: **85 đạt, 0 lỗi, 1 bỏ qua** (venv Django 5.2.18 dựng lại theo `requirements.txt`).
+- `node frontend/scripts/test-install-prompt.mjs`: 217/217.
+- LD-1-AC3 ✅ → **12/12 AC đạt, APPROVED**. Hồi quy toàn bộ trên staging do QA tổng (Opus) chạy trước khi lên production.
