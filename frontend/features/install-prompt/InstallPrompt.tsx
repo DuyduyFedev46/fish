@@ -1,10 +1,9 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useCart } from "@/components/CartContext";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
-import { cx } from "@/components/ui/cx";
+import IconButton from "@/components/ui/IconButton";
 import { PWA_ENABLED } from "@/features/pwa/config";
 import { hasLaunchedAsApp, isStandalone } from "@/features/pwa/displayMode";
 import { detectPlatform, type BrowserPlatform } from "./browserDetect";
@@ -20,7 +19,6 @@ import {
   recordVisitOnce,
   type InstallPromptStorageState,
 } from "./installStorage";
-import IosInstallGuide from "./IosInstallGuide";
 import {
   normalizePathname,
   shouldShow,
@@ -28,13 +26,11 @@ import {
 } from "./promptRules";
 import s from "./InstallPrompt.module.css";
 
+export const INSTALL_APP_HREF = "/install-app/";
+
 export interface InstallPromptProps {
-  /** default: từ lần mở thứ 2 ở trang cho phép · order_paid: trang đơn đã thanh toán · off: ẩn. */
+  /** default: hiện ở trang cho phép · order_paid: trang đơn đã thanh toán · off: ẩn. */
   context?: InstallPromptContext;
-  /** Trang đang hiện thanh điều hướng đáy trên điện thoại (mặc định true). */
-  hasBottomNav?: boolean;
-  /** Báo trạng thái hiển thị cho khung trang để cộng đệm đáy và dời nút nổi. */
-  onVisibilityChange?: (visible: boolean) => void;
 }
 
 function focusMainContent(): void {
@@ -45,17 +41,14 @@ function focusMainContent(): void {
 }
 
 /**
- * Dải gợi ý thêm Cá Về vào màn hình chính (S4 Android, S5 iPhone, S6 Zalo/Facebook — 02a U2/U3a/U4, 02b §5.4).
- * Không cướp tiêu điểm, không chặn thao tác mua, không phát sinh yêu cầu mạng khi bấm "Để sau".
+ * Thanh mỏng gợi ý cài app Cá Về nằm trên cùng trang Shop, phía trên `ShopHeader` (shop-install-topbar IT-1).
+ * Hiện từ lần mở đầu tiên trên mọi trình duyệt điện thoại, không cướp tiêu điểm, không phát sinh yêu cầu mạng.
  */
 export default function InstallPrompt({
   context = "default",
-  hasBottomNav = true,
-  onVisibilityChange,
 }: InstallPromptProps) {
   const pathname = usePathname() || "/";
-  const { lineCount } = useCart();
-  const barRef = useRef<HTMLElement>(null);
+  const router = useRouter();
 
   const [ready, setReady] = useState(false);
   const [platform, setPlatform] = useState<BrowserPlatform>("unknown");
@@ -67,7 +60,6 @@ export default function InstallPrompt({
     installed: false,
   });
   const [installing, setInstalling] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [logoBroken, setLogoBroken] = useState(false);
 
   useEffect(() => {
@@ -103,13 +95,7 @@ export default function InstallPrompt({
     };
   }, []);
 
-  useEffect(() => {
-    setGuideOpen(false);
-  }, [pathname]);
-
   const normalizedPath = normalizePathname(pathname);
-  // Trên /shop/ khi giỏ có hàng thì CartBar đang dính đáy -> tạm nhường chỗ để không đè nút "Xem giỏ" / "Chọn mua" (02a §2.2, S4-AC1).
-  const hasBottomOverlay = normalizedPath === "/shop/" && lineCount > 0;
 
   const variant = ready
     ? shouldShow({
@@ -123,166 +109,91 @@ export default function InstallPrompt({
         context,
         pathname: normalizedPath,
         now: Date.now(),
-        hasBottomOverlay,
       })
     : null;
 
-  const visible = variant !== null;
-
-  useEffect(() => {
-    onVisibilityChange?.(visible);
-    if (!visible) {
-      delete document.body.dataset.installPrompt;
-      document.documentElement.style.removeProperty("--install-prompt-h");
-      return;
-    }
-
-    document.body.dataset.installPrompt = "1";
-    const el = barRef.current;
-    const updateHeight = () => {
-      const h = el ? Math.ceil(el.getBoundingClientRect().height) : 0;
-      if (h > 0) {
-        document.documentElement.style.setProperty("--install-prompt-h", `${h}px`);
-      }
-    };
-    updateHeight();
-
-    const ro = typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(updateHeight) : null;
-    if (el && ro) ro.observe(el);
-
-    return () => {
-      ro?.disconnect();
-      delete document.body.dataset.installPrompt;
-      document.documentElement.style.removeProperty("--install-prompt-h");
-    };
-  }, [visible, onVisibilityChange]);
-
-  const dismissForThirtyDays = useCallback((moveFocusToMain: boolean) => {
+  const handleDismiss = useCallback(() => {
     const next = recordPromptDismissed(Date.now());
-    setGuideOpen(false);
     setStorageState((prev) => ({
       ...prev,
       dismissed_at: next.dismissed_at,
     }));
-    if (moveFocusToMain) {
-      focusMainContent();
-    }
+    focusMainContent();
   }, []);
-
-  const handleBarDismiss = useCallback(() => {
-    const focusInsideBar = Boolean(barRef.current && barRef.current.contains(document.activeElement));
-    dismissForThirtyDays(focusInsideBar);
-  }, [dismissForThirtyDays]);
-
-  const handleGuideDismiss = useCallback(() => {
-    dismissForThirtyDays(true);
-  }, [dismissForThirtyDays]);
 
   const handleInstallClick = useCallback(async () => {
     if (installing) return;
-    setInstalling(true);
-    const focusInsideBar = Boolean(barRef.current && barRef.current.contains(document.activeElement));
-    const outcome = await triggerNativeInstall();
-    setInstalling(false);
 
-    if (outcome === "accepted") {
-      const next = recordPromptInstalled();
-      setStorageState((prev) => ({ ...prev, installed: next.installed }));
-    } else {
-      const next = recordPromptDismissed(Date.now());
-      setStorageState((prev) => ({ ...prev, dismissed_at: next.dismissed_at }));
+    if (variant === "native_install" && hasDeferredInstallPrompt()) {
+      setInstalling(true);
+      const outcome = await triggerNativeInstall();
+      setInstalling(false);
+
+      if (outcome === "accepted") {
+        const next = recordPromptInstalled();
+        setStorageState((prev) => ({ ...prev, installed: next.installed }));
+        focusMainContent();
+        return;
+      }
+
+      if (outcome === "unavailable") {
+        router.push(INSTALL_APP_HREF);
+      }
+      // outcome === "dismissed": khách huỷ ở hộp hệ điều hành -> giữ thanh, không tính là bấm X (IT-1-AC4).
+      return;
     }
 
-    if (focusInsideBar) {
-      focusMainContent();
-    }
-  }, [installing]);
+    router.push(INSTALL_APP_HREF);
+  }, [installing, router, variant]);
 
   if (!variant) return null;
 
-  const isTwoLineHint = variant === "in_app_hint";
-  const hasPrimaryAction = variant === "android_install" || variant === "ios_guide";
-
-  const mainCopy =
-    variant === "in_app_hint"
-      ? "Mở bằng trình duyệt để thêm Cá Về vào màn hình chính"
-      : variant === "ios_open_safari"
-        ? "Mở bằng Safari để thêm Cá Về vào màn hình chính"
-        : "Thêm Cá Về vào màn hình chính để lần sau đặt nhanh";
-
   return (
-    <>
-      <aside
-        ref={barRef}
-        role="region"
-        aria-label="Gợi ý thêm Cá Về vào màn hình chính"
-        data-testid="install-prompt"
-        data-variant={variant}
-        className={cx(s.bar, hasBottomNav ? s.withBottomNav : s.withoutBottomNav)}
-      >
-        <div className={s.inner}>
-          <div className={s.info}>
-            <span className={s.appMark} aria-hidden="true">
-              {!logoBroken ? (
-                <img
-                  src="/brand/icon-192.png"
-                  alt=""
-                  width={36}
-                  height={36}
-                  className={s.appMarkImg}
-                  onError={() => setLogoBroken(true)}
-                />
-              ) : (
-                <span className={s.appMarkText}>Cá Về</span>
-              )}
-            </span>
-            <div className={s.copy}>
-              <p className={cx(s.mainLine, isTwoLineHint && s.mainLineStrong)}>{mainCopy}</p>
-              {isTwoLineHint ? (
-                <p className={s.subLine}>Bấm ••• ở góc trên, chọn Mở bằng trình duyệt.</p>
-              ) : null}
-            </div>
-          </div>
+    <aside
+      role="region"
+      aria-label="Gợi ý cài app"
+      data-testid="install-prompt"
+      data-variant={variant}
+      className={s.bar}
+    >
+      <div className={s.inner}>
+        <span className={s.appMark} aria-hidden="true">
+          {!logoBroken ? (
+            <img
+              src="/brand/icon-192.png"
+              alt=""
+              width={30}
+              height={30}
+              className={s.appMarkImg}
+              onError={() => setLogoBroken(true)}
+            />
+          ) : (
+            <span className={s.appMarkText}>Cá Về</span>
+          )}
+        </span>
 
-          <div className={s.actions}>
-            <Button
-              variant={hasPrimaryAction ? "ghost" : "secondary"}
-              size="md"
-              onClick={handleBarDismiss}
-            >
-              Để sau
-            </Button>
+        <p className={s.mainLine}>Cài app Cá Về để lần sau đặt nhanh</p>
 
-            {variant === "android_install" ? (
-              <Button
-                variant="primary"
-                size="md"
-                className={s.installBtn}
-                disabled={installing}
-                onClick={handleInstallClick}
-              >
-                Cài
-              </Button>
-            ) : variant === "ios_guide" ? (
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => setGuideOpen(true)}
-              >
-                Xem cách
-              </Button>
-            ) : null}
-          </div>
+        <div className={s.actions}>
+          <Button
+            variant="primary"
+            size="md"
+            shape="pill"
+            className={s.installBtn}
+            disabled={installing}
+            onClick={handleInstallClick}
+          >
+            Cài
+          </Button>
+          <IconButton
+            label="Đóng gợi ý cài app"
+            icon="close"
+            variant="close"
+            iconSize={18}
+            onClick={handleDismiss}
+          />
         </div>
-      </aside>
-
-      {variant === "ios_guide" ? (
-        <IosInstallGuide
-          open={guideOpen}
-          onClose={() => setGuideOpen(false)}
-          onDismiss={handleGuideDismiss}
-        />
-      ) : null}
-    </>
+      </div>
+    </aside>
   );
 }

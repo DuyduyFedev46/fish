@@ -4,35 +4,6 @@
   min-height: 100dvh;
 }
 
-.frame[data-install-prompt] {
-  padding-bottom: var(--install-prompt-h, 116px);
-}
-
-@media (max-width: 767px) {
-  .frame[data-install-prompt] :global([data-testid="floating-zalo"]) {
-    bottom: calc(var(--install-prompt-h, 116px) + var(--space-3));
-  }
-
-  :global(body[data-bottom-nav]) .frame[data-install-prompt] :global([data-testid="floating-zalo"]) {
-    bottom: calc(var(--h-bottom-nav) + var(--install-prompt-h, 116px) + var(--space-3) + env(safe-area-inset-bottom));
-  }
-
-  :global(body):has(.frame[data-install-prompt]) > :global(div[role="status"][aria-live="polite"]) {
-    bottom: calc(var(--install-prompt-h, 116px) + var(--space-3));
-  }
-
-  :global(body[data-bottom-nav]):has(.frame[data-install-prompt]) > :global(div[role="status"][aria-live="polite"]) {
-    bottom: calc(var(--h-bottom-nav) + var(--install-prompt-h, 116px) + var(--space-3) + env(safe-area-inset-bottom));
-  }
-}
-
-@media (min-width: 768px) {
-  .frame[data-install-prompt] :global([data-testid="floating-zalo"]),
-  :global(body[data-bottom-nav]) .frame[data-install-prompt] :global([data-testid="floating-zalo"]) {
-    bottom: calc(var(--install-prompt-h, 68px) + var(--space-4));
-  }
-}
-
 .muted {
   background-color: var(--surface-warm);
   background-image: var(--surface-gradient);

@@ -6,7 +6,7 @@ E2E cài Shop Cá Về lên màn hình điện thoại (shop-install-app S1–S7
   2. Lớp chạy nền: đăng ký scope `/`, chuyển hướng URL không dấu `/` cuối, trình duyệt chặn SW vẫn mua bình thường (S1-AC1/8).
   3. Đặt đơn + tra đơn có SW: Cache Storage chỉ có `shop-offline-v*` chứa `/offline/` và `/brand/icon-192.png`, 0 API/đơn/PII, 0 bên thứ ba (S2-AC3/6/7, S7-AC7).
   4. Mất mạng: màn "Bạn đang không có mạng" không lộ giá/mã đơn/PII, có mạng bấm "Thử lại" tải lại trang (S2-AC1/2/4).
-  5. Gợi ý cài 360 px: Android (lần 1 ẩn, lần 2 hiện, Để sau ẩn 29 ngày & hiện ngày 31, đơn đã trả hiện ngay lần 1, giỏ/checkout ẩn, Cài xong ẩn hẳn), Safari iPhone (hướng dẫn 3 bước), Chrome iPhone, Zalo/Facebook, UA lạ, máy tính, chế độ standalone (S4, S5, S6).
+  5. Thanh cài trên cùng & màn `/install-app/` (IT-1, IT-2): hiện ngay lần mở đầu trên mọi trình duyệt điện thoại (/, /shop/, trang món, /blog/, /about/), nút X 44×44 ẩn 7 ngày (ngày 6 ẩn, ngày 8 hiện), Android có sự kiện cài (đồng ý ẩn hẳn; huỷ giữ thanh, bấm lại sang /install-app/), nơi cấm ẩn, các nhánh /install-app/ (Safari iPhone, Chrome iPhone, Zalo/Facebook, Firefox Android, Chrome Android có sự kiện, máy tính, standalone, SEO tiêu đề).
   6. S7 chống trả hai lần & quay về từ cổng (360 + 1280): cảnh báo khi đã có `payment_pending_since`, hộp hỏi chắc trước khi mở lại cổng, chọn "Tôi đã chuyển" sang màn chờ tiền, tự cập nhật khi trang hiện lại / bfcache, nhắc quay lại app khi rơi ra trình duyệt ngoài thiếu mã phiên (S7-AC1…AC5, AC7).
 
 Chạy: python3 frontend/e2e/run_shop_e2e.py --suite install_app
@@ -31,6 +31,7 @@ UA_ANDROID_CHROME = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
 )
+UA_ANDROID_FIREFOX = "Mozilla/5.0 (Android 14; Mobile; rv:127.0) Gecko/127.0 Firefox/127.0"
 UA_IOS_SAFARI = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
@@ -486,22 +487,24 @@ def check_cache_and_privacy_and_offline(browser):
 
 
 def install_bar_text(page):
-    """Lấy chữ của dải gợi ý cài app nếu đang hiện (tìm theo câu chữ C-03/C-06/C-07 hoặc vùng gợi ý)."""
-    for needle in (
-        "Thêm Cá Về vào màn hình chính",
-        "Mở bằng Safari để thêm Cá Về vào màn hình chính",
-        "Mở bằng trình duyệt để thêm Cá Về vào màn hình chính",
-    ):
-        loc = page.get_by_text(needle)
-        if loc.locator("visible=true").count():
-            return page.inner_text("body")
-    return ""
+    """Lấy chữ của thanh gợi ý cài app trên cùng nếu đang hiện."""
+    loc = page.locator("[data-testid='install-prompt']:visible")
+    return loc.first.inner_text() if loc.count() else ""
 
 
 def check_install_prompts(browser):
-    base_time = dt.datetime(2026, 12, 12, 8, 0, 0, tzinfo=dt.timezone.utc)
+    base_time = dt.datetime(2026, 12, 20, 8, 0, 0, tzinfo=dt.timezone.utc)
 
-    # 1. Android Chrome 360 px: lần 1 ẩn, lần 2 hiện, nơi cấm ẩn, Để sau ẩn 29 ngày & hiện ngày 31
+    # 0. IT-2-AC8: curl /install-app/ trả HTML 200 và có tiêu đề trang "Cài app Cá Về"
+    st_guide, _, raw_guide = fetch_raw(f"{SHOP}/install-app/")
+    guide_html = raw_guide.decode("utf-8")
+    R.ok(
+        "IT-2-AC8 GET `/install-app/` trả HTML 200 và có thẻ <title>Cài app Cá Về</title>",
+        st_guide == 200 and "<title>Cài app Cá Về</title>" in guide_html,
+        (st_guide, guide_html[:300]),
+    )
+
+    # 1. Android Chrome 360 px: hiện ngay lần mở đầu ở trên cùng, nơi cấm ẩn, huỷ hộp cài giữ thanh, X ẩn 7 ngày
     st_unpaid, unpaid = create_order_api([("CA-THU", "1")], phone="0900000082")
     assert st_unpaid == 201, (st_unpaid, unpaid)
 
@@ -517,78 +520,153 @@ def check_install_prompts(browser):
 
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
-    R.ok(
-        "S4-AC2 Android lần mở đầu tiên vào `/`: không hiện dải gợi ý cài",
-        not install_bar_text(page),
-        install_bar_text(page)[:200],
+    bar_v1 = install_bar_text(page)
+    layout_info = page.evaluate(
+        """() => {
+          const bar = document.querySelector("[data-testid='install-prompt']");
+          const header = document.querySelector("header");
+          const closeBtn = bar ? bar.querySelector("button[aria-label='Đóng gợi ý cài app']") : null;
+          const installBtn = bar ? bar.querySelector("button") : null;
+          if (!bar || !header || !closeBtn || !installBtn) return null;
+          const br = bar.getBoundingClientRect();
+          const hr = header.getBoundingClientRect();
+          const cr = closeBtn.getBoundingClientRect();
+          const ir = installBtn.getBoundingClientRect();
+          return {
+            role: bar.getAttribute("role"),
+            ariaLabel: bar.getAttribute("aria-label"),
+            aboveHeader: br.top >= 0 && br.bottom <= hr.top + 1,
+            closeSize: [Math.round(cr.width), Math.round(cr.height)],
+            installSize: [Math.round(ir.width), Math.round(ir.height)],
+            focusStolen: bar.contains(document.activeElement),
+            bodyAttr: Boolean(document.body.dataset.installPrompt),
+            dialogs: document.querySelectorAll("[role=dialog]").length,
+          };
+        }"""
     )
-
-    # Sang phiên thứ 2 (xoá sessionStorage như mở trình duyệt lần sau, giữ localStorage)
-    page.evaluate("() => sessionStorage.clear()")
-    goto(page, "/", 500)
-    fire_before_install_prompt(page, "dismissed")
-    bar_v2 = install_bar_text(page)
     R.ok(
-        "S4-AC1 Android lần mở thứ 2 vào `/`: hiện dải gợi ý có nút 'Cài' và 'Để sau', 360 px không cuộn ngang",
-        "Thêm Cá Về vào màn hình chính" in bar_v2
-        and page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() >= 1
-        and page.get_by_role("button", name="Để sau").locator("visible=true").count() >= 1
+        "IT-1-AC1/AC8/AC10 Android lần mở đầu tiên vào `/`: thanh mỏng trên cùng trên ShopHeader, nhãn 'Gợi ý cài app', nút 'Cài' & X >= 44×44, không che header, không cuộn ngang",
+        "Cài app Cá Về để lần sau đặt nhanh" in bar_v1
+        and page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1
+        and page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").count() == 1
+        and bool(layout_info)
+        and layout_info["role"] == "region"
+        and layout_info["ariaLabel"] == "Gợi ý cài app"
+        and layout_info["aboveHeader"]
+        and layout_info["closeSize"][0] >= 44
+        and layout_info["closeSize"][1] >= 44
+        and layout_info["installSize"][0] >= 44
+        and layout_info["installSize"][1] >= 44
+        and not layout_info["focusStolen"]
+        and not layout_info["bodyAttr"]
+        and layout_info["dialogs"] == 0
         and no_hscroll(page, 360),
-        bar_v2[:250],
+        (bar_v1, layout_info),
     )
 
-    # Nơi cấm: /shop/cart/, /shop/checkout/, trang đơn đang chờ thanh toán
+    # Hiện trên các trang được phép, gồm cả trang chi tiết món (/shop/item/)
+    missing_allowed = []
+    for allowed_path in ("/shop/", "/shop/item/?code=CA-THU", "/blog/", "/about/"):
+        goto(page, allowed_path, 500)
+        if "Cài app Cá Về để lần sau đặt nhanh" not in install_bar_text(page) or not no_hscroll(page, 360):
+            missing_allowed.append(allowed_path)
+    R.ok(
+        "IT-1-AC1 các trang `/shop/`, trang món `/shop/item/`, `/blog/`, `/about/` đều hiện thanh trên cùng và vừa 360 px",
+        not missing_allowed,
+        missing_allowed,
+    )
+
+    # Nơi cấm: /shop/cart/, /shop/checkout/, /shop/orders/ tra cứu, /shop/orders/ đơn chờ thanh toán, /install-app/
     page.evaluate(
         "(l) => localStorage.setItem('cangcaloc_cart_v1', JSON.stringify(l))",
         [{"item_code": "CA-THU", "name": "Cá thu", "unit": "kg", "price": "165000", "qty": 1}],
     )
-    page.evaluate(
-        "(a) => sessionStorage.setItem('cangcaloc_order_tokens_v1', JSON.stringify({[a[0]]: a[1]}))",
-        [unpaid["order_code"], unpaid["lookup_token"]],
-    )
     forbidden_shown = []
-    for forbidden in ("/shop/cart/", "/shop/checkout/", f"/shop/orders/?code={unpaid['order_code']}"):
+    for forbidden in ("/shop/cart/", "/shop/checkout/", "/shop/orders/", "/install-app/"):
         goto(page, forbidden, 600)
         fire_before_install_prompt(page, "dismissed")
         if install_bar_text(page):
             forbidden_shown.append(forbidden)
+    page.evaluate(
+        "(a) => sessionStorage.setItem('cangcaloc_order_tokens_v1', JSON.stringify({[a[0]]: a[1]}))",
+        [unpaid["order_code"], unpaid["lookup_token"]],
+    )
+    goto(page, f"/shop/orders/?code={unpaid['order_code']}", 600)
+    fire_before_install_prompt(page, "dismissed")
+    if install_bar_text(page):
+        forbidden_shown.append(f"/shop/orders/?code={unpaid['order_code']}")
     R.ok(
-        "S4-AC6 ở giỏ hàng, checkout và trang đơn chờ thanh toán: không hiện dải gợi ý cài",
+        "IT-1-AC6 ở giỏ hàng, checkout, tra cứu đơn, trang đơn chờ trả tiền và `/install-app/`: không hiện thanh",
         not forbidden_shown,
         forbidden_shown,
     )
 
-    # Quay về `/` bấm "Để sau" -> kiểm 0 request mạng phát sinh, ngày 29 vẫn ẩn, ngày 31 hiện lại (S4-AC5, S4-AC9)
+    # IT-1-AC4: Bấm "Cài" rồi huỷ ở hộp của máy -> thanh vẫn còn, không tính là bấm X; bấm lại khi hết sự kiện mở /install-app/
+    goto(page, "/", 500)
+    fire_before_install_prompt(page, "dismissed")
+    page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page.wait_for_timeout(250)
+    stored_after_cancel = page.evaluate("() => JSON.parse(localStorage.getItem('shop_install_prompt_v1') || '{}')")
+    still_visible = "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page)
+    page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
+    page.wait_for_timeout(300)
+    R.ok(
+        "IT-1-AC4 bấm 'Cài' rồi huỷ ở hộp của máy: thanh vẫn còn (không ghi dismissed_at), bấm lần sau mở `/install-app/`",
+        still_visible and stored_after_cancel.get("dismissed_at") is None and "/install-app/" in page.url,
+        (still_visible, stored_after_cancel, page.url),
+    )
+
+    # Quay về `/` bấm nút X -> kiểm ẩn ngay, tiêu điểm về #main-content, 0 request mạng, ngày 6 ẩn & ngày 8 hiện lại (IT-1-AC2, AC9, AC10)
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
     reqs_before_dismiss = len(watch.requests)
-    page.get_by_role("button", name="Để sau").locator("visible=true").first.click()
+    page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").first.click()
     page.wait_for_timeout(250)
     reqs_after_dismiss = [u for _, u, _ in watch.requests[reqs_before_dismiss:]]
+    focused_id = page.evaluate("() => document.activeElement ? document.activeElement.id : ''")
     R.ok(
-        "S4-AC5/AC9 bấm 'Để sau': dải ẩn ngay, không phát sinh request mạng, storage không chứa PII",
-        not install_bar_text(page) and not reqs_after_dismiss and not contains_pii(storage_dump(page)),
-        (reqs_after_dismiss, storage_dump(page)[:200]),
+        "IT-1-AC2/AC9/AC10 bấm nút X: thanh ẩn ngay, đưa tiêu điểm về #main-content, 0 request mạng, storage không chứa PII",
+        not install_bar_text(page)
+        and focused_id == "main-content"
+        and not reqs_after_dismiss
+        and not contains_pii(storage_dump(page)),
+        (focused_id, reqs_after_dismiss, storage_dump(page)[:200]),
     )
 
-    ctx.clock.set_fixed_time(base_time + dt.timedelta(days=29))
+    ctx.clock.set_fixed_time(base_time + dt.timedelta(days=6))
     page.evaluate("() => sessionStorage.clear()")
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
-    hidden_day_29 = not install_bar_text(page)
+    hidden_day_6 = not install_bar_text(page)
 
-    ctx.clock.set_fixed_time(base_time + dt.timedelta(days=31))
+    ctx.clock.set_fixed_time(base_time + dt.timedelta(days=8))
     page.evaluate("() => sessionStorage.clear()")
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
-    shown_day_31 = "Thêm Cá Về vào màn hình chính" in install_bar_text(page)
+    shown_day_8 = "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page)
     R.ok(
-        "S4-AC5 giả lập đồng hồ: ngày 29 không hiện lại, ngày 31 hiện lại dải gợi ý",
-        hidden_day_29 and shown_day_31,
-        (hidden_day_29, shown_day_31),
+        "IT-1-AC2 giả lập đồng hồ: ngày thứ 6 không hiện lại, ngày thứ 8 hiện lại thanh gợi ý",
+        hidden_day_6 and shown_day_8,
+        (hidden_day_6, shown_day_8),
     )
 
-    # Bấm "Cài" và đồng ý (accepted) -> ẩn vĩnh viễn trên trình duyệt đó (S4-AC4)
+    # IT-2-AC5: Chrome Android có sự kiện cài mở `/install-app/` -> nút lớn "Cài app Cá Về" + vẫn có hướng dẫn menu ⋮ bên dưới
+    goto(page, "/install-app/", 500)
+    fire_before_install_prompt(page, "dismissed")
+    android_native_txt = page.inner_text("main")
+    R.ok(
+        "IT-2-AC5 Chrome Android có sự kiện cài mở `/install-app/`: có nút lớn 'Cài app Cá Về' và hướng dẫn menu ⋮ phòng hờ bên dưới",
+        page.get_by_role("button", name="Cài app Cá Về").locator("visible=true").count() == 1
+        and "menu ⋮" in android_native_txt
+        and "Cài đặt ứng dụng" in android_native_txt
+        and "Thêm vào màn hình chính" in android_native_txt
+        and no_hscroll(page, 360),
+        android_native_txt[:300],
+    )
+
+    # Bấm "Cài" và đồng ý (accepted) -> ẩn vĩnh viễn trên trình duyệt đó (IT-1-AC3)
+    goto(page, "/", 500)
     fire_before_install_prompt(page, "accepted")
     page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
     page.wait_for_timeout(300)
@@ -597,13 +675,13 @@ def check_install_prompts(browser):
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
     R.ok(
-        "S4-AC4 bấm 'Cài' và đồng ý: dải biến mất và không hiện lại kể cả sau 90 ngày",
+        "IT-1-AC3 bấm 'Cài' và đồng ý: thanh biến mất và không hiện lại kể cả sau 90 ngày",
         not install_bar_text(page),
         install_bar_text(page)[:200],
     )
     ctx.close()
 
-    # 2. S4-AC3: Đơn đã thanh toán xong -> hiện dải gợi ý ngay ở lần mở đầu tiên
+    # 2. Trang đơn đã thanh toán xong: vẫn hiện thanh gợi ý cài trên cùng
     st_paid, paid = create_order_api([("CA-THU", "1")], phone="0900000083")
     assert st_paid == 201, (st_paid, paid)
     pay_order(paid["order_code"], paid["total_amount"])
@@ -618,16 +696,15 @@ def check_install_prompts(browser):
         f"sessionStorage.setItem('cangcaloc_order_tokens_v1', JSON.stringify({{{json.dumps(paid['order_code'])}: {json.dumps(paid['lookup_token'])}}}));"
     )
     goto(page_paid, f"/shop/orders/?code={paid['order_code']}", 800)
-    fire_before_install_prompt(page_paid, "dismissed")
     R.ok(
-        "S4-AC3 trang đơn đã thanh toán xong: hiện dải gợi ý cài ngay trong lần mở đầu tiên",
-        "Thêm Cá Về vào màn hình chính" in install_bar_text(page_paid)
-        and page_paid.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() >= 1,
+        "IT-1 trang đơn đã thanh toán xong: hiện thanh gợi ý cài trên cùng ngay cả khi chưa có sự kiện cài",
+        "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page_paid)
+        and page_paid.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1,
         install_bar_text(page_paid)[:250],
     )
     ctx_paid.close()
 
-    # 3. Safari iPhone (S5-AC1, AC2, AC3, AC7)
+    # 3. Safari iPhone: lần mở đầu hiện thanh, bấm "Cài" mở `/install-app/` với 3 bước SVG (IT-1-AC5, IT-2-AC1)
     ctx_ios = browser.new_context(
         viewport={"width": 360, "height": 780},
         user_agent=UA_IOS_SAFARI,
@@ -636,45 +713,31 @@ def check_install_prompts(browser):
     )
     page_ios = ctx_ios.new_page()
     goto(page_ios, "/", 500)
-    first_visit_ios = bool(install_bar_text(page_ios))
-    page_ios.evaluate("() => sessionStorage.clear()")
-    goto(page_ios, "/", 500)
     ios_bar = install_bar_text(page_ios)
     R.ok(
-        "S5-AC1 Safari iPhone: lần 1 ẩn, lần 2 hiện dải có nút 'Xem cách' và 'Để sau'",
-        not first_visit_ios
-        and "Thêm Cá Về vào màn hình chính" in ios_bar
-        and page_ios.get_by_role("button", name="Xem cách").locator("visible=true").count() >= 1
-        and page_ios.get_by_role("button", name="Để sau").locator("visible=true").count() >= 1,
-        (first_visit_ios, ios_bar[:250]),
+        "IT-1-AC1/AC5 Safari iPhone lần mở đầu tiên: hiện ngay thanh trên cùng có nút 'Cài' và X",
+        "Cài app Cá Về để lần sau đặt nhanh" in ios_bar
+        and page_ios.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1,
+        ios_bar[:250],
     )
-    page_ios.get_by_role("button", name="Xem cách").locator("visible=true").first.click()
+    page_ios.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_ios.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page_ios.wait_for_timeout(400)
-    guide_dlg = page_ios.locator("[role=dialog]")
-    guide_txt = guide_dlg.inner_text() if guide_dlg.count() else ""
+    ios_guide_txt = page_ios.inner_text("main")
+    ios_svg_count = page_ios.locator("[data-testid='ios-install-guide'] svg").count()
     R.ok(
-        "S5-AC2 bấm 'Xem cách': mở hướng dẫn 3 bước (Chia sẻ -> Thêm vào MH chính -> Thêm), có nút 'Đã thêm', vừa 360 px",
-        guide_dlg.count() == 1
-        and "Chia sẻ" in guide_txt
-        and "Thêm vào MH chính" in guide_txt
-        and page_ios.get_by_role("button", name="Đã thêm").count() >= 1
+        "IT-2-AC1 Safari iPhone bấm 'Cài' mở `/install-app/`: hướng dẫn 3 bước có hình SVG (Chia sẻ -> Thêm vào MH chính -> Thêm), nút 'Về trang chủ', vừa 360 px",
+        ios_svg_count >= 3
+        and "Chia sẻ" in ios_guide_txt
+        and "Thêm vào MH chính" in ios_guide_txt
+        and "Thêm" in ios_guide_txt
+        and page_ios.get_by_role("link", name="Về trang chủ").locator("visible=true").count() == 1
         and no_hscroll(page_ios, 360),
-        guide_txt[:300],
-    )
-    page_ios.keyboard.press("Escape")
-    page_ios.wait_for_timeout(350)
-    R.ok("S5-AC2 phím Escape đóng hướng dẫn iPhone", page_ios.locator("[role=dialog]").count() == 0)
-    page_ios.get_by_role("button", name="Xem cách").locator("visible=true").first.click()
-    page_ios.wait_for_timeout(350)
-    page_ios.get_by_role("button", name="Đã thêm").first.click()
-    page_ios.wait_for_timeout(350)
-    R.ok(
-        "S5-AC3 bấm 'Đã thêm' đóng hướng dẫn và ẩn luôn dải gợi ý",
-        page_ios.locator("[role=dialog]").count() == 0 and not install_bar_text(page_ios),
+        (ios_svg_count, ios_guide_txt[:300]),
     )
     ctx_ios.close()
 
-    # 4. Chrome trên iPhone (ngoài Safari — S5-AC4)
+    # 4. Chrome trên iPhone (ngoài Safari — IT-2-AC2)
     ctx_crios = browser.new_context(
         viewport={"width": 360, "height": 780},
         user_agent=UA_IOS_CHROME,
@@ -682,19 +745,22 @@ def check_install_prompts(browser):
         is_mobile=True,
     )
     page_crios = ctx_crios.new_page()
-    goto(page_crios, "/", 400)
-    page_crios.evaluate("() => sessionStorage.clear()")
     goto(page_crios, "/", 500)
-    crios_bar = install_bar_text(page_crios)
+    page_crios.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_crios.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
+    page_crios.wait_for_timeout(400)
+    crios_txt = page_crios.inner_text("main")
     R.ok(
-        "S5-AC4 iPhone mở bằng Chrome (ngoài Safari): nhắc mở bằng Safari, không có nút 'Cài'",
-        "Mở bằng Safari" in crios_bar
-        and page_crios.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 0,
-        crios_bar[:250],
+        "IT-2-AC2 Chrome trên iPhone mở `/install-app/`: có dòng 'Mở bằng Safari để thêm Cá Về vào màn hình chính', nút 'Chép link' và 3 bước Safari bên dưới",
+        "Mở bằng Safari để thêm Cá Về vào màn hình chính" in crios_txt
+        and page_crios.get_by_role("button", name="Chép link").locator("visible=true").count() == 1
+        and page_crios.locator("[data-testid='ios-install-guide']").count() == 1
+        and no_hscroll(page_crios, 360),
+        crios_txt[:300],
     )
     ctx_crios.close()
 
-    # 5. Zalo & Facebook in-app browser (S6-AC1, AC3, AC4)
+    # 5. Zalo & Facebook in-app browser — gồm mở thẳng link `/install-app/` gửi cho khách (IT-2-AC3, IT-2-AC7)
     for label, ua in (("Zalo", UA_ZALO_ANDROID), ("Facebook", UA_FACEBOOK_IOS)):
         ctx_inapp = browser.new_context(
             viewport={"width": 360, "height": 780},
@@ -703,46 +769,80 @@ def check_install_prompts(browser):
             is_mobile=True,
         )
         page_inapp = ctx_inapp.new_page()
-        goto(page_inapp, "/", 400)
-        page_inapp.evaluate("() => sessionStorage.clear()")
-        goto(page_inapp, "/", 500)
+        # IT-2-AC7: mở thẳng /install-app/ khi chưa từng vào Shop
+        goto(page_inapp, "/install-app/", 500)
         fire_before_install_prompt(page_inapp, "dismissed")
-        inapp_bar = install_bar_text(page_inapp)
+        inapp_guide_txt = page_inapp.inner_text("main")
         R.ok(
-            f"S6-AC1 mở trong {label}: hiện dòng nhắc mở bằng trình duyệt, không hiện nút 'Cài' hay 'Xem cách'",
-            "Mở bằng trình duyệt" in inapp_bar
-            and page_inapp.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 0
-            and page_inapp.get_by_role("button", name="Xem cách").locator("visible=true").count() == 0,
-            inapp_bar[:250],
+            f"IT-2-AC3/AC7 mở thẳng `/install-app/` trong {label}: hướng dẫn bấm ••• / ⋮ -> 'Mở bằng trình duyệt', nút 'Chép link', ghi riêng iPhone và Android",
+            "Mở bằng trình duyệt" in inapp_guide_txt
+            and "Trên iPhone" in inapp_guide_txt
+            and "Trên Android" in inapp_guide_txt
+            and page_inapp.get_by_role("button", name="Chép link").locator("visible=true").count() == 1
+            and no_hscroll(page_inapp, 360),
+            inapp_guide_txt[:300],
         )
         if label == "Zalo":
+            goto(page_inapp, "/", 500)
+            R.ok("IT-1-AC1 trong Zalo mở `/` hiện thanh trên cùng", "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page_inapp))
             add_to_cart(page_inapp, "CA-THU")
             goto(page_inapp, "/shop/cart/", 500)
             R.ok(
-                "S6-AC4 trong Zalo vẫn thêm giỏ bình thường và giỏ hàng không hiện dòng nhắc",
+                "IT-1-AC6 trong Zalo vẫn thêm giỏ bình thường và giỏ hàng không hiện thanh gợi ý",
                 "Cá thu" in page_inapp.inner_text("main") and not install_bar_text(page_inapp),
             )
-            goto(page_inapp, "/", 500)
-            page_inapp.get_by_role("button", name="Để sau").locator("visible=true").first.click()
-            page_inapp.wait_for_timeout(250)
-            R.ok("S6-AC3 trong Zalo bấm 'Để sau' ẩn dòng nhắc", not install_bar_text(page_inapp))
         ctx_inapp.close()
 
-    # 6. UA lạ + máy tính + chế độ standalone (S4-AC7, S5-AC5, S6-AC2)
-    for label, width, ua, extra_kw in (
-        ("chuỗi trình duyệt lạ", 360, UA_UNKNOWN, {"has_touch": True, "is_mobile": True}),
-        ("máy tính 1280 px", 1280, None, {}),
-    ):
-        kw = {"viewport": {"width": width, "height": 800}, **extra_kw}
-        if ua:
-            kw["user_agent"] = ua
-        ctx_quiet = browser.new_context(**kw)
-        page_quiet = ctx_quiet.new_page()
-        goto(page_quiet, "/", 400)
-        page_quiet.evaluate("() => sessionStorage.clear()")
-        goto(page_quiet, "/", 500)
-        R.ok(f"S4-AC7/S6-AC2 {label}: im lặng, không hiện dải gợi ý", not install_bar_text(page_quiet))
-        ctx_quiet.close()
+    # 6. Firefox Android không có sự kiện cài (IT-2-AC4)
+    ctx_ff = browser.new_context(
+        viewport={"width": 360, "height": 780},
+        user_agent=UA_ANDROID_FIREFOX,
+        has_touch=True,
+        is_mobile=True,
+    )
+    page_ff = ctx_ff.new_page()
+    goto(page_ff, "/", 500)
+    ff_bar_ok = "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page_ff)
+    page_ff.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_ff.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
+    page_ff.wait_for_timeout(400)
+    ff_txt = page_ff.inner_text("main")
+    R.ok(
+        "IT-2-AC4 Firefox Android không có sự kiện cài: thanh mở `/install-app/` với hướng dẫn menu ⋮ -> 'Cài đặt ứng dụng' hoặc 'Thêm vào màn hình chính' -> 'Thêm'",
+        ff_bar_ok
+        and "menu ⋮" in ff_txt
+        and "Cài đặt ứng dụng" in ff_txt
+        and "Thêm vào màn hình chính" in ff_txt
+        and "Thêm" in ff_txt
+        and page_ff.get_by_role("button", name="Cài app Cá Về").count() == 0
+        and no_hscroll(page_ff, 360),
+        ff_txt[:300],
+    )
+    ctx_ff.close()
+
+    # 7. UA lạ + máy tính 1280 px + chế độ standalone (IT-1-AC7, IT-2-AC6)
+    ctx_unknown = browser.new_context(viewport={"width": 360, "height": 800}, user_agent=UA_UNKNOWN, has_touch=True, is_mobile=True)
+    page_unknown = ctx_unknown.new_page()
+    goto(page_unknown, "/", 500)
+    R.ok("IT-1 chuỗi trình duyệt lạ không rõ điện thoại: không hiện thanh tự động", not install_bar_text(page_unknown))
+    ctx_unknown.close()
+
+    ctx_desk = browser.new_context(viewport={"width": 1280, "height": 800})
+    page_desk = ctx_desk.new_page()
+    goto(page_desk, "/", 500)
+    fire_before_install_prompt(page_desk, "dismissed")
+    desk_no_bar = not install_bar_text(page_desk)
+    goto(page_desk, "/install-app/", 500)
+    fire_before_install_prompt(page_desk, "dismissed")
+    desk_guide_txt = page_desk.inner_text("main")
+    R.ok(
+        "IT-1-AC7/IT-2-AC6 máy tính 1280 px: `/` không bao giờ hiện thanh; `/install-app/` hiện 'Mở trang này trên điện thoại để cài app Cá Về'",
+        desk_no_bar
+        and "Mở trang này trên điện thoại để cài app Cá Về" in desk_guide_txt
+        and no_hscroll(page_desk, 1280),
+        (desk_no_bar, desk_guide_txt[:250]),
+    )
+    ctx_desk.close()
 
     for label, ua in (("Android standalone", UA_ANDROID_CHROME), ("iPhone standalone", UA_IOS_SAFARI)):
         ctx_sa = browser.new_context(
@@ -753,11 +853,6 @@ def check_install_prompts(browser):
         )
         ctx_sa.add_init_script(STANDALONE_INIT_SCRIPT)
         page_sa = ctx_sa.new_page()
-        page_sa.add_init_script(
-            f"sessionStorage.setItem('cangcaloc_order_tokens_v1', JSON.stringify({{{json.dumps(paid['order_code'])}: {json.dumps(paid['lookup_token'])}}}));"
-        )
-        goto(page_sa, "/", 400)
-        page_sa.evaluate("() => sessionStorage.clear()")
         goto(page_sa, "/", 500)
         fire_before_install_prompt(page_sa, "dismissed")
         shown_home = bool(install_bar_text(page_sa))
@@ -768,10 +863,12 @@ def check_install_prompts(browser):
         goto(page_sa, f"/shop/orders/?code={paid['order_code']}", 700)
         fire_before_install_prompt(page_sa, "dismissed")
         shown_paid = bool(install_bar_text(page_sa))
+        goto(page_sa, "/install-app/", 500)
+        sa_guide_txt = page_sa.inner_text("main")
         R.ok(
-            f"S4-AC7/S5-AC5 {label}: không bao giờ hiện gợi ý cài ở cả `/` lẫn trang đơn đã trả",
-            not shown_home and not shown_paid,
-            (shown_home, shown_paid),
+            f"IT-1-AC7 {label}: không bao giờ hiện thanh ở `/` hay trang đơn đã trả; `/install-app/` báo 'Bạn đang dùng app Cá Về rồi'",
+            not shown_home and not shown_paid and "Bạn đang dùng app Cá Về rồi" in sa_guide_txt,
+            (shown_home, shown_paid, sa_guide_txt[:200]),
         )
         ctx_sa.close()
 
