@@ -304,3 +304,13 @@ Nguồn: `doc/design/shop/README.md` (chốt 06–07/10) và trả lời của D
   hiện trước khi tải script; chính sách quyền riêng tư nêu VietMap thay Google.
 - Key VietMap do Duy đăng ký (tài khoản của Cá Về), lưu ở Secret Manager, không commit. Thiết kế chi tiết: phụ lục VietMap trong
   `doc/features/2026-10-06-shop-giao-dien-moi/02b-tech-design.md` §1.9.
+
+## 2026-12-20 — Thanh cài app trên cùng và nhớ người nhận trên máy khách — [DUY CHỐT]
+- **Gợi ý cài app Shop chuyển lên thanh trên cùng** (Duy 20/12, thay luật thời điểm của shop-install-app S4, S5, S6): hiện từ
+  lần mở đầu tiên trên mọi trình duyệt điện thoại, có nút X, bấm X ẩn **7 ngày** (thay 30 ngày). Không hiện ở giỏ, thanh
+  toán, trang đơn chờ trả tiền, trong app đã cài và trên máy tính. Bỏ dải ở đáy. Trình duyệt không tự cài được thì nút mở
+  màn hướng dẫn riêng `/install-app/`, gửi link cho khách được. Hồ sơ `doc/features/2026-12-20-shop-install-topbar/`.
+- **Điền sẵn người nhận lần đặt sau bằng cách nhớ trên máy khách** (Duy 20/12): không tra tên, địa chỉ theo SĐT trên máy chủ
+  (lộ dữ liệu người khác, bất biến 9). Chỉ lưu khi khách tick đồng ý, một khoá trên trình duyệt, tối đa 3 người nhận, có nút
+  xoá; không gửi server. Ngoại lệ có chủ đích cho luật "không lưu tên, SĐT, địa chỉ trên máy" của form đặt hàng. Câu đồng ý và
+  mặc định ô tick theo memo `legal-vn`. Hồ sơ `doc/features/2026-12-20-checkout-remember-customer/`.
