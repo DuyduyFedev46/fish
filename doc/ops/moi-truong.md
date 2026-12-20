@@ -331,3 +331,8 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   localhost/staging). Smoke production: iPhone giả lập `/shop/` có chừa chỗ thanh (`data-install-prompt=reserve`), bấm X `scrollY` 0,
   form đặt hàng có ô nhớ + `aria-describedby`, 0 lỗi console, ERP và catalog 200. Rollback: build lại Shop `b71f0da`, ERP `8da9edb`.
   QA tổng để 4 đơn thử staging cho TTL tự huỷ. Venv `backend/.venv` ở checkout chính là Django 5.1 (requirements 5.2.18): e2e cần venv dựng lại.
+- **2026-12-21 — Production: nút "Cài đặt" (LD-6) + `/install-app/` 2 thẻ iPhone (Safari) / Android (Chrome) (LD-7)** (Duy 20/12 tối duyệt hết;
+  QA tổng Opus APPROVED 173/173 `doc/features/2026-12-20-low-debt-cleanup/04-qa-report-tong-ld67.md`). Chỉ Shop, build từ `159573e` (frontend như
+  `020e2f8`), `check-pwa-build --mode production` + `check-no-mock` xanh, không localhost/staging. Smoke: iPhone 13 nút "Cài đặt", thẻ mở sẵn
+  iPhone; Pixel 7 mở sẵn Android; 0 lỗi console. Rollback: build lại Shop `11dda40`. Ghi nhận Low: Safari iOS 26 phải bấm ⋯ trước Chia sẻ;
+  nút Zalo nổi đè chữ bước 3 ở 320 px (có từ trước).
