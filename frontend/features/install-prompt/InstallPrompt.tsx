@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import Button from "@/components/ui/Button";
 import IconButton from "@/components/ui/IconButton";
 import { PWA_ENABLED } from "@/features/pwa/config";
@@ -24,7 +24,14 @@ import {
   shouldShow,
   type InstallPromptContext,
 } from "./promptRules";
+import {
+  clearInstallPromptReserve,
+  setInstallPromptReserve,
+} from "./reserveScript";
 import s from "./InstallPrompt.module.css";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export const INSTALL_APP_HREF = "/install-app/";
 
@@ -62,7 +69,7 @@ export default function InstallPrompt({
   const [installing, setInstalling] = useState(false);
   const [logoBroken, setLogoBroken] = useState(false);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const recorded = recordVisitOnce();
     setPlatform(detectPlatform());
     setStandalone(isStandalone());
@@ -76,6 +83,7 @@ export default function InstallPrompt({
     const unsubscribe = subscribeInstallEvent(() => {
       setHasInstallEvent(hasDeferredInstallPrompt());
       if (wasAppInstalled()) {
+        clearInstallPromptReserve();
         setStorageState((prev) => ({ ...prev, installed: true }));
       }
     });
@@ -112,7 +120,22 @@ export default function InstallPrompt({
       })
     : null;
 
+  // Đồng bộ thuộc tính chừa chỗ trên <html> khi quyết định không hiện, bấm X hoặc đổi trang phía client (LD-1).
+  useIsomorphicLayoutEffect(() => {
+    if (!PWA_ENABLED || context === "off") {
+      clearInstallPromptReserve();
+      return;
+    }
+    if (!ready) return;
+    if (variant) {
+      setInstallPromptReserve();
+    } else {
+      clearInstallPromptReserve();
+    }
+  }, [context, ready, variant]);
+
   const handleDismiss = useCallback(() => {
+    clearInstallPromptReserve();
     const next = recordPromptDismissed(Date.now());
     setStorageState((prev) => ({
       ...prev,
@@ -130,6 +153,7 @@ export default function InstallPrompt({
       setInstalling(false);
 
       if (outcome === "accepted") {
+        clearInstallPromptReserve();
         const next = recordPromptInstalled();
         setStorageState((prev) => ({ ...prev, installed: next.installed }));
         focusMainContent();
@@ -146,54 +170,58 @@ export default function InstallPrompt({
     router.push(INSTALL_APP_HREF);
   }, [installing, router, variant]);
 
-  if (!variant) return null;
+  if (!PWA_ENABLED || context === "off") return null;
 
   return (
-    <aside
-      role="region"
-      aria-label="Gợi ý cài app"
-      data-testid="install-prompt"
-      data-variant={variant}
-      className={s.bar}
-    >
-      <div className={s.inner}>
-        <span className={s.appMark} aria-hidden="true">
-          {!logoBroken ? (
-            <img
-              src="/brand/icon-192.png"
-              alt=""
-              width={30}
-              height={30}
-              className={s.appMarkImg}
-              onError={() => setLogoBroken(true)}
-            />
-          ) : (
-            <span className={s.appMarkText}>Cá Về</span>
-          )}
-        </span>
+    <div className={s.slot} data-install-slot="">
+      {variant ? (
+        <aside
+          role="region"
+          aria-label="Gợi ý cài app"
+          data-testid="install-prompt"
+          data-variant={variant}
+          className={s.bar}
+        >
+          <div className={s.inner}>
+            <span className={s.appMark} aria-hidden="true">
+              {!logoBroken ? (
+                <img
+                  src="/brand/icon-192.png"
+                  alt=""
+                  width={30}
+                  height={30}
+                  className={s.appMarkImg}
+                  onError={() => setLogoBroken(true)}
+                />
+              ) : (
+                <span className={s.appMarkText}>Cá Về</span>
+              )}
+            </span>
 
-        <p className={s.mainLine}>Cài app Cá Về để lần sau đặt nhanh</p>
+            <p className={s.mainLine}>Cài app Cá Về để lần sau đặt nhanh</p>
 
-        <div className={s.actions}>
-          <Button
-            variant="primary"
-            size="md"
-            shape="pill"
-            className={s.installBtn}
-            disabled={installing}
-            onClick={handleInstallClick}
-          >
-            Cài
-          </Button>
-          <IconButton
-            label="Đóng gợi ý cài app"
-            icon="close"
-            variant="close"
-            iconSize={18}
-            onClick={handleDismiss}
-          />
-        </div>
-      </div>
-    </aside>
+            <div className={s.actions}>
+              <Button
+                variant="primary"
+                size="md"
+                shape="pill"
+                className={s.installBtn}
+                disabled={installing}
+                onClick={handleInstallClick}
+              >
+                Cài
+              </Button>
+              <IconButton
+                label="Đóng gợi ý cài app"
+                icon="close"
+                variant="close"
+                iconSize={18}
+                onClick={handleDismiss}
+              />
+            </div>
+          </div>
+        </aside>
+      ) : null}
+    </div>
   );
 }

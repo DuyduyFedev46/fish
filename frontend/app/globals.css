@@ -88,6 +88,7 @@
   --h-chip: 40px;
   --h-chip-brand: 32px;
   --h-header: 56px;
+  --h-install-bar: calc(var(--h-btn-md) + 2 * var(--space-1) + 1px);
   --h-bottom-nav: 64px;
   --h-buy-bar: 72px;
 
@@ -222,4 +223,11 @@ textarea {
 /* ::backdrop của <dialog> không luôn kế thừa biến từ :root ở trình duyệt cũ; khai lại đúng giá trị token. */
 ::backdrop {
   --overlay: rgba(23, 23, 28, 0.48);
+}
+
+/* Chừa sẵn đúng chiều cao thanh gợi ý cài app trước khi JS React nạp để header không nhảy (LD-1). */
+html[data-install-prompt="reserve"] [data-install-slot]:empty {
+  height: var(--h-install-bar);
+  border-bottom: 1px solid var(--accent-border);
+  background-color: var(--surface-tint);
 }

@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import ts from "typescript";
 
 const root = resolve(fileURLToPath(import.meta.url), "..", "..");
@@ -41,9 +42,16 @@ const promptRulesUrl = toDataUrl(promptRulesJs);
 
 const installStorageUrl = toDataUrl(transpile("features/install-prompt/installStorage.ts"));
 
+const reserveScriptJs = transpile("features/install-prompt/reserveScript.ts")
+  .replace(/["']\.\/browserDetect["']/g, `"${browserDetectUrl}"`)
+  .replace(/["']\.\/installStorage["']/g, `"${installStorageUrl}"`)
+  .replace(/["']\.\/promptRules["']/g, `"${promptRulesUrl}"`);
+const reserveScriptUrl = toDataUrl(reserveScriptJs);
+
 const detect = await import(browserDetectUrl);
 const rules = await import(promptRulesUrl);
 const storage = await import(installStorageUrl);
+const reserve = await import(reserveScriptUrl);
 
 let total = 0;
 let failed = 0;
@@ -364,6 +372,253 @@ const throwingStorage = {
   },
 };
 eq("Storage bị khoá không văng lỗi", storage.recordVisitOnce(throwingStorage, throwingStorage).visits >= 1, true);
+
+// ---------------- 5. Chừa chỗ trước khi JS chạy & so khớp script inline với shouldShow (LD-1) ----------------
+function runInlineReserveScript({
+  pwaEnabled = true,
+  ua = UA.chromeAndroid,
+  maxTouchPoints = 5,
+  standaloneMedia = false,
+  navigatorStandalone = false,
+  pathname = "/",
+  localStorageMap = {},
+  localStorageThrows = false,
+  matchMediaThrows = false,
+  now = T0,
+  presetAttr = null,
+} = {}) {
+  const scriptSource = reserve.buildInstallPromptReserveScript(pwaEnabled);
+  const attrs = new Map();
+  if (presetAttr !== null) {
+    attrs.set(reserve.INSTALL_PROMPT_RESERVE_ATTR, presetAttr);
+  }
+
+  const documentElement = {
+    setAttribute(k, v) {
+      attrs.set(String(k), String(v));
+    },
+    removeAttribute(k) {
+      attrs.delete(String(k));
+    },
+    getAttribute(k) {
+      return attrs.has(String(k)) ? attrs.get(String(k)) : null;
+    },
+  };
+
+  const localStorage = {
+    getItem(k) {
+      if (localStorageThrows) throw new Error("SecurityError");
+      return Object.prototype.hasOwnProperty.call(localStorageMap, k) ? localStorageMap[k] : null;
+    },
+  };
+
+  const windowObj = {
+    navigator: {
+      userAgent: ua,
+      maxTouchPoints,
+      ...(navigatorStandalone ? { standalone: true } : {}),
+    },
+    location: { pathname },
+    localStorage,
+    matchMedia(query) {
+      if (matchMediaThrows) throw new Error("NotSupportedError");
+      return {
+        matches: Boolean(standaloneMedia && String(query).includes("standalone")),
+      };
+    },
+  };
+
+  const sandbox = {
+    window: windowObj,
+    document: { documentElement },
+    Date: { now: () => now },
+    JSON,
+    Array,
+    isFinite,
+  };
+  if (scriptSource) {
+    vm.runInNewContext(scriptSource, sandbox);
+  }
+  return documentElement.getAttribute(reserve.INSTALL_PROMPT_RESERVE_ATTR) === reserve.INSTALL_PROMPT_RESERVE_VALUE;
+}
+
+function checkReserveMatchesShouldShow(label, opts) {
+  const {
+    pwaEnabled = true,
+    ua = UA.chromeAndroid,
+    maxTouchPoints = 5,
+    standaloneMedia = false,
+    navigatorStandalone = false,
+    pathname = "/",
+    promptStateRaw = null,
+    appLaunchedRaw = null,
+    now = T0,
+    hasInstallEvent = false,
+  } = opts;
+
+  const standalone = Boolean(standaloneMedia || navigatorStandalone);
+  const parsed = storage.parsePromptState(promptStateRaw);
+  const installed = parsed.installed || appLaunchedRaw === "1";
+  const platform = detect.detectPlatform(ua, maxTouchPoints);
+
+  const expectedShow =
+    rules.shouldShow({
+      platform,
+      standalone,
+      pwaEnabled,
+      hasInstallEvent,
+      visits: parsed.visits,
+      dismissedAt: parsed.dismissed_at,
+      installed,
+      context: "default",
+      pathname,
+      now,
+    }) !== null;
+
+  const gotPure = reserve.shouldReserveInstallPrompt({
+    pwaEnabled,
+    userAgent: ua,
+    maxTouchPoints,
+    standalone,
+    pathname,
+    rawPromptStorage: promptStateRaw,
+    rawAppLaunchedStorage: appLaunchedRaw,
+    now,
+  });
+
+  const localStorageMap = {};
+  if (promptStateRaw !== null) localStorageMap[storage.INSTALL_PROMPT_STORAGE_KEY] = promptStateRaw;
+  if (appLaunchedRaw !== null) localStorageMap[reserve.APP_LAUNCHED_STORAGE_KEY] = appLaunchedRaw;
+
+  const gotInline = runInlineReserveScript({
+    pwaEnabled,
+    ua,
+    maxTouchPoints,
+    standaloneMedia,
+    navigatorStandalone,
+    pathname,
+    localStorageMap,
+    now,
+    // Đặt sẵn thuộc tính từ trang trước để kiểm cả nhánh gỡ thuộc tính khi không đủ điều kiện.
+    presetAttr: reserve.INSTALL_PROMPT_RESERVE_VALUE,
+  });
+
+  eq(`LD-1 hàm thuần khớp shouldShow (${label})`, gotPure, expectedShow);
+  if (pwaEnabled) {
+    eq(`LD-1 script inline khớp shouldShow (${label})`, gotInline, expectedShow);
+  }
+}
+
+eq("LD-1 tắt cờ PWA -> không sinh script inline", reserve.buildInstallPromptReserveScript(false), "");
+checkReserveMatchesShouldShow("tắt cờ PWA", { pwaEnabled: false });
+
+// Đối chiếu toàn bộ bảng User-Agent với shouldShow (có và không có sự kiện cài)
+const uaCases = [
+  ["Chrome Android (có sự kiện)", UA.chromeAndroid, 5, true],
+  ["Chrome Android (chưa có sự kiện)", UA.chromeAndroid, 5, false],
+  ["Edge Android", UA.edgeAndroid, 5, true],
+  ["Samsung Internet", UA.samsungAndroid, 5, true],
+  ["Samsung chế độ máy tính", UA.samsungDesktopMode, 5, false],
+  ["Firefox Android", UA.firefoxAndroid, 5, false],
+  ["Android tablet", UA.androidTablet, 5, false],
+  ["Safari iPhone", UA.safariIphone, 5, false],
+  ["Chrome iPhone", UA.chromeIphone, 5, false],
+  ["Firefox iPhone", UA.firefoxIphone, 5, false],
+  ["Cốc Cốc iPhone", UA.coccocIphone, 5, false],
+  ["iPad cổ điển", UA.ipadClassic, 5, false],
+  ["iPad báo Macintosh có cảm ứng", UA.ipadDesktopUa, 5, false],
+  ["Mac để bàn 0 điểm chạm", UA.ipadDesktopUa, 0, true],
+  ["Zalo Android", UA.zaloAndroid, 5, false],
+  ["Zalo iOS", UA.zaloIos, 5, false],
+  ["Facebook iOS", UA.facebookIos, 5, false],
+  ["Facebook Android", UA.facebookAndroid, 5, false],
+  ["Messenger Android", UA.messengerAndroid, 5, false],
+  ["Instagram iOS", UA.instagramIos, 5, false],
+  ["Chrome Mac", UA.chromeDesktopMac, 0, true],
+  ["Chrome Windows", UA.chromeDesktopWin, 0, true],
+  ["Firefox Linux", UA.firefoxDesktopLinux, 0, false],
+  ["KaiOS lạ", UA.unknownMobile, 1, false],
+  ["Bot lạ", UA.unknownBot, 0, false],
+  ["UA rỗng", "", 0, false],
+];
+for (const [label, ua, tp, hasEv] of uaCases) {
+  checkReserveMatchesShouldShow(`UA ${label}`, { ua, maxTouchPoints: tp, hasInstallEvent: hasEv });
+}
+
+// Đối chiếu mọi đường dẫn cho phép & nơi cấm
+for (const pathname of [
+  "/",
+  "/shop/",
+  "/shop",
+  "/shop/item/",
+  "/shop/item/?code=CA01",
+  "/blog/",
+  "/blog",
+  "/about/",
+  "/about",
+  "/pages/",
+  "/pages/?slug=terms",
+  "/shop/cart/",
+  "/shop/cart",
+  "/shop/checkout/",
+  "/shop/checkout",
+  "/shop/orders/",
+  "/shop/orders/?code=SO26122001",
+  "/install-app/",
+  "/install-app",
+]) {
+  checkReserveMatchesShouldShow(`path ${pathname}`, { pathname });
+}
+
+// Đối chiếu standalone, đã cài, từng mở như app và các mốc 7 ngày bấm X
+checkReserveMatchesShouldShow("display-mode standalone", { standaloneMedia: true });
+checkReserveMatchesShouldShow("iOS navigator.standalone", { ua: UA.safariIphone, navigatorStandalone: true });
+checkReserveMatchesShouldShow("installed=true trong storage", {
+  promptStateRaw: JSON.stringify({ visits: 2, dismissed_at: null, installed: true }),
+});
+checkReserveMatchesShouldShow("từng mở app shop_app_launched_v1=1", { appLaunchedRaw: "1" });
+checkReserveMatchesShouldShow("vừa bấm X", {
+  promptStateRaw: JSON.stringify({ visits: 1, dismissed_at: T0, installed: false }),
+  now: T0,
+});
+checkReserveMatchesShouldShow("bấm X ngày thứ 6", {
+  promptStateRaw: JSON.stringify({ visits: 1, dismissed_at: T0, installed: false }),
+  now: T0 + 6 * DAY,
+});
+checkReserveMatchesShouldShow("bấm X sát 7 ngày thiếu 1 giây", {
+  promptStateRaw: JSON.stringify({ visits: 1, dismissed_at: T0, installed: false }),
+  now: T0 + 7 * DAY - 1000,
+});
+checkReserveMatchesShouldShow("bấm X đủ 7 ngày", {
+  promptStateRaw: JSON.stringify({ visits: 1, dismissed_at: T0, installed: false }),
+  now: T0 + 7 * DAY,
+});
+checkReserveMatchesShouldShow("bấm X ngày thứ 8", {
+  promptStateRaw: JSON.stringify({ visits: 1, dismissed_at: T0, installed: false }),
+  now: T0 + 8 * DAY,
+});
+checkReserveMatchesShouldShow("JSON hỏng trong storage", {
+  promptStateRaw: "{hỏng",
+});
+checkReserveMatchesShouldShow("mảng JSON lạ trong storage", {
+  promptStateRaw: "[1,2,3]",
+});
+
+eq(
+  "LD-1 script inline chịu được localStorage bị khoá (SecurityError) và matchMedia lỗi",
+  runInlineReserveScript({ localStorageThrows: true, matchMediaThrows: true, ua: UA.safariIphone, pathname: "/" }),
+  true
+);
+eq(
+  "LD-1 script inline gỡ thuộc tính đặt sẵn khi localStorage khoá nhưng đang ở trang cấm /shop/cart/",
+  runInlineReserveScript({
+    localStorageThrows: true,
+    ua: UA.safariIphone,
+    pathname: "/shop/cart/",
+    presetAttr: reserve.INSTALL_PROMPT_RESERVE_VALUE,
+  }),
+  false
+);
 
 console.log(`test-install-prompt: ${total - failed}/${total} đạt`);
 process.exit(failed ? 1 : 0);

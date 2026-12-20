@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/CartContext";
 import { ToastProvider } from "@/components/ui/Toast";
+import { buildInstallPromptReserveScript } from "@/features/install-prompt/reserveScript";
 import { APP_SHORT_NAME, MANIFEST_HREF, PWA_ENABLED, THEME_COLOR } from "@/features/pwa/config";
 import PwaRegister from "@/features/pwa/PwaRegister";
 import { DEFAULT_OPEN_GRAPH_IMAGES, SITE_METADATA_BASE } from "@/lib/siteUrl";
@@ -53,14 +54,19 @@ export const viewport: Viewport = {
   themeColor: THEME_COLOR,
 };
 
+const INSTALL_PROMPT_RESERVE_SCRIPT = buildInstallPromptReserveScript(PWA_ENABLED);
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi" className={inter.variable}>
+    <html lang="vi" className={inter.variable} suppressHydrationWarning>
       <body>
+        {PWA_ENABLED ? (
+          <script dangerouslySetInnerHTML={{ __html: INSTALL_PROMPT_RESERVE_SCRIPT }} />
+        ) : null}
         <PwaRegister />
         <CartProvider>
           <ToastProvider>{children}</ToastProvider>
