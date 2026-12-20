@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { enrichMockOrderDetail, mockOrderDetailApi } from "./api";
 import {
   BLOCKED_CANCEL_BOOKED,
   BLOCKED_CANCEL_DELIVERING,
   confirmPaymentToast,
   customerLinkHref,
   effectiveOrderStatus,
+  hasOrderPromotionLines,
   holdInfo,
   orderActionPlan,
   ORDER_STEPS,
+  orderLinePricing,
   orderPath,
+  orderRowBatchText,
+  orderRowQuantityText,
   orderStepKey,
   refundSummaryLine,
   orderTimeline,
@@ -18,6 +23,7 @@ import {
   refundActionPlan,
   refundPath,
   refundTimeline,
+  type OrderDetailView,
 } from "./orderDetailModel";
 
 const plan = (status: string, actions: string[], extra: { deliveryStatus?: string | null; canCancel?: boolean; canViewAudit?: boolean } = {}) =>
@@ -235,5 +241,122 @@ describe("refundSummaryLine (W37 S7-AC5)", () => {
     expect(refundSummaryLine({ refunded_amount: "0", pending_amount: "100000" })).toBe("Chờ hoàn tiền 100.000 đ");
     expect(refundSummaryLine({ refunded_amount: "0", pending_amount: "0" })).toBeNull();
     expect(refundSummaryLine(undefined)).toBeNull();
+  });
+});
+
+describe("orderLinePricing & đơn vị dòng đơn (CR-8-AC9, CR-10-AC2, BR-DM-37, BR-DM-43)", () => {
+  it("CR-8-AC9: dòng có list_unit_price > unit_price hiện giá khuyến mãi, giá niêm yết và 'Khuyến mãi −50.000 đ/kg'", () => {
+    const view = orderLinePricing({ unit_price: "150000", list_unit_price: "200000" });
+    expect(view).toEqual({
+      unit: "kg",
+      hasPromotion: true,
+      unitPriceText: "150.000 đ",
+      listUnitPriceText: "200.000 đ",
+      promotionLabel: "Khuyến mãi −50.000 đ/kg",
+    });
+  });
+
+  it("CR-8-AC9: đơn cũ (list_unit_price null hoặc thiếu) hiện như hiện nay, không có giá niêm yết hay nhãn khuyến mãi", () => {
+    expect(orderLinePricing({ unit_price: "270000", list_unit_price: null })).toEqual({
+      unit: "kg",
+      hasPromotion: false,
+      unitPriceText: "270.000 đ",
+      listUnitPriceText: null,
+      promotionLabel: null,
+    });
+    expect(orderLinePricing({ unit_price: "270000" })).toEqual({
+      unit: "kg",
+      hasPromotion: false,
+      unitPriceText: "270.000 đ",
+      listUnitPriceText: null,
+      promotionLabel: null,
+    });
+    expect(hasOrderPromotionLines([{ unit_price: "270000", list_unit_price: null }])).toBe(false);
+  });
+
+  it("ngoài đường thuận: list_unit_price bằng hoặc thấp hơn unit_price, rỗng hoặc sai dạng -> không coi là khuyến mãi", () => {
+    for (const bad of ["200000", "180000", "", "   ", "-50000", "abc"] as const) {
+      const view = orderLinePricing({ unit_price: "200000", list_unit_price: bad });
+      expect(view.hasPromotion).toBe(false);
+      expect(view.listUnitPriceText).toBeNull();
+      expect(view.promotionLabel).toBeNull();
+    }
+    expect(hasOrderPromotionLines([{ unit_price: "200000", list_unit_price: "200000" }])).toBe(false);
+  });
+
+  it("đơn trộn 1 món khuyến mãi và 1 món giá niêm yết: bật cột khuyến mãi, chỉ dòng giảm mới có nhãn", () => {
+    const lines = [
+      { unit_price: "150000", list_unit_price: "200000", unit: "kg" },
+      { unit_price: "260000", list_unit_price: "260000", unit: "kg" },
+    ];
+    expect(hasOrderPromotionLines(lines)).toBe(true);
+    expect(orderLinePricing(lines[0]).promotionLabel).toBe("Khuyến mãi −50.000 đ/kg");
+    expect(orderLinePricing(lines[1]).promotionLabel).toBeNull();
+    expect(orderLinePricing(lines[1]).listUnitPriceText).toBeNull();
+  });
+
+  it("02b §6.2 & CR-10-AC2 (BR-DM-43): đơn vị 'hũ' / 'combo' định dạng đúng giá, mức giảm, số lượng và lô thành phần", () => {
+    expect(orderLinePricing({ unit_price: "150000", list_unit_price: "180000", unit: "hũ" })).toEqual({
+      unit: "hũ",
+      hasPromotion: true,
+      unitPriceText: "150.000 đ/hũ",
+      listUnitPriceText: "180.000 đ/hũ",
+      promotionLabel: "Khuyến mãi −30.000 đ/hũ",
+    });
+    expect(orderLinePricing({ unit_price: "180000", list_unit_price: "180000", unit: "hũ" })).toEqual({
+      unit: "hũ",
+      hasPromotion: false,
+      unitPriceText: "180.000 đ/hũ",
+      listUnitPriceText: null,
+      promotionLabel: null,
+    });
+    // Số lượng: đơn vị "hũ" hiện "2 hũ" ở dòng đầu (dù phân bổ kho là 1 kg thành phần), dòng lô phụ để trống tránh cộng trùng.
+    expect(orderRowQuantityText({ lineQty: "2.000", unit: "hũ", allocQtyKg: "1.000", first: true })).toBe("2 hũ");
+    expect(orderRowQuantityText({ lineQty: "2.000", unit: "hũ", allocQtyKg: "0.500", first: false })).toBe("");
+    // Đơn vị kg (hoặc thiếu unit) giữ nguyên số kg theo từng lô xuất.
+    expect(orderRowQuantityText({ lineQty: "2.000", unit: "kg", allocQtyKg: "0.500", first: true })).toBe("0,5 kg");
+    expect(orderRowQuantityText({ lineQty: "2.000", allocQtyKg: "1.500", first: false })).toBe("1,5 kg");
+    expect(orderRowQuantityText({ lineQty: "2.000", first: true })).toBe("2 kg");
+    // Cột Lô: đơn vị khác kg ghi kèm số kg rút từ lô thành phần; kg giữ nguyên mã lô.
+    expect(orderRowBatchText({ batchId: "CA-HOI-NT-01", allocQtyKg: "1.000", unit: "hũ" })).toBe("CA-HOI-NT-01 (1 kg)");
+    expect(orderRowBatchText({ batchId: "TOM-SU-1-260920-AB12C", allocQtyKg: "2.000", unit: "kg" })).toBe("TOM-SU-1-260920-AB12C");
+    expect(orderRowBatchText({ batchId: null, allocQtyKg: null, unit: "hũ" })).toBe("—");
+  });
+
+  it("mock theo 02b §3.8: Chủ và Quản lý đều thấy list_unit_price trên đơn khuyến mãi, Quản lý không lộ unit_cost, đơn cũ list_unit_price = null", async () => {
+    const tokenFor = (username: string) => `mock-token-${username}-${Date.now() + 60_000}`;
+    const ownerRes = await mockOrderDetailApi({ method: "GET", path: "/api/sales/orders/105/", token: tokenFor("loc") });
+    const managerRes = await mockOrderDetailApi({ method: "GET", path: "/api/sales/orders/105/", token: tokenFor("ql1") });
+    expect(ownerRes.status).toBe(200);
+    expect(managerRes.status).toBe(200);
+    const ownerBody = ownerRes.body as OrderDetailView;
+    const managerBody = managerRes.body as OrderDetailView;
+    expect(hasOrderPromotionLines(ownerBody.lines)).toBe(true);
+    expect(orderLinePricing(ownerBody.lines[0]).promotionLabel).toBe("Khuyến mãi −50.000 đ/kg");
+    expect(orderLinePricing(managerBody.lines[0]).promotionLabel).toBe("Khuyến mãi −50.000 đ/kg");
+    // Bất biến 1: Quản lý xem chi tiết đơn có khuyến mãi vẫn tuyệt đối không có khoá unit_cost.
+    expect(managerBody.allocations.length).toBeGreaterThan(0);
+    expect(managerBody.allocations.every((a) => !("unit_cost" in a))).toBe(true);
+
+    // Đơn mới không khuyến mãi (101): list_unit_price === unit_price -> hiện như hiện nay.
+    const regularRes = await mockOrderDetailApi({ method: "GET", path: "/api/sales/orders/101/", token: tokenFor("loc") });
+    const regularBody = regularRes.body as OrderDetailView;
+    expect(regularBody.lines[0].list_unit_price).toBe(regularBody.lines[0].unit_price);
+    expect(hasOrderPromotionLines(regularBody.lines)).toBe(false);
+
+    // Đơn cũ trước migration (112): list_unit_price = null -> hiện như hiện nay.
+    const legacyRes = await mockOrderDetailApi({ method: "GET", path: "/api/sales/orders/112/", token: tokenFor("loc") });
+    const legacyBody = legacyRes.body as OrderDetailView;
+    expect(legacyBody.lines.every((l) => l.list_unit_price === null)).toBe(true);
+    expect(hasOrderPromotionLines(legacyBody.lines)).toBe(false);
+
+    // Dữ liệu đã có sẵn list_unit_price / unit từ BE hoặc mock thì giữ nguyên, không ghi đè.
+    const preserved = enrichMockOrderDetail({
+      ...regularBody,
+      id: 105,
+      lines: [{ ...regularBody.lines[0], unit_price: "150000", list_unit_price: "180000", unit: "hũ" } as OrderDetailView["lines"][number]],
+    });
+    expect(preserved.lines[0].list_unit_price).toBe("180000");
+    expect(preserved.lines[0].unit).toBe("hũ");
   });
 });

@@ -1151,3 +1151,153 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 - **Việc còn lại cho lô sau (`D-BE`) và điều phối viên:**
   - Lô `D-BE`: thêm khoá `availability` (`"available"` / `"coming_soon"`) và đơn vị hiển thị `display_unit` trên `shop_api.py`, `ItemSerializer`, `OrderLineSerializer.unit`, đồng thời nâng kiểm thử tập khoá món `GET /api/shop/catalog/` từ **16 → 17 khoá** (hàm `selling_price` của lô `C-BE` đã trả sẵn `None` cho món `COMING_SOON` nên `create_order` và `vouchers/check` đã chặn sẵn ở máy chủ).
   - Gộp `C-BE` lên `main` sau `B-BE` (theo `02c` dòng 57) để e2e lô `C-SHOP` tạo kỳ khuyến mãi qua API ERP `/api/catalog/item-promotions/`.
+
+## Lô C-ERP — Chi tiết đơn ERP hiện giá khuyến mãi, giá niêm yết và mức giảm theo đơn vị (`CR-8-AC9` Should)
+
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-8-AC9 (Should)**, hỗ trợ sẵn trường `unit` theo `02b` §3.8 & §6.2 / **CR-10-AC2** (`BR-DM-37`, `BR-DM-43`).
+
+### 1. Đã làm gì
+
+- **TDD (đỏ trước, xanh sau):** viết 6 nhóm ca kiểm thử thuần trong `erp-console/features/orders/orderDetailModel.test.ts` (xác nhận chạy đỏ 4 lỗi `AssertionError` trước khi viết logic), bao phủ:
+  - Dòng có `list_unit_price > unit_price` (ví dụ `150000` vs `200000`) trả đủ giá bán `"150.000 đ"`, giá niêm yết `"200.000 đ"` và nhãn `"Khuyến mãi −50.000 đ/kg"` (dấu trừ chuẩn Unicode `U+2212` `−` theo `02-stories.md:374` và `02b:446`).
+  - Đơn cũ (`list_unit_price` là `null` hoặc thiếu khoá) và dòng bán đúng giá niêm yết (`list_unit_price === unit_price`) không bật cờ khuyến mãi, giữ hiển thị y hệt hiện nay.
+  - Ca ngoài đường thuận: `list_unit_price <= unit_price`, chuỗi rỗng/khoảng trắng, số âm, chuỗi rác đều không coi là khuyến mãi.
+  - Đơn trộn (1 dòng khuyến mãi + 1 dòng giá thường): bảng bật cột khuyến mãi ở cấp đơn, chỉ dòng có `list_unit_price > unit_price` mới hiện giá niêm yết gạch ngang và nhãn `"Khuyến mãi −…"`, dòng còn lại hiện `"—"`.
+  - Hỗ trợ đơn vị chụp trên dòng đơn (`unit`: `"kg"`, `"hũ"`, `"combo"` theo `02b` §3.8 & §6.2, `CR-10-AC2`): định dạng `"150.000 đ/hũ"`, `"180.000 đ/hũ"`, `"Khuyến mãi −30.000 đ/hũ"`, số lượng `"2 hũ"` ở dòng đầu (dòng lô phụ để trống tránh cộng trùng), và cột Lô ghi kèm số kg rút từ lô thành phần `"CA-HOI-NT-01 (1 kg)"` (đơn vị `"kg"` giữ nguyên mã lô).
+  - Kiểm mock theo vai Chủ (`loc`) và Quản lý (`ql1`): cả hai đều thấy `list_unit_price` và mức giảm khuyến mãi trên đơn mẫu `105`; Quản lý tuyệt đối không có khoá `unit_cost` trong `allocations` (bất biến 1); đơn thường `101` có `list_unit_price === unit_price`; đơn cũ `112` có `list_unit_price === null`.
+- **Mô hình thuần (`erp-console/features/orders/orderDetailModel.ts`):**
+  - Khai báo `OrderLineWithPricing`, `OrderDetailView`, `OrderLinePricingView` mở rộng từ `OrderLine` / `OrderDetail` (tương thích ngược hoàn toàn mà không đụng `types.ts`).
+  - Hiện thực `normalizeLineUnit`, `orderLinePricing`, `hasOrderPromotionLines`, `orderRowQuantityText`, `orderRowBatchText` (mọi định dạng tiền/số lượng đi qua `vnd()` và `kg()` của `shared/lib/format.ts`, tuân thủ SR-25 `noLocalTime.test.ts`).
+- **Tầng API & mock (`erp-console/features/orders/api.ts`):**
+  - Hiện thực `enrichMockOrderDetail` và `mockOrderDetailApi` bọc `mockOrdersApi` bên trong `getOrder` khi `NEXT_PUBLIC_USE_MOCK === "1"` theo `02b` §3.8: đơn mẫu `102`, `105` có dòng đầu bán theo khuyến mãi (`list_unit_price = unit_price + 50.000`), đơn `101` bán giá niêm yết (`list_unit_price = unit_price`), các đơn cũ khác `list_unit_price = null`, dòng đã có sẵn `list_unit_price`/`unit` được giữ nguyên. Khi `NEXT_PUBLIC_USE_MOCK=0`, `getOrder` gọi thẳng `GET /api/sales/orders/{id}/` của backend.
+- **Giao diện & CSS (`erp-console/features/orders/components/OrderDetailScreen.tsx`, `erp-console/features/orders/orders.module.css`):**
+  - Bảng `"Hàng & phân bổ lô"` chỉ thêm 2 cột `"Giá niêm yết"` (gạch ngang màu `--ink-3`, `tabular-nums`) và `"Khuyến mãi"` (nhãn nền `--good-soft`, chữ `--good`, `tabular-nums`, phần số tiền và đơn vị bọc `.nowrap`) khi `hasOrderPromotionLines(o.lines)` là `true`; đơn cũ hoặc đơn không có dòng khuyến mãi giữ nguyên đúng 7 cột như hiện nay.
+  - Giữ `<DataTable>` làm con trực tiếp của `<Section flush className={hasPromotion ? s.promotionSection : undefined}>` để không lồng khung thẻ (`.flush > :global(.lt-card)`), mỗi `<td>` chỉ chứa đúng một giá trị không xuống dòng (`UI-RULES.md` §1.1), chỉ dùng token `DESIGN.md` / `tokens.css` (0 mã màu hex cứng).
+  - Đã bật bản xuất tĩnh tạm trên cổng ngẫu nhiên ngoài 8000/3000/3100 để kiểm giao diện thật bằng Playwright ở 1280px & 360px × sáng/tối × Chủ (`loc`) & Quản lý (`ql1`): không tràn ngang (`scrollWidth <= viewportWidth`), mọi con số tiền và tiêu đề cột hiển thị trọn vẹn không cắt `"…"`, Quản lý không thấy cột/khoá `Giá vốn`.
+
+### 2. Giả định & đối chiếu thiết kế
+
+- **Lệch thiết kế:** Không.
+- Vì `erp-console/features/orders/{types.ts, mock.ts, messages.ts}` nằm trong nhóm tệp khoá của lô C-ERP, kiểu mở rộng `OrderLineWithPricing` / `OrderDetailView` được đặt tại `orderDetailModel.ts` và lớp làm giàu dữ liệu giả đặt tại `api.ts` (`mockOrderDetailApi`), vẫn khớp 1–1 khoá `list_unit_price` và `unit` của `OrderLineSerializer` ở `02b` §3.8.
+- Tách `"Giá niêm yết"` và `"Khuyến mãi"` thành cột có điều kiện thay vì gộp nhiều dòng trong một ô `<td>` để tuân thủ `doc/design/erp/UI-RULES.md` §1.1 (*"Mỗi ô / mỗi trường chỉ một giá trị"*) và không chạm vào cột `"Giảm giá"` vốn dành cho mã giảm giá / quy tắc giá theo sản lượng (`CR-9`).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- **Trong repo:**
+  - `backend/apps/sales/orders/serializers.py:83-102` (`OrderLineSerializer`, `AllocationSerializer`)
+  - `erp-console/features/orders/types.ts:46, 57, 135` (`OrderLine`, `OrderAllocation`, `OrderDetail`)
+  - `erp-console/features/orders/mock.ts:788, 1102` (`detail`, `mockOrdersApi`)
+  - `erp-console/shared/lib/http.ts:47, 55, 59, 208, 306` (`MockRequest`, `MockResponse`, `MockHandler`, `apiFetch`, `loadErrorText`)
+  - `erp-console/shared/lib/format.ts:5, 13, 19, 53` (`money`, `vnd`, `kg`, `dateTime`)
+  - `erp-console/shared/lib/enums.ts:19, 345` (`ENUMS`, `enumOf`)
+  - `erp-console/shared/lib/nav.ts:90, 627` (`PERM`, `canView`)
+  - `erp-console/shared/ui/list/DataTable.tsx:13, 112` (`Column`, `DataTable`)
+  - `erp-console/shared/ui/detail/Section.tsx:18` (`Section`) & `erp-console/shared/ui/detail/Section.module.css:9-12` (`.flush > :global(.lt-card)`)
+- **Thư viện ngoài (`erp-console/node_modules/`):**
+  - `react` (`erp-console/node_modules/@types/react/index.d.ts`): `useState` (`:1883`), `useRef` (`:1993`), `useEffect` (`:2045`), `useMemo` (`:2077`)
+  - `next/link` (`erp-console/node_modules/next/dist/client/link.d.ts`): `Link` (`:100`)
+  - `next/navigation` (`erp-console/node_modules/next/dist/client/components/navigation.d.ts`): `useRouter` (`:62`)
+  - `vitest` (`erp-console/node_modules/vitest/dist/index.d.ts`): `expect` (`:84`, `:1074`), `describe` (`:978`), `it` (`:1001`)
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd erp-console && npm ci`:
+```text
+added 204 packages, and audited 205 packages in 11s
+
+81 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+```
+
+- `cd erp-console && npx tsc --noEmit`:
+```text
+(exit code 0, 0 dòng lỗi)
+```
+
+- `cd erp-console && npm test`:
+```text
+   ✓ SR-AIS-03: lưu không làm mất cấu hình nhóm (6)
+     ✓ nền: nhóm Thu mua OFF làm mọi lệnh của nhóm OFF 755ms
+     ✓ đổi 1 lệnh rồi lưu bằng buildMyConfigPayload: mọi lệnh khác giữ nguyên mức, nhóm vẫn OFF 1261ms
+     ✓ không đổi gì rồi lưu: không lệnh nào đổi mức (đặc biệt không OFF -> C/A) 1262ms
+     ✓ ghi lại đủ cả nhóm chưa cấu hình: giá trị gửi bằng đúng giá trị mặc định nên mức không đổi 760ms
+     ✓ tái hiện lỗi cũ: lưu KHÔNG kèm groups thì BE đặt lại group_levels = {} và lệnh OFF thành C 1268ms
+   ✓ B1: ô ngưỡng theo cờ supports_limits, không theo việc limits đang có khoá (5)
+     ✓ xoá cả hai ô rồi lưu qua mock: BE trả limits null nhưng supports_limits vẫn true nên ô còn để nhập lại 506ms
+   ✓ B2: thông báo lỗi lưu nêu rõ lệnh nào (5)
+     ✓ qua mock thật: lệnh ngoài quyền gửi lên -> 400 BR-AI-19, thông báo nêu id lệnh sai (mock trải errors như BE) 506ms
+
+ Test Files  123 passed (123)
+      Tests  1418 passed (1418)
+   Start at  01:19:44
+   Duration  8.20s (tests 63%, import 23%, transform 9%, worker 4%)
+
+    Isolate  123 workers spawned · ~128ms startup each (spawn + environment, per file)
+             at least ~2.12s faster with isolate: false — reuses workers across files instead of one per file
+```
+
+- `cd erp-console && npx vitest run features/orders/orderDetailModel.test.ts`:
+```text
+   ✓ confirmPaymentToast (3)
+     ✓ PAID = thành công, không có địa chỉ trong câu 0ms
+     ✓ thiếu / mồ côi / trùng = cảnh báo 0ms
+     ✓ chuyển thừa ghi thêm số thừa 0ms
+   ✓ refundSummaryLine (W37 S7-AC5) (1)
+     ✓ đủ hai phần, bỏ phần bằng 0, bỏ cả dòng khi 0/0 hoặc thiếu khoá 0ms
+   ✓ orderLinePricing & đơn vị dòng đơn (CR-8-AC9, CR-10-AC2, BR-DM-37, BR-DM-43) (6)
+     ✓ CR-8-AC9: dòng có list_unit_price > unit_price hiện giá khuyến mãi, giá niêm yết và 'Khuyến mãi −50.000 đ/kg' 0ms
+     ✓ CR-8-AC9: đơn cũ (list_unit_price null hoặc thiếu) hiện như hiện nay, không có giá niêm yết hay nhãn khuyến mãi 0ms
+     ✓ ngoài đường thuận: list_unit_price bằng hoặc thấp hơn unit_price, rỗng hoặc sai dạng -> không coi là khuyến mãi 0ms
+     ✓ đơn trộn 1 món khuyến mãi và 1 món giá niêm yết: bật cột khuyến mãi, chỉ dòng giảm mới có nhãn 0ms
+     ✓ 02b §6.2 & CR-10-AC2 (BR-DM-43): đơn vị 'hũ' / 'combo' định dạng đúng giá, mức giảm, số lượng và lô thành phần 0ms
+     ✓ mock theo 02b §3.8: Chủ và Quản lý đều thấy list_unit_price trên đơn khuyến mãi, Quản lý không lộ unit_cost, đơn cũ list_unit_price = null 4ms
+
+ Test Files  1 passed (1)
+      Tests  37 passed (37)
+   Start at  01:20:07
+   Duration  224ms (import 53%, transform 36%, tests 9%, worker 3%)
+```
+
+- `cd erp-console && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build`:
+```text
+├ ○ /purchasing/new                      12.9 kB         137 kB
+├ ○ /reports                             11.7 kB         132 kB
+├ ○ /returns                             2.73 kB         138 kB
+├ ○ /returns/detail                      7.12 kB         149 kB
+├ ○ /set-password                        2.84 kB         116 kB
+├ ○ /staff                               8.96 kB         143 kB
+├ ○ /staff/detail                        7.09 kB         148 kB
+├ ○ /stocktake                           9.62 kB         130 kB
+├ ○ /stocktake/detail                    9.81 kB         146 kB
+├ ○ /stocktake/edit                        141 B         131 kB
+├ ○ /stocktake/new                         143 B         131 kB
+├ ○ /suppliers                           9.68 kB         135 kB
+├ ○ /suppliers/detail                    5.28 kB         150 kB
+├ ○ /vouchers                            6.77 kB         147 kB
+├ ○ /vouchers/edit                         205 B         148 kB
+└ ○ /vouchers/new                          205 B         148 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/1255-1886d13c927fe969.js      46.4 kB
+  ├ chunks/4bd1b696-100b9d70ed4e49c1.js  54.2 kB
+  └ other shared chunks (total)          2.81 kB
+
+○  (Static)  prerendered as static content
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Còn lại gì & phối hợp khi gộp
+
+- Khi điều phối viên gộp `C-ERP` cùng `C-BE` và `D-BE`, `GET /api/sales/orders/{id}/` thật (`NEXT_PUBLIC_USE_MOCK=0`) trả `list_unit_price` và `unit` trên từng phần tử `lines` đúng tên khoá `OrderLineWithPricing` đã nối sẵn; điều phối viên chạy E2E trên cổng 8000/3000/3100 theo quy định của `02c`.
+- Câu hỏi mở 🔴: Không.

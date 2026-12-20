@@ -3,7 +3,7 @@
 // này chỉ quyết định nút nào là nút chính và mục nào hiện mờ kèm lý do (bảng 1 và 2 của ERP-D2c).
 
 import { ENUMS, enumOf } from "@/shared/lib/enums";
-import { vnd } from "@/shared/lib/format";
+import { kg, vnd } from "@/shared/lib/format";
 import type { PathStep } from "@/shared/ui/detail/StatusPath";
 import type { TimelineEntry } from "@/shared/ui/detail/Timeline";
 import { ORDERS_MSG as M } from "./messages";
@@ -11,6 +11,7 @@ import type {
   ConfirmPaymentResult,
   OrderAction,
   OrderDetail,
+  OrderLine,
   OrderTimelineEntry,
   PaymentAction,
   PaymentQueueItem,
@@ -256,4 +257,117 @@ export function confirmPaymentToast(r: ConfirmPaymentResult, code: string): { ki
   if (r.result === "UNDERPAID") return { kind: "warn", message: M.resultUnder(r.paid_total ?? "0", r.missing ?? "0") + extra };
   if (r.result === "ORPHAN") return { kind: "warn", message: M.resultOrphan };
   return { kind: "warn", message: M.resultOther(enumOf(ENUMS.salesOrderStatus, r.order_status).label) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Giá niêm yết lúc đặt, mức giảm khuyến mãi và đơn vị đã chụp trên dòng đơn (CR-8-AC9, CR-10-AC2, 02b §3.8 & §6.2)
+
+export type OrderLineWithPricing = OrderLine & {
+  /** Giá niêm yết một đơn vị lúc đặt (chuỗi đồng); `null` cho đơn cũ trước migration 0025, `undefined` khi BE cũ chưa trả. */
+  list_unit_price?: string | null;
+  /** Đơn vị bán đã chụp trên dòng đơn ("kg", "combo", "hũ"…); thiếu hoặc rỗng thì mặc định "kg". */
+  unit?: string | null;
+};
+
+export type OrderDetailView = Omit<OrderDetail, "lines"> & {
+  lines: OrderLineWithPricing[];
+};
+
+export type OrderLinePricingView = {
+  unit: string;
+  hasPromotion: boolean;
+  unitPriceText: string;
+  listUnitPriceText: string | null;
+  promotionLabel: string | null;
+};
+
+const NON_NEGATIVE_MONEY_RE = /^\d+(?:\.\d+)?$/;
+
+export function normalizeLineUnit(unit: string | null | undefined): string {
+  const trimmed = (unit ?? "").trim();
+  return trimmed || "kg";
+}
+
+function parseMoneyWholeVnd(value: string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  if (!trimmed || !NON_NEGATIVE_MONEY_RE.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.round(parsed);
+}
+
+function formatPriceForUnit(amount: string | number | null | undefined, unit: string): string {
+  const base = vnd(amount);
+  if (base === "—") return base;
+  return unit === "kg" ? base : `${base}/${unit}`;
+}
+
+function formatLineQuantity(value: string | number | null | undefined, unit: string): string {
+  const formattedKg = kg(value);
+  if (unit === "kg" || formattedKg === "—") return formattedKg;
+  return `${formattedKg.slice(0, -3)} ${unit}`;
+}
+
+/**
+ * CR-8-AC9 & 02b §6.2: chỉ coi dòng có khuyến mãi khi `list_unit_price > unit_price`.
+ * Đơn cũ (`list_unit_price` null/thiếu) hoặc món bán đúng giá niêm yết (`list_unit_price === unit_price`) hiện như hiện nay.
+ */
+export function orderLinePricing(
+  line: Pick<OrderLineWithPricing, "unit_price" | "list_unit_price" | "unit">,
+): OrderLinePricingView {
+  const unit = normalizeLineUnit(line.unit);
+  const unitPriceText = formatPriceForUnit(line.unit_price, unit);
+  const unitInt = parseMoneyWholeVnd(line.unit_price);
+  const listInt = parseMoneyWholeVnd(line.list_unit_price);
+
+  if (unitInt !== null && listInt !== null && listInt > unitInt) {
+    const discountPerUnit = listInt - unitInt;
+    return {
+      unit,
+      hasPromotion: true,
+      unitPriceText,
+      listUnitPriceText: formatPriceForUnit(listInt, unit),
+      promotionLabel: `Khuyến mãi \u2212${vnd(discountPerUnit)}/${unit}`,
+    };
+  }
+
+  return {
+    unit,
+    hasPromotion: false,
+    unitPriceText,
+    listUnitPriceText: null,
+    promotionLabel: null,
+  };
+}
+
+/** Đơn có ít nhất một dòng bán theo giá khuyến mãi (`list_unit_price > unit_price`) để bật cột Giá niêm yết & Khuyến mãi. */
+export function hasOrderPromotionLines(
+  lines: readonly Pick<OrderLineWithPricing, "unit_price" | "list_unit_price" | "unit">[],
+): boolean {
+  return lines.some((line) => orderLinePricing(line).hasPromotion);
+}
+
+/** Số lượng hiển thị trên từng dòng bảng Hàng & phân bổ lô: "kg" theo từng lô xuất; đơn vị khác ("hũ", "combo") ghi ở dòng đầu. */
+export function orderRowQuantityText(input: {
+  lineQty: string;
+  unit?: string | null;
+  allocQtyKg?: string | null;
+  first: boolean;
+}): string {
+  const unit = normalizeLineUnit(input.unit);
+  if (unit === "kg") return kg(input.allocQtyKg ?? input.lineQty);
+  return input.first ? formatLineQuantity(input.lineQty, unit) : "";
+}
+
+/** Cột Lô: đơn vị "kg" giữ nguyên mã lô; đơn vị khác ("hũ", "combo") ghi kèm số kg thành phần rút từ lô đó (CR-10-AC4). */
+export function orderRowBatchText(input: {
+  batchId?: string | null;
+  allocQtyKg?: string | null;
+  unit?: string | null;
+}): string {
+  if (!input.batchId) return "—";
+  const unit = normalizeLineUnit(input.unit);
+  if (unit === "kg" || !input.allocQtyKg) return input.batchId;
+  return `${input.batchId} (${kg(input.allocQtyKg)})`;
 }

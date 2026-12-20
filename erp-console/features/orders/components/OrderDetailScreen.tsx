@@ -16,7 +16,7 @@ import { EscalateModal } from "@/features/guidance/components/EscalateModal";
 import { ESCALATE_MSG, escalatableStep } from "@/features/guidance/escalation";
 import type { GuidanceNextStep } from "@/features/guidance/types";
 import { ENUMS } from "@/shared/lib/enums";
-import { dateTime, kg, vnd } from "@/shared/lib/format";
+import { dateTime, vnd } from "@/shared/lib/format";
 import { loadErrorText } from "@/shared/lib/http";
 import { PERM, canView } from "@/shared/lib/nav";
 import { Chip } from "@/shared/ui/Chip";
@@ -43,14 +43,20 @@ import {
   confirmPaymentToast,
   customerLinkHref,
   effectiveOrderStatus,
+  hasOrderPromotionLines,
   holdInfo,
   orderActionPlan,
+  orderLinePricing,
   orderPath,
+  orderRowBatchText,
+  orderRowQuantityText,
   refundSummaryLine,
   orderTimeline,
+  type OrderDetailView,
+  type OrderLineWithPricing,
 } from "../orderDetailModel";
 import { refundableOfOrder } from "../refund";
-import type { OrderAllocation, OrderDetail, OrderLine, OrderPayment, OrderRefund } from "../types";
+import type { OrderAllocation, OrderPayment, OrderRefund } from "../types";
 import { useDetail, type DetailState } from "../useDetail";
 import { useIdParam } from "../useIdParam";
 import { holdLeftText, useHoldExpired, useNow } from "../useNow";
@@ -62,7 +68,10 @@ import s from "../orders.module.css";
 
 type AiTarget = { id: number; code: string };
 
-type LineRow = { key: string; line: OrderLine; alloc?: OrderAllocation; first: boolean };
+type LineRow = { key: string; line: OrderLineWithPricing; alloc?: OrderAllocation; first: boolean };
+
+const COL_LIST_UNIT_PRICE = "Giá niêm yết";
+const COL_PROMOTION = "Khuyến mãi";
 
 type Props = {
   /** Trang ghép khối Trợ lý AI vào đây (feature không import features/ai). `onApplied` = tải lại đơn sau khi AI áp dụng đề xuất. */
@@ -71,7 +80,7 @@ type Props = {
 
 export function OrderDetailScreen({ renderAi }: Props) {
   const id = useIdParam();
-  const detail = useDetail<OrderDetail>(id, getOrder);
+  const detail = useDetail<OrderDetailView>(id, getOrder);
   return (
     <DetailGate id={id} detail={detail} noun={M.detailNoun} listHref="/orders/">
       {(order) => <OrderDetailBody order={order} detail={detail} renderAi={renderAi} />}
@@ -88,7 +97,15 @@ function HoldLeft({ until }: { until: string }) {
 
 type ModalKind = "confirm_payment" | "cancel" | "refund" | "escalate";
 
-function OrderDetailBody({ order: o, detail, renderAi }: { order: OrderDetail; detail: DetailState<OrderDetail>; renderAi?: Props["renderAi"] }) {
+function OrderDetailBody({
+  order: o,
+  detail,
+  renderAi,
+}: {
+  order: OrderDetailView;
+  detail: DetailState<OrderDetailView>;
+  renderAi?: Props["renderAi"];
+}) {
   const { me } = useAuth();
   const router = useRouter();
   const toast = useToast();
@@ -198,18 +215,88 @@ function OrderDetailBody({ order: o, detail, renderAi }: { order: OrderDetail; d
     return (allocs.length ? allocs : [undefined]).map((a, i) => ({ key: `${l.no}-${a?.batch_id ?? "none"}`, line: l, alloc: a, first: i === 0 }));
   });
   const showCost = canViewCost && o.allocations.some((a) => a.unit_cost !== undefined);
+  const hasPromotion = hasOrderPromotionLines(o.lines);
   const lineCols: Column<LineRow>[] = [
     { key: "item", header: M.colItem, render: (r) => (r.first ? (
       <>
         {r.line.item_name} <span className={`muted ${s.mono}`}>{r.line.item_code}</span>
       </>
     ) : "") },
-    { key: "batch", header: M.colBatch, mono: true, render: (r) => r.alloc?.batch_id ?? "—" },
-    { key: "cost", header: M.colUnitCost, num: true, locked: true, render: (r) => (r.alloc?.unit_cost !== undefined ? vnd(r.alloc.unit_cost) : "—") },
-    { key: "qty", header: M.colQty, num: true, render: (r) => kg(r.alloc?.qty_kg ?? r.line.qty_kg) },
-    { key: "price", header: M.colUnitPrice, num: true, render: (r) => (r.first ? vnd(r.line.unit_price) : "") },
-    { key: "discount", header: M.colDiscount, num: true, render: (r) => (r.first ? (Number(r.line.discount) > 0 ? vnd(r.line.discount) : "—") : "") },
-    { key: "total", header: M.colLineTotal, num: true, render: (r) => (r.first ? vnd(r.line.line_total) : "") },
+    {
+      key: "batch",
+      header: M.colBatch,
+      mono: true,
+      render: (r) => orderRowBatchText({ batchId: r.alloc?.batch_id, allocQtyKg: r.alloc?.qty_kg, unit: r.line.unit }),
+    },
+    {
+      key: "cost",
+      header: M.colUnitCost,
+      num: true,
+      locked: true,
+      render: (r) => (r.alloc?.unit_cost !== undefined ? vnd(r.alloc.unit_cost) : "—"),
+    },
+    {
+      key: "qty",
+      header: M.colQty,
+      num: true,
+      render: (r) =>
+        orderRowQuantityText({
+          lineQty: r.line.qty_kg,
+          unit: r.line.unit,
+          allocQtyKg: r.alloc?.qty_kg,
+          first: r.first,
+        }),
+    },
+    {
+      key: "price",
+      header: M.colUnitPrice,
+      num: true,
+      render: (r) => (r.first ? orderLinePricing(r.line).unitPriceText : ""),
+    },
+    ...(hasPromotion
+      ? ([
+          {
+            key: "list_price",
+            header: COL_LIST_UNIT_PRICE,
+            num: true,
+            render: (r) => {
+              if (!r.first) return "";
+              const pricing = orderLinePricing(r.line);
+              return pricing.listUnitPriceText ? <span className={s.listUnitPrice}>{pricing.listUnitPriceText}</span> : "—";
+            },
+          },
+          {
+            key: "promotion",
+            header: COL_PROMOTION,
+            render: (r) => {
+              if (!r.first) return "";
+              const pricing = orderLinePricing(r.line);
+              if (!pricing.promotionLabel) return "—";
+              const amountPart = pricing.promotionLabel.replace(/^Khuyến mãi\s+/, "");
+              return (
+                <span className={s.promotionCell}>
+                  <span className={s.promotionBadge}>
+                    {"Khuyến mãi "}
+                    <span className={s.nowrap}>{amountPart}</span>
+                  </span>
+                </span>
+              );
+            },
+          },
+        ] satisfies Column<LineRow>[])
+      : []),
+    {
+      key: "discount",
+      header: M.colDiscount,
+      num: true,
+      render: (r) => (r.first ? (Number(r.line.discount) > 0 ? vnd(r.line.discount) : "—") : ""),
+    },
+    {
+      key: "total",
+      header: M.colLineTotal,
+      num: true,
+      render: (r) => (r.first ? vnd(r.line.line_total) : ""),
+    },
   ];
   const payCols: Column<OrderPayment>[] = [
     { key: "txn", header: M.colTxn, mono: true, render: (p) => p.bank_txn_id },
@@ -378,7 +465,13 @@ function OrderDetailBody({ order: o, detail, renderAi }: { order: OrderDetail; d
         ]}
       />
 
-      <Section title={M.linesTitle} count={o.lines.length} aria-label={M.linesTitle} flush>
+      <Section
+        title={M.linesTitle}
+        count={o.lines.length}
+        aria-label={M.linesTitle}
+        flush
+        className={hasPromotion ? s.promotionSection : undefined}
+      >
         <DataTable
           caption={M.linesCaption}
           columns={lineCols}
