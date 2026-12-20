@@ -190,3 +190,171 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 - Lô B (`B-BE`, `B-ERP`): API/service kỳ khuyến mãi `/api/catalog/item-promotions/` (ghi `AuditLog` `end_itempromotion` chỉ dùng `note_marker`, không ghi nguyên văn `end_reason_note`), năng lực `set_price`, cảnh báo `below_cost_warning` theo `inventory.view_costprice`.
 - Lô C (`C-BE`, `C-SHOP`, `C-ERP`): hàm `selling_price`, mục Hot deal, `PRICE_CHANGED`, trần tổng giảm 50%, chi tiết đơn ERP.
 - Lô D (`D-BE`, `D-ERP`, `D-SHOP`): đơn vị hiển thị combo (`display_unit`), trạng thái `COMING_SOON` chặn đặt ở máy chủ.
+
+
+---
+
+## Lô B-BE — API ERP kỳ giá khuyến mãi, năng lực `set_price`, lọc `on_promotion` và cảnh báo dưới giá vốn (`CR-5`, `CR-6`)
+
+> Vai: `be-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-5 (AC1…AC22)**, **CR-6 (AC1…AC6)** (`02c-giao-viec.md:55, 165-170`).
+
+### 1. Tệp đã thêm / sửa
+
+- `backend/apps/catalog/promotions/__init__.py` (mới) và `backend/apps/catalog/promotions/README.md` (mới, có sơ đồ Mermaid đầu tệp): package nghiệp vụ & API ERP kỳ giá khuyến mãi.
+- `backend/apps/catalog/promotions/services.py` (mới):
+  - Kiểm đầy đủ thứ tự bảng `02b` §3.6.1 khi tạo / xem trước / sửa kỳ `scheduled` (số nguyên đồng `> 0`, bắt buộc `end_date`, `end_date >= start_date`, `start_date >= hôm nay VN`, món đang mở bán `is_active` và khác `COMING_SOON`, phủ đủ giá niêm yết trên mọi đoạn đổi giá trong `[start_date, end_date]` với độ phức tạp O(số dòng `ItemPrice`), `sale_price < giá niêm yết` mọi ngày trong kỳ, không chồng kỳ khác chưa huỷ / chưa kết thúc sớm).
+  - Kiểm sửa kỳ `running` (`02b` §3.6.2): chỉ cho hạ `sale_price` hoặc kéo dài `end_date`, báo lỗi đúng trường bị đổi bất lợi; chặn mọi chỉnh sửa trên kỳ `ended` / `ended_early` / `cancelled`.
+  - Tính `list_price` tại `max(start_date, today)`, `discount_amount`, `discount_percent` (`ROUND_DOWN`), `over_half_warning` (`PROMOTION_WARN_DISCOUNT_PERCENT`), và `compare_at_price` theo luật 7 ngày (`PROMOTION_COMPARE_AT_DAYS`, L4).
+  - Mọi thao tác ghi bọc trong `transaction.atomic` và khoá dòng `Item.objects.select_for_update()` trước khi kiểm chồng kỳ (`02b` §8 R11), sau đó khoá dòng `ItemPromotion.objects.select_for_update()` (không kèm `select_related`).
+  - Ghi `AuditLog` cho 4 hành động `create_itempromotion`, `update_itempromotion`, `end_itempromotion`, `cancel_itempromotion`; riêng `end_itempromotion` chỉ ghi `note_marker(end_reason_note)`, không bao giờ chép nguyên văn ghi chú tự do hay cờ giá vốn vào `AuditLog` (bất biến 1 & 9).
+- `backend/apps/catalog/promotions/cost_warning.py` (mới):
+  - Chỗ duy nhất đọc `Batch.landed_unit_cost` qua `sellable_batches`: bình quân gia quyền theo `qty_available` của lô bán được còn hạn cho mặt hàng `SIMPLE`, và tổng `Σ định mức × bình quân thành phần` cho `BUNDLE` (thiếu lô → `False`). Chỉ trả `bool`, không trả con số giá vốn.
+- `backend/apps/catalog/promotions/serializers.py` (mới):
+  - `ItemPromotionSerializer` khai báo tường minh 19 trường theo contract `02b` §3.6; `get_fields()` gỡ hẳn khoá `below_cost_warning` khi người gọi thiếu `inventory.view_costprice` (kể cả khi không có `request` trong context — fail-closed, bất biến 1). `end_reason` trả `null` khi rỗng, `end_reason_note` trả `""`.
+- `backend/apps/catalog/promotions/api.py` (mới) và `backend/config/api_urls.py`:
+  - `ItemPromotionViewSet` (`GET`, `POST`, `POST preview/`, `PATCH <id>/`, `POST <id>/end/`, `POST <id>/cancel/`, chặn `DELETE`/`PUT` bằng `405` cho người đã đăng nhập và `401` cho khách chưa đăng nhập), phân trang `StandardPagination`, lọc `?item=<id>` và `?status=scheduled|running|ended|ended_early|cancelled`.
+  - Đăng ký `router.register("catalog/item-promotions", ItemPromotionViewSet)` ở `backend/config/api_urls.py`.
+- `backend/apps/accounts/capabilities/registry.py` và `backend/apps/accounts/capabilities/tests/test_registry.py`:
+  - Thêm `"catalog.add_itempromotion"`, `"catalog.change_itempromotion"` vào năng lực `set_price` (giữ `owner_only=True`, `02b` §5, §9 TL-1) + bổ sung `SetPricePromotionCapabilityTests`.
+- `backend/apps/catalog/items/filters.py`:
+  - Thêm bộ lọc `on_promotion=1|0` trên `apply_item_filters` bằng `Exists` subquery theo ngày Việt Nam (O(1) truy vấn, sai giá trị → `400 INVALID_FILTER` không lặp lại chuỗi người gọi gửi).
+- `backend/apps/ai/policy/rules.py` và `backend/apps/ai/registry/tests/test_forbidden_prefixes.py` (đã xin phép và được điều phối viên duyệt phương án A qua `orca orchestration ask`):
+  - Thêm `"/api/catalog/item-promotions/"` vào `FORBIDDEN_PREFIXES` (tương tự `"/api/catalog/vouchers/"`) kèm `ItemPromotionForbiddenForAiTests` để AI không tự gọi thao tác sửa giá có cờ nhạy cảm `below_cost_warning` và giữ nguyên snapshot chỉ mục lệnh AI.
+- Kiểm thử mới (TDD — đỏ trước, xanh sau, tổng cộng +30 ca kiểm thử mới):
+  - `backend/apps/catalog/promotions/tests/__init__.py`
+  - `backend/apps/catalog/promotions/tests/test_promotion_status.py` (3 ca)
+  - `backend/apps/catalog/promotions/tests/test_promotion_api.py` (19 ca phủ toàn bộ CR-5-AC1…AC22, R6, R8, R9, R11)
+  - `backend/apps/catalog/promotions/tests/test_cost_warning.py` (5 ca phủ toàn bộ CR-6-AC1…AC6, combo, lô hết hạn, R1)
+  - `backend/apps/accounts/capabilities/tests/test_registry.py` (+1 ca `SetPricePromotionCapabilityTests`)
+  - `backend/apps/ai/registry/tests/test_forbidden_prefixes.py` (+2 ca `ItemPromotionForbiddenForAiTests`)
+
+### 2. Endpoint mới, JSON mẫu & migration
+
+- **Migration:** Không sinh migration mới (dùng nền migration `catalog 0012–0014` của lô 0; `makemigrations --check --dry-run` báo `No changes detected`).
+- **Lệch thiết kế:** Không.
+- **Endpoint mới:**
+  - `GET /api/catalog/item-promotions/?item=<id>&status=<status>` (`catalog.view_itempromotion`)
+  - `GET /api/catalog/item-promotions/<id>/` (`catalog.view_itempromotion`)
+  - `POST /api/catalog/item-promotions/` (`catalog.add_itempromotion`) → `201`
+  - `POST /api/catalog/item-promotions/preview/` (`catalog.add_itempromotion`) → `200` (`id: null`, không ghi DB, không `AuditLog`)
+  - `PATCH /api/catalog/item-promotions/<id>/` (`catalog.change_itempromotion`) → `200`
+  - `POST /api/catalog/item-promotions/<id>/end/` (`catalog.change_itempromotion`, body `{"end_reason": "out_of_stock" | "other", "end_reason_note": "..."}`) → `200`
+  - `POST /api/catalog/item-promotions/<id>/cancel/` (`catalog.change_itempromotion`) → `200`
+  - `GET /api/catalog/items/?on_promotion=1|0` (bộ lọc danh sách mặt hàng ERP đang có kỳ `running` hôm nay)
+- **JSON mẫu (`201` cho Chủ có `inventory.view_costprice`; với Quản lý không có `inventory.view_costprice` thì không có khoá `below_cost_warning`):**
+
+```json
+{
+  "id": 31,
+  "item": 7,
+  "item_code": "CA-THU",
+  "sale_price": "150000",
+  "start_date": "2026-12-21",
+  "end_date": "2026-12-21",
+  "status": "running",
+  "list_price": "200000",
+  "discount_amount": "50000",
+  "discount_percent": 25,
+  "compare_at_price": "200000",
+  "over_half_warning": false,
+  "below_cost_warning": true,
+  "created_by_name": "Chủ vựa",
+  "created_at": "2026-12-21T02:00:00Z",
+  "ended_at": null,
+  "end_reason": null,
+  "end_reason_note": "",
+  "cancelled_at": null
+}
+```
+
+- **Business rule & bất biến đã cài:** BR-DM-37, BR-DM-39, BR-DM-42, BR-DM-43, BR-DM-44, L2, L3, L4, L5, L7; bất biến 1 (không rò giá vốn, tách khoá `below_cost_warning` theo `inventory.view_costprice`), bất biến 2 (phân quyền 3 tầng + `set_price` `owner_only`), bất biến 3 (không xoá kỳ khuyến mãi, `DELETE` → `405`), bất biến 5 (`AuditLog` đủ 4 thao tác), bất biến 7 (đọc `PROMOTION_COMPARE_AT_DAYS`, `PROMOTION_WARN_DISCOUNT_PERCENT` từ `settings`), bất biến 9 (chặn dãy số giống SĐT trong `end_reason_note`, `AuditLog` chỉ ghi `note_marker`, chỉ dùng dữ liệu giả).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- Repo:
+  - `ItemPromotion`, `ItemPromotion.status_at`, `is_in_effect`, `effective_end_date`: `backend/apps/catalog/models/promotions.py:27`, `84`, `98`, `108`
+  - `Item`, `Item.SaleStatus`, `BundleLine`: `backend/apps/catalog/models/items.py:50`, `57`, `110`
+  - `EFFECTIVE_ORDER`: `backend/apps/catalog/pricing/services.py:26`
+  - `bool_param`, `choice_param`, `id_param`, `apply_item_filters`: `backend/apps/catalog/items/filters.py:22`, `33`, `45`, `55`
+  - `sellable_batches`: `backend/apps/inventory/batches/services.py:38`
+  - `Batch.landed_unit_cost`, `Batch.qty_available`: `backend/apps/inventory/models/batches.py:42`, `56`
+  - `display_name`: `backend/apps/accounts/capabilities/services.py:74`
+  - `Capability`, `CAPABILITIES`: `backend/apps/accounts/capabilities/registry.py:32`, `41`
+  - `VIEW_COSTPRICE_PERM`, `BusinessModelPermissions`, `StandardPagination`, `reject_protected_fields`: `backend/apps/common/api.py:33`, `36`, `119`, `203`
+  - `note_marker`, `record_audit`: `backend/apps/common/audit.py:35`, `96`
+  - `BusinessError`: `backend/apps/common/exceptions.py:8`
+  - `iso_utc`: `backend/apps/common/formatting.py:43`
+  - `has_long_digit_run`: `backend/apps/common/pii.py:48`
+  - `money_str`: `backend/apps/sales/utils.py:44`
+  - `FORBIDDEN_PREFIXES`, `is_url_forbidden`: `backend/apps/ai/policy/rules.py:8`, `135`
+- Django (`Django==5.2.18` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `transaction.atomic`: `django/db/transaction.py:316`
+  - `QuerySet.filter`, `exclude`, `select_for_update`, `select_related`, `prefetch_related`: `django/db/models/query.py:1489`, `1497`, `1583`, `1599`, `1623`
+  - `OuterRef`, `Exists`: `django/db/models/expressions.py:977`, `1793`
+  - `Prefetch`: `django/db/models/query.py:2221`
+  - `timezone.localdate`, `timezone.now`: `django/utils/timezone.py:187`, `200`
+  - `parse_date`: `django/utils/dateparse.py:67`
+- DRF (`djangorestframework==3.18.3` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `serializers.Serializer`, `serializers.ModelSerializer`, `SerializerMethodField`: `rest_framework/serializers.py:352`, `919`, `rest_framework/fields.py:1913`
+  - `serializers.ValidationError`, `MethodNotAllowed`: `rest_framework/exceptions.py:143`, `194`
+  - `mixins.CreateModelMixin`, `ListModelMixin`, `RetrieveModelMixin`, `UpdateModelMixin`: `rest_framework/mixins.py:12`, `33`, `49`, `59`
+  - `viewsets.GenericViewSet`: `rest_framework/viewsets.py:225`
+  - `decorators.action`: `rest_framework/decorators.py:190`
+  - `Response`: `rest_framework/response.py:14`
+  - `DefaultRouter.register`: `rest_framework/routers.py:52`
+  - `APIClient`: `rest_framework/test.py:267`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py collectstatic --noinput`:
+```text
+0 static files copied to '/Users/dangthiduyen/orca/workspaces/loc/claude-cr-b-be/backend/staticfiles', 154 unmodified, 403 post-processed.
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test .venv/bin/python manage.py test --parallel 1`:
+```text
+...QA-INFO DELETE khach co don -> 409
+....QA-LO2 escalate lần 2 -> 201 AiAction cùng bước: 2
+.......QA-LO2 batch.retrieve theo Group: {'chu': 200, 'ql': 200, 'kho': 200, 'giao': 404, 'cskh': 404, 'direct': 404} rò-giá-vốn: {'chu': ['purchase_rate', 'landed_unit_cost', '110000'], 'ql': [], 'kho': []}
+.....................................................................................................................................................................................................................................................................CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+Job huỷ TTL khoẻ (không có đơn BOOKED quá hạn treo).
+...................................................................................................................................................................................................................................................Error auto-confirming txn TXN-L7-EXACT -> order SO261221-9D3555: ValueError
+......DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH2
+....DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+.............................................................................................................  accounts: đã đổi tên 5 Group (giữ id)
+  accounts: đã đổi tên 5 Group (giữ id)
+...........s......................ss...........................................................................ssss.ss.......ssssssssss.......
+----------------------------------------------------------------------
+Ran 4246 tests in 386.555s
+
+OK (skipped=19)
+Destroying test database for alias 'default'...
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test .venv/bin/python manage.py makemigrations --check --dry-run`:
+```text
+System check identified some issues:
+
+WARNINGS:
+?: (content.W001) Thiếu cấu hình người bán: SELLER_NAME, SELLER_BUSINESS_TYPE, SELLER_REG_NO, SELLER_TAX_CODE, SELLER_ADDRESS, SELLER_PHONE, SELLER_EMAIL
+	HINT: Đặt các biến SELLER_* trong môi trường hoặc .env trước khi go-live.
+No changes detected
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Điều còn nợ cho các lô sau
+
+- Lô C (`C-BE`, `C-SHOP`, `C-ERP`): hàm `selling_price` dùng chung cho Shop và đơn hàng, mục ảo Hot deal, cảnh báo `PRICE_CHANGED`, trần tổng giảm 50% giá niêm yết, hiển thị `list_unit_price` trên chi tiết đơn ERP.
+- Lô D (`D-BE`, `D-ERP`, `D-SHOP`): đơn vị hiển thị combo (`display_unit`), mở/tắt trạng thái `COMING_SOON` trên mặt hàng và chặn đặt ở máy chủ.

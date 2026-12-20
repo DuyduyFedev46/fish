@@ -87,6 +87,7 @@ CAPABILITIES = (
         (
             "catalog.add_itemprice", "catalog.change_itemprice",
             "catalog.add_pricingrule", "catalog.change_pricingrule",
+            "catalog.add_itempromotion", "catalog.change_itempromotion",
         ),
         True,
     ),

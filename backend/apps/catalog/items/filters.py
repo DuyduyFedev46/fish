@@ -54,10 +54,14 @@ def choice_param(params, name, choices):
 
 def apply_item_filters(qs, params):
     """
-    Bốn bộ lọc danh sách mặt hàng (R14): `item_group=<id>`, `is_active=1|0`, `item_type=SIMPLE|BUNDLE`, `has_image=1|0`.
+    Năm bộ lọc danh sách mặt hàng (R14, CR-5-AC18): `item_group=<id>`, `is_active=1|0`,
+    `item_type=SIMPLE|BUNDLE`, `has_image=1|0`, `on_promotion=1|0`.
     Rỗng = không lọc; sai → 400 INVALID_FILTER. Dùng chung cho danh sách và tải file Excel (FISH-66 S3-AC6).
     """
-    from apps.catalog.models import Item
+    from django.db.models import Exists, OuterRef
+    from django.utils import timezone
+
+    from apps.catalog.models import Item, ItemPromotion
 
     group = id_param(params, "item_group")
     if group is not None:
@@ -71,4 +75,15 @@ def apply_item_filters(qs, params):
     item_type = choice_param(params, "item_type", Item.ItemType.values)
     if item_type is not None:
         qs = qs.filter(item_type=item_type)
+    on_promotion = bool_param(params, "on_promotion")
+    if on_promotion is not None:
+        today = timezone.localdate()
+        running_promotions = ItemPromotion.objects.filter(
+            item_id=OuterRef("pk"),
+            cancelled_at__isnull=True,
+            ended_at__isnull=True,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        qs = qs.filter(Exists(running_promotions)) if on_promotion else qs.filter(~Exists(running_promotions))
     return qs

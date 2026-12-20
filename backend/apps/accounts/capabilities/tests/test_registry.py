@@ -75,3 +75,25 @@ class CreateReturnCapabilityTests(TestCase):
     def test_create_return_is_not_mixed_with_approve_return(self):
         # Hai việc tách nhau: duyệt hàng hoàn không kéo theo quyền ghi phiếu.
         self.assertNotIn("inventory.add_returntostock", registry.BY_KEY["approve_return"].perms)
+
+
+class SetPricePromotionCapabilityTests(TestCase):
+    """CR-5 (02b §5, §9 TL-1): năng lực `set_price` giữ `owner_only=True` và bao gồm quyền ghi `ItemPromotion`."""
+
+    def test_cr5_set_price_includes_item_promotion_write_permissions(self):
+        capability = registry.BY_KEY["set_price"]
+        self.assertTrue(capability.owner_only)
+        self.assertEqual(
+            capability.perms,
+            (
+                "catalog.add_itemprice",
+                "catalog.change_itemprice",
+                "catalog.add_pricingrule",
+                "catalog.change_pricingrule",
+                "catalog.add_itempromotion",
+                "catalog.change_itempromotion",
+            ),
+        )
+        all_registry_perms = {perm for cap in registry.CAPABILITIES for perm in cap.perms}
+        self.assertNotIn("catalog.view_itempromotion", all_registry_perms)
+

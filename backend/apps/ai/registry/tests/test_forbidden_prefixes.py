@@ -65,3 +65,25 @@ class VoucherForbiddenForAiTests(TestCase):
     def test_registry_has_no_voucher_command(self):
         specs = get_registry().get_specs()
         self.assertEqual([s.id for s in specs if "voucher" in s.id or s.path.startswith("/api/catalog/vouchers")], [])
+
+
+class ItemPromotionForbiddenForAiTests(TestCase):
+    """CR-5 / CR-6 (BR-DM-42, BR-DM-44): kỳ giá khuyến mãi là việc sửa giá của Chủ và có cờ cảnh báo giá vốn; AI không thấy."""
+
+    def test_item_promotion_routes_are_forbidden(self):
+        self.assertIn("/api/catalog/item-promotions/", FORBIDDEN_PREFIXES)
+        for path in (
+            "/api/catalog/item-promotions/",
+            "/api/catalog/item-promotions/1/",
+            "/api/catalog/item-promotions/preview/",
+            "/api/catalog/item-promotions/1/end/",
+            "/api/catalog/item-promotions/1/cancel/",
+        ):
+            self.assertTrue(is_url_forbidden(path), path)
+
+    def test_registry_has_no_item_promotion_command(self):
+        specs = get_registry().get_specs()
+        self.assertEqual(
+            [s.id for s in specs if "itempromotion" in s.id or s.path.startswith("/api/catalog/item-promotions")],
+            [],
+        )
