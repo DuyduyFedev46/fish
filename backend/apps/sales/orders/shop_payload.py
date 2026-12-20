@@ -13,6 +13,11 @@ from apps.sales.utils import ZERO, money_str, money_vnd
 from .lookup_token import make_token
 
 
+def _line_unit(line):
+    snapshot = line.bundle_snapshot if isinstance(line.bundle_snapshot, dict) else {}
+    return snapshot.get("display_unit") or sale_unit(line.item)
+
+
 def lines_payload(order):
     """
     `amount` là thành tiền GỘP (qty × đơn giá, trước giảm) — khớp 02b §3.3.
@@ -24,7 +29,7 @@ def lines_payload(order):
             {
                 "item_code": line.item.code,
                 "name": line.item.name,
-                "unit": sale_unit(line.item),
+                "unit": _line_unit(line),
                 "qty": money_str(line.qty),
                 "rate": money_str(money_vnd(line.rate)),
                 "amount": money_str(money_vnd(line.amount + line.discount_amount)),

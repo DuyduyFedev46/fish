@@ -182,7 +182,21 @@ class BundleLineSerializer(serializers.ModelSerializer):
 
 
 class ItemSerializer(serializers.ModelSerializer):
+    _DISPLAY_UNIT_ERROR = "Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo."
+    _ON_SALE_PRICE_ERROR = "Đặt giá niêm yết trước khi mở bán."
+    _PUBLIC_CLAIM_FIELDS = ("name", "short_note", "spec", "storage", "origin", "description")
+
     group_name = serializers.CharField(source="item_group.name", read_only=True)
+    display_unit = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        trim_whitespace=False,
+        error_messages={
+            "invalid": _DISPLAY_UNIT_ERROR,
+            "null": _DISPLAY_UNIT_ERROR,
+            "max_length": _DISPLAY_UNIT_ERROR,
+        },
+    )
     bundle_lines = BundleLineSerializer(many=True, read_only=True)
     # A2 contract mục 2: object ảnh như response upload nhưng bỏ `uploaded_by`, hoặc null.
     image = serializers.SerializerMethodField()
@@ -194,6 +208,7 @@ class ItemSerializer(serializers.ModelSerializer):
             "id", "code", "name", "item_group", "group_name", "item_type",
             "stock_uom", "shelf_life_in_days", "has_batch_no", "has_expiry_date",
             "is_active", "description", "short_note", "spec", "storage", "origin",
+            "sale_status", "display_unit", "self_declaration_no", "self_declaration_date",
             "bundle_lines", "image", "current_price",
         ]
         # Thông điệp tiếng Việt thay câu mặc định của max_length (SHOP-2b-01 AC4).
@@ -203,22 +218,37 @@ class ItemSerializer(serializers.ModelSerializer):
         }
 
     def _validate_public_text(self, field, value):
-        """SHOP-2b-01, BR-DM-25: độ dài và chữ công khai (không SĐT, giá, mã lô, nhà cung cấp/tàu/ngày nhập)."""
+        """SHOP-2b-01, BR-DM-25, L9: độ dài và chữ công khai (không SĐT, giá, mã lô, nhà cung cấp/tàu/ngày nhập, chữ cấm L9)."""
         limit = PUBLIC_TEXT_LIMITS[field]
         if len(value or "") > limit:
             raise serializers.ValidationError(f"Tối đa {limit} ký tự.")
-        error = public_text_error(value)
+        error = public_text_error(value) or public_claim_error(value)
         if error:
             raise serializers.ValidationError(error)
         return value
 
     def validate_name(self, value):
-        """FISH-66 Q-TL-2 = A, BR-DM-25: khi tạo mới hoặc đổi tên, không chứa SĐT, giá, mã lô, đầu mối/tàu."""
+        """FISH-66 Q-TL-2 = A, BR-DM-25, L9: khi tạo mới hoặc đổi tên, không chứa SĐT, giá, mã lô, đầu mối/tàu, chữ cấm L9."""
         if self.instance is None or value != self.instance.name:
-            error = public_text_error(value)
+            error = public_text_error(value) or public_claim_error(value)
             if error:
                 raise serializers.ValidationError(error)
         return value
+
+    def validate_display_unit(self, value):
+        """CR-10-AC6, BR-DM-43 (02b §7.2): rỗng -> lưu ''; có giá trị -> 1..10 chữ cái/khoảng trắng (chỉ combo kiểm ở validate)."""
+        import unicodedata
+
+        normalized = unicodedata.normalize("NFC", value or "").strip()
+        if not normalized:
+            return ""
+        if len(normalized) > 10 or not all(ch.isalpha() or ch == " " for ch in normalized):
+            raise serializers.ValidationError(self._DISPLAY_UNIT_ERROR)
+        cleaned = " ".join(normalized.split())
+        claim_err = public_claim_error(cleaned)
+        if claim_err:
+            raise serializers.ValidationError(claim_err)
+        return cleaned
 
     def validate_short_note(self, value):
         return self._validate_public_text("short_note", value)
@@ -234,6 +264,61 @@ class ItemSerializer(serializers.ModelSerializer):
 
     def validate_description(self, value):
         return self._validate_public_text("description", value)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        errors = {}
+
+        effective_type = attrs.get(
+            "item_type",
+            self.instance.item_type if self.instance is not None else Item.ItemType.SIMPLE,
+        )
+        effective_unit = attrs.get(
+            "display_unit",
+            self.instance.display_unit if self.instance is not None else "",
+        )
+        if effective_unit and effective_type != Item.ItemType.BUNDLE:
+            errors["display_unit"] = [self._DISPLAY_UNIT_ERROR]
+
+        previous_status = self.instance.sale_status if self.instance is not None else None
+        target_status = attrs.get(
+            "sale_status",
+            previous_status if previous_status is not None else Item.SaleStatus.ON_SALE,
+        )
+
+        # CR-11-AC7 (02b §7.1): đổi từ Sắp có sang Đang bán bắt buộc món đã có giá niêm yết hiệu lực.
+        if (
+            self.instance is not None
+            and previous_status != Item.SaleStatus.ON_SALE
+            and target_status == Item.SaleStatus.ON_SALE
+            and current_item_price(self.instance) is None
+        ):
+            errors["sale_status"] = [self._ON_SALE_PRICE_ERROR]
+
+        # CR-11-AC8 (02b §7.1, §8 R7): món "Sắp có" (giá trị cuối) chặn chữ công dụng/sức khoẻ ở 6 ô chữ công khai.
+        if target_status == Item.SaleStatus.COMING_SOON:
+            switching_to_coming_soon = previous_status != Item.SaleStatus.COMING_SOON
+            for field_name in self._PUBLIC_CLAIM_FIELDS:
+                if not switching_to_coming_soon and field_name not in attrs:
+                    continue
+                if (
+                    not switching_to_coming_soon
+                    and field_name == "name"
+                    and self.instance is not None
+                    and attrs["name"] == self.instance.name
+                ):
+                    continue
+                field_value = attrs.get(
+                    field_name,
+                    getattr(self.instance, field_name, "") if self.instance is not None else "",
+                )
+                claim_err = public_claim_error(field_value, coming_soon=True)
+                if claim_err:
+                    errors[field_name] = [claim_err]
+
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
     def get_fields(self):
         fields = super().get_fields()

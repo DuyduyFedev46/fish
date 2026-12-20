@@ -58,8 +58,10 @@ MAX_LINE_QTY = Decimal("1000000")  # chặn số lượng vô lý, nhỏ hơn nh
 
 
 def sale_unit(item):
-    """Đơn vị bán trên Shop: SIMPLE bán theo kg, BUNDLE bán theo combo (BR-DM-01)."""
-    return UNIT_COMBO if item.item_type == Item.ItemType.BUNDLE else UNIT_KG
+    """Đơn vị bán trên Shop: SIMPLE bán theo kg, BUNDLE bán theo display_unit hoặc mặc định 'combo' (BR-DM-43)."""
+    if item.item_type == Item.ItemType.BUNDLE:
+        return (item.display_unit or "").strip() or UNIT_COMBO
+    return UNIT_KG
 
 
 def qty_rule(item):
@@ -85,9 +87,12 @@ def validate_line_qty(item, qty):
 
 def stock_level(item):
     """
-    "in" | "low" | "out" (BR-BH-23). "out" khi tồn bán được nhỏ hơn mức tối thiểu của BR-BH-22
-    (combo: dưới 1 bộ). "low" khi dưới ngưỡng cấu hình riêng cho kg và cho combo.
+    "in" | "low" | "out" (BR-BH-23). Món "Sắp có" trả "out" trước khi tính tồn (02b §7.1, CR-8-AC7).
+    "out" khi tồn bán được nhỏ hơn mức tối thiểu của BR-BH-22 (combo: dưới 1 bộ).
+    "low" khi dưới ngưỡng cấu hình riêng cho kg và cho combo.
     """
+    if item.sale_status == Item.SaleStatus.COMING_SOON:
+        return STOCK_OUT
     available = sellable_qty(item)
     if item.item_type == Item.ItemType.BUNDLE:
         if available < 1:

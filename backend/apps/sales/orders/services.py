@@ -157,13 +157,17 @@ def _distribute(total, lines_data, gross_total):
 def _bundle_components(item, line_qty):
     """
     Nổ BUNDLE thành [(component_item, qty_kg)] theo BundleLine (định mức × số combo).
-    Trả thêm snapshot công thức để đóng băng trên dòng đơn (BR-BH-08 / BR-DM-07).
+    Trả thêm snapshot công thức và đơn vị hiển thị để đóng băng trên dòng đơn (BR-BH-08 / BR-DM-07 / BR-DM-43).
     """
     bundle_lines = list(item.bundle_lines.select_related("component"))
     if not bundle_lines:
         raise BusinessError(f"Combo {item.code} chưa có công thức thành phần.")
     components = []
-    snapshot = {"item_type": "BUNDLE", "components": []}
+    snapshot = {
+        "item_type": "BUNDLE",
+        "display_unit": catalog_stock.sale_unit(item),
+        "components": [],
+    }
     for bl in bundle_lines:
         comp_qty = bl.qty_per_bundle * line_qty
         components.append((bl.component, comp_qty))

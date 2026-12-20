@@ -22,11 +22,13 @@ from .services import qty_rule, sale_unit, stock_level
 ITEM_NOT_FOUND = {"code": "ITEM_NOT_FOUND", "detail": "Không tìm thấy món này."}
 # SHOP-2b-01: bốn trường chữ đọc từ Item (đã kiểm BR-DM-25 lúc lưu ở ERP). Khoá luôn có mặt để FE ổn định.
 DETAIL_TEXT_KEYS = ("description", "spec", "storage", "origin")
+AVAILABILITY_AVAILABLE = "available"
+AVAILABILITY_COMING_SOON = "coming_soon"
 
 
-def _safe_text(value):
-    """Review lô 2 H1, L9: chữ cũ chưa qua kiểm BR-DM-25 / L9 (ORM, admin) bị che khi đọc; khoá vẫn giữ."""
-    return "" if (public_text_error(value) or public_claim_error(value)) else (value or "")
+def _safe_text(value, *, coming_soon=False):
+    """Review lô 2 H1, L9, CR-11-AC8: chữ cũ chưa qua kiểm BR-DM-25 / L9 / chữ công dụng món Sắp có bị che khi đọc."""
+    return "" if (public_text_error(value) or public_claim_error(value, coming_soon=coming_soon)) else (value or "")
 
 
 def _resolve_root_group(group, groups_by_id):
@@ -82,18 +84,20 @@ def _compute_hot_deal_ranks(hot_deal_entries) -> dict[int, int]:
 
 def _item_public(item, selling, *, parent_slug=None, stock_lvl=None, hot_deal_rank=None):
     min_qty, qty_step = qty_rule(item)
-    is_hot_deal = selling.promotion is not None
+    is_coming_soon = item.sale_status == Item.SaleStatus.COMING_SOON
+    is_hot_deal = (not is_coming_soon) and (selling is not None) and (selling.promotion is not None)
     return {
         "item_code": item.code,
         "name": item.name,
         "item_type": item.item_type,
         "unit": sale_unit(item),
-        "price": money_str(selling.rate),
-        "compare_at_price": money_str(selling.compare_at),
-        "discount_percent": selling.discount_percent,
+        "price": None if is_coming_soon or selling is None else money_str(selling.rate),
+        "compare_at_price": None if is_coming_soon or selling is None else money_str(selling.compare_at),
+        "discount_percent": None if is_coming_soon or selling is None else selling.discount_percent,
         "is_hot_deal": is_hot_deal,
         "hot_deal_rank": hot_deal_rank if is_hot_deal else None,
-        "promotion_ends_at": iso_utc(selling.ends_at),
+        "promotion_ends_at": None if is_coming_soon or selling is None else iso_utc(selling.ends_at),
+        "availability": AVAILABILITY_COMING_SOON if is_coming_soon else AVAILABILITY_AVAILABLE,
         "stock_level": stock_level(item) if stock_lvl is None else stock_lvl,
         "min_qty": money_str(min_qty),
         "qty_step": money_str(qty_step),
@@ -102,7 +106,7 @@ def _item_public(item, selling, *, parent_slug=None, stock_lvl=None, hot_deal_ra
             "name": item.item_group.name,
             "parent_slug": parent_slug,
         },
-        "short_note": _safe_text(item.short_note),
+        "short_note": _safe_text(item.short_note, coming_soon=is_coming_soon),
         # A4: ảnh không phải điều kiện hiển thị (BR-DM-09) -> null khi chưa có ảnh.
         # Serializer công khai KHÔNG trả id/người tải/đường dẫn tệp gốc (bất biến 1, BR-DM-15).
         "image": serialize_item_image_public(getattr(item, "image", None)),
@@ -172,8 +176,9 @@ class ShopCatalogView(APIView):
         direct_counts = {}
         hot_deal_entries = []
         for item in active_items:
+            is_coming_soon = item.sale_status == Item.SaleStatus.COMING_SOON
             selling = prices_by_id.get(item.pk)
-            if selling is None:  # chỉ hiện món có giá bán hiệu lực hôm nay (Sắp có thêm ở lô D)
+            if selling is None and not is_coming_soon:
                 continue
             lvl = stock_level(item)
             group = groups_by_id.get(item.item_group_id, item.item_group)
@@ -181,7 +186,7 @@ class ShopCatalogView(APIView):
             parent_slug = root.slug if root is not None else None
             visible.append((item, selling, lvl, parent_slug))
             direct_counts[group.pk] = direct_counts.get(group.pk, 0) + 1
-            if selling.promotion is not None:
+            if selling is not None and selling.promotion is not None:
                 hot_deal_entries.append((item, selling, lvl))
 
         ranks_by_id = _compute_hot_deal_ranks(hot_deal_entries)
@@ -211,14 +216,15 @@ class ShopItemDetailView(APIView):
             .filter(code=item_code, is_active=True)
             .first()
         )
-        selling = selling_price(item, now=now) if item is not None else None
-        if item is None or selling is None:
-            # Cùng một câu cho: không có mã, ngưng bán, không có giá hiệu lực (không lộ lý do nội bộ).
+        is_coming_soon = item is not None and item.sale_status == Item.SaleStatus.COMING_SOON
+        selling = selling_price(item, now=now) if (item is not None and not is_coming_soon) else None
+        if item is None or (selling is None and not is_coming_soon):
+            # Cùng một câu cho: không có mã, ngưng bán, không có giá hiệu lực mà không Sắp có (không lộ lý do nội bộ).
             return Response(ITEM_NOT_FOUND, status=404)
 
         lvl = stock_level(item)
         rank = None
-        if selling.promotion is not None:
+        if selling is not None and selling.promotion is not None:
             today = timezone.localdate(now)
             peer_items = list(
                 Item.objects.filter(
@@ -244,7 +250,7 @@ class ShopItemDetailView(APIView):
             stock_lvl=lvl,
             hot_deal_rank=rank,
         )
-        data.update({key: _safe_text(getattr(item, key)) for key in DETAIL_TEXT_KEYS})
+        data.update({key: _safe_text(getattr(item, key), coming_soon=is_coming_soon) for key in DETAIL_TEXT_KEYS})
         if item.item_type == Item.ItemType.BUNDLE:
             data["bundle_components"] = [
                 {
