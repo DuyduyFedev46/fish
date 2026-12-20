@@ -701,18 +701,24 @@ def check_install_prompts(browser):
         (hidden_day_6, shown_day_8),
     )
 
-    # IT-2-AC5: Chrome Android có sự kiện cài mở `/install-app/` -> nút lớn "Cài app Cá Về" + vẫn có hướng dẫn menu ⋮ bên dưới
+    # IT-2-AC5 / LD-7-AC1/AC2: Chrome Android có sự kiện cài mở `/install-app/` -> mở sẵn thẻ "Android (Chrome)", nút "Cài đặt" một chạm ở đầu thẻ + 3 bước Chrome SVG bên dưới
     goto(page, "/install-app/", 500)
     fire_before_install_prompt(page, "dismissed")
     android_native_txt = page.inner_text("main")
+    tab_android_native = page.get_by_role("tab", name="Android (Chrome)")
+    tab_ios_native = page.get_by_role("tab", name="iPhone (Safari)")
     R.ok(
-        "IT-2-AC5 Chrome Android có sự kiện cài mở `/install-app/`: có nút lớn 'Cài app Cá Về' và hướng dẫn menu ⋮ phòng hờ bên dưới",
-        page.get_by_role("button", name="Cài app Cá Về").locator("visible=true").count() == 1
+        "IT-2-AC5/LD-7-AC1/AC2 Chrome Android có sự kiện cài mở `/install-app/`: mở sẵn thẻ 'Android (Chrome)', nút một chạm 'Cài đặt' ở đầu thẻ và 3 bước Chrome có SVG bên dưới",
+        tab_android_native.get_attribute("aria-selected") == "true"
+        and tab_ios_native.get_attribute("aria-selected") == "false"
+        and page.locator("[data-testid='android-native-cta']").get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").count() == 1
+        and page.locator("[data-testid='android-install-guide']:visible svg").count() >= 3
         and "menu ⋮" in android_native_txt
         and "Cài đặt ứng dụng" in android_native_txt
         and "Thêm vào màn hình chính" in android_native_txt
+        and "Bấm “Cài đặt”" in android_native_txt
         and no_hscroll(page, 360),
-        android_native_txt[:300],
+        android_native_txt[:350],
     )
 
     # Bấm "Cài đặt" và đồng ý (accepted) -> ẩn vĩnh viễn trên trình duyệt đó (IT-1-AC3)
@@ -774,20 +780,54 @@ def check_install_prompts(browser):
     page_ios.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page_ios.wait_for_timeout(400)
     ios_guide_txt = page_ios.inner_text("main")
-    ios_svg_count = page_ios.locator("[data-testid='ios-install-guide'] svg").count()
+    ios_svg_count = page_ios.locator("[data-testid='ios-install-guide']:visible svg").count()
+    ios_tab = page_ios.get_by_role("tab", name="iPhone (Safari)")
+    android_tab = page_ios.get_by_role("tab", name="Android (Chrome)")
     R.ok(
-        "IT-2-AC1 Safari iPhone bấm 'Cài đặt' mở `/install-app/`: hướng dẫn 3 bước có hình SVG (Chia sẻ -> Thêm vào MH chính -> Thêm), nút 'Về trang chủ', vừa 360 px",
-        ios_svg_count >= 3
+        "IT-2-AC1/LD-7-AC1/AC2 Safari iPhone bấm 'Cài đặt' mở `/install-app/`: mở sẵn thẻ 'iPhone (Safari)' với 3 bước SVG + dòng Chrome trên iPhone, thấy cả thẻ 'Android (Chrome)', vừa 360 px",
+        ios_tab.get_attribute("aria-selected") == "true"
+        and android_tab.get_attribute("aria-selected") == "false"
+        and ios_svg_count >= 3
         and "Chia sẻ" in ios_guide_txt
         and "Thêm vào MH chính" in ios_guide_txt
         and "Thêm" in ios_guide_txt
+        and "Chrome trên iPhone" in ios_guide_txt
         and page_ios.get_by_role("link", name="Về trang chủ").locator("visible=true").count() == 1
         and no_hscroll(page_ios, 360),
-        (ios_svg_count, ios_guide_txt[:300]),
+        (ios_svg_count, ios_guide_txt[:350]),
+    )
+    # LD-7-AC1: Bấm đổi thẻ tại chỗ không tải lại trang + điều hướng phím mũi tên trên role="tab"
+    page_ios.evaluate("() => { window.__ld7NoReloadMarker = 1; }")
+    android_tab.click()
+    page_ios.wait_for_timeout(150)
+    switched_to_android = (
+        android_tab.get_attribute("aria-selected") == "true"
+        and ios_tab.get_attribute("aria-selected") == "false"
+        and page_ios.locator("[data-testid='android-install-guide']:visible svg").count() >= 3
+        and page_ios.locator("[data-testid='ios-install-guide']:visible").count() == 0
+        and page_ios.evaluate("() => window.__ld7NoReloadMarker === 1")
+    )
+    android_tab.focus()
+    page_ios.keyboard.press("ArrowLeft")
+    page_ios.wait_for_timeout(100)
+    switched_back_by_arrow = (
+        ios_tab.get_attribute("aria-selected") == "true"
+        and android_tab.get_attribute("aria-selected") == "false"
+        and page_ios.evaluate("() => document.activeElement && document.activeElement.id === 'install-tab-ios'")
+        and page_ios.locator("[data-testid='ios-install-guide']:visible").count() == 1
+        and page_ios.evaluate("() => window.__ld7NoReloadMarker === 1")
+    )
+    page_ios.set_viewport_size({"width": 320, "height": 680})
+    page_ios.wait_for_timeout(100)
+    ok_320_guide = no_hscroll(page_ios, 320)
+    R.ok(
+        "LD-7-AC1/AC3 trên `/install-app/`: bấm đổi sang thẻ 'Android (Chrome)' và nhấn phím mũi tên quay về 'iPhone (Safari)' tại chỗ (không tải lại trang), 320 px không cuộn ngang",
+        switched_to_android and switched_back_by_arrow and ok_320_guide,
+        (switched_to_android, switched_back_by_arrow, ok_320_guide),
     )
     ctx_ios.close()
 
-    # 4. Chrome trên iPhone (ngoài Safari — IT-2-AC2)
+    # 4. Chrome trên iPhone (ngoài Safari — LD-7-AC1/AC2)
     ctx_crios = browser.new_context(
         viewport={"width": 360, "height": 780},
         user_agent=UA_IOS_CHROME,
@@ -801,17 +841,21 @@ def check_install_prompts(browser):
     page_crios.wait_for_timeout(400)
     crios_txt = page_crios.inner_text("main")
     R.ok(
-        "IT-2-AC2 Chrome trên iPhone mở `/install-app/`: có dòng 'Mở bằng Safari để thêm Cá Về vào màn hình chính', nút 'Chép link' và 3 bước Safari bên dưới",
-        "Mở bằng Safari để thêm Cá Về vào màn hình chính" in crios_txt
-        and page_crios.get_by_role("button", name="Chép link").locator("visible=true").count() == 1
-        and page_crios.locator("[data-testid='ios-install-guide']").count() == 1
+        "IT-2-AC2/LD-7-AC1/AC2 Chrome trên iPhone mở `/install-app/`: mở sẵn thẻ 'iPhone (Safari)', có 3 bước SVG và dòng hướng dẫn Chrome trên iPhone qua nút Chia sẻ",
+        page_crios.get_by_role("tab", name="iPhone (Safari)").get_attribute("aria-selected") == "true"
+        and "Chrome trên iPhone" in crios_txt
+        and "nút Chia sẻ" in crios_txt
+        and page_crios.locator("[data-testid='ios-install-guide']:visible").count() == 1
         and no_hscroll(page_crios, 360),
-        crios_txt[:300],
+        crios_txt[:350],
     )
     ctx_crios.close()
 
-    # 5. Zalo & Facebook in-app browser — gồm mở thẳng link `/install-app/` gửi cho khách (IT-2-AC3, IT-2-AC7)
-    for label, ua in (("Zalo", UA_ZALO_ANDROID), ("Facebook", UA_FACEBOOK_IOS)):
+    # 5. Zalo & Facebook in-app browser — gồm mở thẳng link `/install-app/` gửi cho khách (IT-2-AC3/AC7, LD-7-AC3)
+    for label, ua, expected_tab in (
+        ("Zalo", UA_ZALO_ANDROID, "Android (Chrome)"),
+        ("Facebook", UA_FACEBOOK_IOS, "iPhone (Safari)"),
+    ):
         ctx_inapp = browser.new_context(
             viewport={"width": 360, "height": 780},
             user_agent=ua,
@@ -823,19 +867,26 @@ def check_install_prompts(browser):
         goto(page_inapp, "/install-app/", 500)
         fire_before_install_prompt(page_inapp, "dismissed")
         inapp_guide_txt = page_inapp.inner_text("main")
-        android_sec_txt = page_inapp.locator("section[aria-labelledby='in-app-android-heading']").inner_text()
+        callout_above_tabs = page_inapp.evaluate(
+            """() => {
+              const c = document.querySelector("[data-testid='in-app-callout']");
+              const t = document.querySelector("[data-testid='install-guide-tabs']");
+              if (!c || !t) return false;
+              return c.getBoundingClientRect().bottom <= t.getBoundingClientRect().top + 1;
+            }"""
+        )
         R.ok(
-            f"IT-2-AC3/AC7/LD-6-AC2 mở thẳng `/install-app/` trong {label}: hướng dẫn bấm ••• / ⋮ -> 'Mở bằng trình duyệt', nút 'Chép link', ghi riêng iPhone và Android (mục Android nhắc nút 'Cài đặt' trên thanh đầu trang / 'Cài app Cá Về' / menu ⋮)",
+            f"IT-2-AC3/AC7/LD-6-AC2/LD-7-AC3 mở thẳng `/install-app/` trong {label}: lời nhắc mở bằng Safari/Chrome + 'Chép link' ở trên, 2 thẻ bên dưới (mở sẵn '{expected_tab}')",
             "Mở bằng trình duyệt" in inapp_guide_txt
-            and "Trên iPhone" in inapp_guide_txt
-            and "Trên Android" in inapp_guide_txt
-            and "Bấm “Cài app Cá Về”" in android_sec_txt
-            and "nút “Cài đặt”" in android_sec_txt
-            and "nút “Cài”" not in android_sec_txt
-            and "Bấm “Cài” trên đầu trang" not in android_sec_txt
+            and "Safari" in inapp_guide_txt
+            and "Chrome" in inapp_guide_txt
+            and callout_above_tabs
+            and page_inapp.get_by_role("tab", name=expected_tab).get_attribute("aria-selected") == "true"
+            and page_inapp.get_by_role("tab").count() == 2
+            and (label != "Zalo" or ("nút “Cài đặt”" in inapp_guide_txt and "nút “Cài”" not in inapp_guide_txt))
             and page_inapp.get_by_role("button", name="Chép link").locator("visible=true").count() == 1
             and no_hscroll(page_inapp, 360),
-            inapp_guide_txt[:300],
+            inapp_guide_txt[:350],
         )
         if label == "Zalo":
             goto(page_inapp, "/", 500)
@@ -863,23 +914,31 @@ def check_install_prompts(browser):
     page_ff.wait_for_timeout(400)
     ff_txt = page_ff.inner_text("main")
     R.ok(
-        "IT-2-AC4 Firefox Android không có sự kiện cài: thanh mở `/install-app/` với hướng dẫn menu ⋮ -> 'Cài đặt ứng dụng' hoặc 'Thêm vào màn hình chính' -> 'Thêm'",
+        "IT-2-AC4/LD-7-AC1/AC2 Firefox Android không có sự kiện cài: mở sẵn thẻ 'Android (Chrome)' với 3 bước SVG (menu ⋮ -> 'Cài đặt ứng dụng' hoặc 'Thêm vào màn hình chính' -> 'Cài đặt'), không hiện nút cài một chạm",
         ff_bar_ok
+        and page_ff.get_by_role("tab", name="Android (Chrome)").get_attribute("aria-selected") == "true"
+        and page_ff.locator("[data-testid='android-install-guide']:visible svg").count() >= 3
         and "menu ⋮" in ff_txt
         and "Cài đặt ứng dụng" in ff_txt
         and "Thêm vào màn hình chính" in ff_txt
-        and "Thêm" in ff_txt
-        and page_ff.get_by_role("button", name="Cài app Cá Về").count() == 0
+        and "Bấm “Cài đặt”" in ff_txt
+        and page_ff.locator("[data-testid='android-native-cta']").count() == 0
         and no_hscroll(page_ff, 360),
-        ff_txt[:300],
+        ff_txt[:350],
     )
     ctx_ff.close()
 
-    # 7. UA lạ + máy tính 1280 px + chế độ standalone (IT-1-AC7, IT-2-AC6)
+    # 7. UA lạ + máy tính 1280 px + chế độ standalone (IT-1-AC7, IT-2-AC6, LD-7-AC1/AC3)
     ctx_unknown = browser.new_context(viewport={"width": 360, "height": 800}, user_agent=UA_UNKNOWN, has_touch=True, is_mobile=True)
     page_unknown = ctx_unknown.new_page()
     goto(page_unknown, "/", 500)
     R.ok("IT-1 chuỗi trình duyệt lạ không rõ điện thoại: không hiện thanh tự động", not install_bar_text(page_unknown))
+    goto(page_unknown, "/install-app/", 500)
+    R.ok(
+        "LD-7-AC1 máy lạ mở `/install-app/`: mở sẵn thẻ 'iPhone (Safari)' và vẫn xem được cả 2 thẻ",
+        page_unknown.get_by_role("tab", name="iPhone (Safari)").get_attribute("aria-selected") == "true"
+        and page_unknown.get_by_role("tab", name="Android (Chrome)").count() == 1,
+    )
     ctx_unknown.close()
 
     ctx_desk = browser.new_context(viewport={"width": 1280, "height": 800})
@@ -890,12 +949,22 @@ def check_install_prompts(browser):
     goto(page_desk, "/install-app/", 500)
     fire_before_install_prompt(page_desk, "dismissed")
     desk_guide_txt = page_desk.inner_text("main")
+    desk_ios_default = page_desk.get_by_role("tab", name="iPhone (Safari)").get_attribute("aria-selected") == "true"
+    page_desk.get_by_role("tab", name="Android (Chrome)").click()
+    page_desk.wait_for_timeout(150)
+    desk_can_view_android = (
+        page_desk.get_by_role("tab", name="Android (Chrome)").get_attribute("aria-selected") == "true"
+        and page_desk.locator("[data-testid='android-install-guide']:visible").count() == 1
+        and page_desk.locator("[data-testid='android-native-cta']").count() == 0
+    )
     R.ok(
-        "IT-1-AC7/IT-2-AC6 máy tính 1280 px: `/` không bao giờ hiện thanh; `/install-app/` hiện 'Mở trang này trên điện thoại để cài app Cá Về'",
+        "IT-1-AC7/IT-2-AC6/LD-7-AC1 máy tính 1280 px: `/` không hiện thanh; `/install-app/` nhắc mở trên điện thoại, mở sẵn thẻ 'iPhone (Safari)' và bấm xem được thẻ 'Android (Chrome)'",
         desk_no_bar
         and "Mở trang này trên điện thoại để cài app Cá Về" in desk_guide_txt
+        and desk_ios_default
+        and desk_can_view_android
         and no_hscroll(page_desk, 1280),
-        (desk_no_bar, desk_guide_txt[:250]),
+        (desk_no_bar, desk_ios_default, desk_can_view_android, desk_guide_txt[:250]),
     )
     ctx_desk.close()
 

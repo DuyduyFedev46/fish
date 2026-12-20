@@ -113,18 +113,91 @@
   overflow-wrap: anywhere;
 }
 
+.tabsSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tabList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background-color: var(--surface-2);
+}
+
+.tabBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--h-btn-md);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    background-color var(--dur-color) ease-out,
+    border-color var(--dur-color) ease-out,
+    color var(--dur-color) ease-out;
+}
+
+.tabBtn[aria-selected="true"] {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.tabBtn:active {
+  transform: scale(0.97);
+}
+
+.tabBtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tabBtn[aria-selected="true"]:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -4px;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tabPanel[hidden] {
+  display: none;
+}
+
+.tabPanel:focus-visible {
+  border-radius: var(--radius-card);
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
 .primaryCtaBox {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
 }
 
-.guideGroup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.sectionTitle {
+.fallbackHeading {
   margin: var(--space-1) 0 0;
   color: var(--ink);
   font-size: 15px;
@@ -134,10 +207,45 @@
   text-wrap: balance;
 }
 
+.tabNote {
+  margin: 0;
+  padding-inline: var(--space-1);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
 .footerActions {
   display: flex;
   justify-content: center;
   margin-top: var(--space-2);
+}
+
+@media (min-width: 360px) {
+  .tabBtn {
+    padding: 0 var(--space-3);
+    font-size: 14px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tabBtn[aria-selected="false"]:hover {
+    background-color: var(--surface);
+    color: var(--ink);
+  }
+
+  .tabBtn[aria-selected="true"]:hover {
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabBtn:active {
+    transform: none;
+  }
 }
 
 @media (min-width: 768px) {

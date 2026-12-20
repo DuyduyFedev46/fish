@@ -155,11 +155,11 @@ def group_a(p, browser):
     R.ok("S1-AC4 [360] standalone: trang chủ hiện danh mục/giá như web (có giá dạng 1.234đ), không màn đăng nhập",
          bool(re.search(r"\d{1,3}(\.\d{3})+\s?[đ₫]", page.inner_text("body"))) and "Đăng nhập" not in page.inner_text("main") if page.locator("main").count() else True)
     goto(page, "/install-app/", 500)
-    R.ok("IT-1-AC7 [360] standalone mở `/install-app/`: báo 'Bạn đang dùng app Cá Về rồi'",
-         "Bạn đang dùng app Cá Về rồi" in page.inner_text("main"))
+    R.ok("IT-1-AC7/LD-7-AC3 [360] standalone mở `/install-app/`: báo 'Bạn đang dùng app Cá Về rồi' (không hiện tab hướng dẫn)",
+         "Bạn đang dùng app Cá Về rồi" in page.inner_text("main") and page.get_by_role("tablist").count() == 0)
     ctx.close()
 
-    # A3 iPhone Safari (iPhone 13 UA): lần 1 hiện thanh, bấm "Cài đặt" mở /install-app/ có hướng dẫn 3 bước SVG
+    # A3 iPhone Safari (iPhone 13 UA): lần 1 hiện thanh, bấm "Cài đặt" mở /install-app/ có 2 thẻ tab, mở sẵn 'iPhone (Safari)'
     for width in (360, 1280):
         ctx = browser.new_context(**{**iphone, "viewport": VP[width] if width == 360 else {"width": 1280, "height": 900}, "is_mobile": width == 360, "has_touch": width == 360})
         page = ctx.new_page()
@@ -173,11 +173,13 @@ def group_a(p, browser):
             page.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
             page.wait_for_timeout(400)
             txt = page.inner_text("main")
-            R.ok("IT-2-AC1 [360] `/install-app/` trên Safari iPhone: hướng dẫn 3 bước SVG (Chia sẻ → 'Thêm vào MH chính' → 'Thêm'), nút 'Về trang chủ', vừa màn",
-                 page.locator("[data-testid='ios-install-guide'] svg").count() >= 3
-                 and "Chia sẻ" in txt and "Thêm vào MH chính" in txt and "Thêm" in txt
+            R.ok("IT-2-AC1/LD-7-AC1/AC2 [360] `/install-app/` trên Safari iPhone: mở sẵn thẻ 'iPhone (Safari)', 3 bước SVG + dòng Chrome trên iPhone, có thẻ 'Android (Chrome)', nút 'Về trang chủ', vừa màn",
+                 page.get_by_role("tab", name="iPhone (Safari)").get_attribute("aria-selected") == "true"
+                 and page.get_by_role("tab", name="Android (Chrome)").get_attribute("aria-selected") == "false"
+                 and page.locator("[data-testid='ios-install-guide']:visible svg").count() >= 3
+                 and "Chia sẻ" in txt and "Thêm vào MH chính" in txt and "Thêm" in txt and "Chrome trên iPhone" in txt
                  and page.get_by_role("link", name="Về trang chủ").count() == 1
-                 and no_hscroll(page, width), txt[:200])
+                 and no_hscroll(page, width), txt[:250])
             shot(page, "it2-ios-guide", width)
             # nơi cấm: giỏ/checkout
             seen = []
@@ -190,19 +192,22 @@ def group_a(p, browser):
 
     # A4 Các trình duyệt khác mở /install-app/: Chrome iPhone, Zalo, Facebook, Messenger, Firefox Android
     UAS = {
-        "ios_chrome": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/125.0.6422.80 Mobile/15E148 Safari/604.1", "Mở bằng Safari để thêm Cá Về vào màn hình chính"),
-        "zalo": (pixel["user_agent"] + " Zalo/24.05.01", "Mở bằng trình duyệt"),
-        "facebook": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/460.0.0.0;]", "Mở bằng trình duyệt"),
-        "messenger": (pixel["user_agent"] + " [FB_IAB/MESSENGER;FBAV/450.0.0.0]", "Mở bằng trình duyệt"),
-        "firefox_android": ("Mozilla/5.0 (Android 14; Mobile; rv:127.0) Gecko/127.0 Firefox/127.0", "Thêm vào màn hình chính"),
+        "ios_chrome": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/125.0.6422.80 Mobile/15E148 Safari/604.1", "Chrome trên iPhone", "iPhone (Safari)"),
+        "zalo": (pixel["user_agent"] + " Zalo/24.05.01", "Mở bằng trình duyệt", "Android (Chrome)"),
+        "facebook": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/460.0.0.0;]", "Mở bằng trình duyệt", "iPhone (Safari)"),
+        "messenger": (pixel["user_agent"] + " [FB_IAB/MESSENGER;FBAV/450.0.0.0]", "Mở bằng trình duyệt", "Android (Chrome)"),
+        "firefox_android": ("Mozilla/5.0 (Android 14; Mobile; rv:127.0) Gecko/127.0 Firefox/127.0", "Thêm vào màn hình chính", "Android (Chrome)"),
     }
-    for name, (ua, expect) in UAS.items():
+    for name, (ua, expect, expected_tab) in UAS.items():
         ctx = browser.new_context(viewport=VP[360], user_agent=ua, is_mobile=True, has_touch=True)
         page = ctx.new_page()
         goto(page, "/install-app/", 600)
         txt = page.inner_text("main")
-        R.ok(f"IT-2 [360] `/install-app/` trên {name}: hiện hướng dẫn '{expect}', không cuộn ngang",
-             expect in txt and no_hscroll(page, 360), txt[:180])
+        R.ok(f"IT-2/LD-7 [360] `/install-app/` trên {name}: mở sẵn thẻ '{expected_tab}', hiện hướng dẫn '{expect}', không cuộn ngang",
+             page.get_by_role("tab", name=expected_tab).get_attribute("aria-selected") == "true"
+             and page.get_by_role("tab").count() == 2
+             and expect in txt
+             and no_hscroll(page, 360), txt[:220])
         shot(page, f"it2-{name}", 360)
         if name == "zalo":
             add_to_cart(page, "CA-THU")
@@ -224,8 +229,10 @@ def group_a(p, browser):
          page.locator("[data-testid='install-prompt']:visible").count() == 0)
     shot(page, "it1-desktop-home", 1280)
     goto(page, "/install-app/", 500)
-    R.ok("IT-2-AC6 [1280] máy tính mở `/install-app/`: hiện 'Mở trang này trên điện thoại để cài app Cá Về'",
-         "Mở trang này trên điện thoại để cài app Cá Về" in page.inner_text("main"))
+    R.ok("IT-2-AC6/LD-7-AC1 [1280] máy tính mở `/install-app/`: hiện 'Mở trang này trên điện thoại để cài app Cá Về' và mở sẵn thẻ 'iPhone (Safari)'",
+         "Mở trang này trên điện thoại để cài app Cá Về" in page.inner_text("main")
+         and page.get_by_role("tab", name="iPhone (Safari)").get_attribute("aria-selected") == "true"
+         and page.get_by_role("tab", name="Android (Chrome)").count() == 1)
     shot(page, "it2-desktop-guide", 1280)
     ctx.close()
 
