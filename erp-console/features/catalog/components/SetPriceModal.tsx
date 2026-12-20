@@ -8,6 +8,7 @@
 // Giá bán là giá BÁN (không phải giá vốn). Không ghi gì vào storage, URL hay log.
 
 import { useId, useMemo, useState } from "react";
+import { useAuth } from "@/features/auth/components/AuthProvider";
 import { todayInVietnam } from "@/shared/lib/format";
 import { Field } from "@/shared/ui/form/Field";
 import { FormAlert } from "@/shared/ui/form/FormAlert";
@@ -17,7 +18,10 @@ import { Modal } from "@/shared/ui/overlay/Modal";
 import { setItemPrice } from "../api";
 import { CURRENCY_UNIT, moneyDigits, priceInfo, tomorrowOf, validatePrice, type PriceDraft, type PriceErrors } from "../catalogModel";
 import { CATALOG_MSG as M } from "../messages";
+import { catalogAbility } from "../permissions";
+import { listPriceBelowRunningPromoWarning } from "../promotions/promotionModel";
 import type { CatalogItem, ItemPrice, PriceList } from "../types";
+import { useRunningPromotions } from "../useCatalogList";
 import s from "../catalog.module.css";
 
 type Props = {
@@ -30,6 +34,9 @@ type Props = {
 };
 
 export function SetPriceModal({ item, items = [], priceLists, onClose, onSaved }: Props) {
+  const { me } = useAuth();
+  const ability = catalogAbility(me?.permissions ?? []);
+  const runningPromotions = useRunningPromotions(!!me && ability.viewPromotions);
   const formId = useId();
   const today = useMemo(() => todayInVietnam(), []);
   const defaultList = priceLists.find((l) => l.is_default) ?? priceLists[0];
@@ -71,6 +78,15 @@ export function SetPriceModal({ item, items = [], priceLists, onClose, onSaved }
   const picked = item ?? items.find((i) => String(i.id) === draft.itemId);
   const hasFieldErrors = Object.keys(sub.fieldErrors).length > 0;
   const currentPrice = picked ? priceInfo(picked) : null;
+  const itemRunningPromos = useMemo(() => {
+    const targetId = item ? item.id : Number(draft.itemId);
+    if (!targetId) return [];
+    return (runningPromotions.data ?? []).filter((p) => p.item === targetId && p.status === "running");
+  }, [item, draft.itemId, runningPromotions.data]);
+  const belowPromoWarning = useMemo(
+    () => listPriceBelowRunningPromoWarning(draft.rate, itemRunningPromos),
+    [draft.rate, itemRunningPromos],
+  );
 
   return (
     <Modal
@@ -105,6 +121,7 @@ export function SetPriceModal({ item, items = [], priceLists, onClose, onSaved }
         }}
       >
         {sub.error && !hasFieldErrors && <FormAlert>{sub.error}</FormAlert>}
+        {belowPromoWarning && <FormAlert kind="warn">{belowPromoWarning}</FormAlert>}
 
         {item ? (
           <p className={s.itemLine}>

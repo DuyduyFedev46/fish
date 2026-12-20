@@ -1,0 +1,120 @@
+// Câu chữ của phần Giá khuyến mãi trong ERP (CR-5, CR-6, CR-7-AC7; 02b §3.6, §6.2).
+// Dùng một nơi duy nhất; định dạng tiền luôn đi qua `vnd()` của `shared/lib/format.ts` (không viết hậu tố tiền thủ công).
+
+export const PROMOTION_MSG = {
+  // ---- khối lịch sử ở trang chi tiết mặt hàng ----
+  sectionTitle: "Giá khuyến mãi",
+  sectionCaption: "Lịch sử kỳ giá khuyến mãi của mặt hàng",
+  promotionCount: (n: number) => `${n} kỳ`,
+  promotionNoun: "kỳ khuyến mãi",
+  addPromotion: "Đặt giá khuyến mãi",
+  editPromotion: "Sửa",
+  endPromotion: "Kết thúc khuyến mãi",
+  cancelPromotion: "Huỷ kỳ",
+  editRowLabel: (from: string, to: string) => `Sửa kỳ khuyến mãi từ ${from} tới ${to}`,
+  endRowLabel: (from: string, to: string) => `Kết thúc sớm kỳ khuyến mãi từ ${from} tới ${to}`,
+  cancelRowLabel: (from: string, to: string) => `Huỷ kỳ khuyến mãi từ ${from} tới ${to}`,
+  colSalePrice: "Giá khuyến mãi",
+  colDiscount: "Mức giảm",
+  colStartDate: "Từ ngày",
+  colEndDate: "Tới ngày",
+  colStatus: "Trạng thái",
+  colCreatedBy: "Người tạo",
+  colEndReason: "Lý do kết thúc",
+  colAction: "Thao tác",
+  emptyTitle: "Chưa có kỳ khuyến mãi nào",
+  emptyHintOwner: "Đặt giá khuyến mãi có ngày kết thúc để mặt hàng hiện ở mục Hot deal trên Shop.",
+  emptyHintReadOnly: "Khi Chủ vựa đặt giá khuyến mãi, các kỳ sẽ hiện ở đây.",
+  loadFailed: "Chưa tải được kỳ khuyến mãi.",
+  loadMore: "Tải thêm kỳ khuyến mãi",
+  loadingMore: "Đang tải…",
+  loadMoreFailed: "Chưa tải thêm được.",
+  retry: "Thử lại",
+  cancel: "Huỷ",
+  back: "Quay lại",
+  busy: "Đang gửi…",
+  none: "—",
+
+  // ---- trạng thái & lý do kết thúc ----
+  statusRunning: "Đang chạy",
+  statusScheduled: "Sắp chạy",
+  statusEnded: "Đã kết thúc",
+  statusEndedEarly: "Đã kết thúc sớm",
+  statusCancelled: "Đã huỷ",
+  reasonOutOfStock: "Hết hàng",
+  reasonOther: "Lý do khác",
+
+  // ---- danh sách mặt hàng (ItemListTab) ----
+  filterPromotion: "Khuyến mãi",
+  filterPromotionAll: "Mọi mặt hàng",
+  optOnPromotion: "Đang khuyến mãi",
+  colPromotion: "Khuyến mãi",
+  badgeOnPromotion: "Đang khuyến mãi",
+
+  // ---- hộp Đặt / Sửa giá khuyến mãi ----
+  formTitleCreate: "Đặt giá khuyến mãi",
+  formTitleEditRunning: "Sửa kỳ khuyến mãi đang chạy",
+  formTitleEditScheduled: "Sửa kỳ khuyến mãi sắp chạy",
+  submitCreate: "Lưu giá khuyến mãi",
+  submitSave: "Lưu thay đổi",
+  noChanges: "Chưa có gì thay đổi để lưu.",
+  createdToast: "Đã đặt giá khuyến mãi.",
+  updatedToast: "Đã cập nhật kỳ khuyến mãi.",
+  endedToast: "Đã kết thúc sớm kỳ khuyến mãi.",
+  cancelledToast: "Đã huỷ kỳ khuyến mãi.",
+  fieldSalePrice: "Giá khuyến mãi",
+  fieldStartDate: "Từ ngày",
+  fieldEndDate: "Tới ngày",
+  summaryLabel: "Tóm tắt kỳ khuyến mãi",
+  summaryItem: "Mặt hàng",
+  summaryListPrice: "Giá niêm yết",
+  summaryDiscount: "Mức giảm",
+  summaryShopDisplay: "Hiển thị trên Shop",
+  summaryEditRule: "Quy tắc sửa",
+  runningEditRule: "Chỉ hạ giá hoặc gia hạn ngày kết thúc",
+  discountSummary: (discountVnd: string, percent: number | null) =>
+    percent !== null && percent !== undefined ? `Giảm ${discountVnd}, −${percent}%` : `Giảm ${discountVnd}`,
+  discountCell: (discountVnd: string, percent: number | null) =>
+    percent !== null && percent !== undefined ? `${discountVnd} (−${percent}%)` : discountVnd,
+  compareAtShown: (compareAtVnd: string) => `Shop sẽ hiện giá gạch ${compareAtVnd}`,
+  compareAtHidden: "Shop không hiện giá gạch (chưa đủ 7 ngày giữ một giá trước đợt)",
+  previewLoading: "Đang tính mức giảm…",
+
+  // ---- câu nhắc / cảnh báo (đúng nguyên văn story) ----
+  overHalfWarning: "Mức giảm trên 50% giá niêm yết. Anh kiểm lại trước khi lưu.",
+  belowCostWarning: "Giá khuyến mãi thấp hơn giá vốn bình quân lô đang bán.",
+  listPriceBelowPromoWarning: "Giá niêm yết mới thấp hơn giá khuyến mãi đang chạy.",
+
+  // ---- lỗi kiểm form (đúng nguyên văn contract 02b §3.6.1, §3.6.2) ----
+  salePricePositive: "Giá khuyến mãi là số nguyên đồng lớn hơn 0.",
+  salePriceTooBig: "Giá khuyến mãi quá lớn. Nhập số nhỏ hơn 1.000 tỷ đồng.",
+  salePriceBelowList: "Giá khuyến mãi phải thấp hơn giá niêm yết.",
+  startDateRequired: "Nhập ngày bắt đầu khuyến mãi.",
+  startDatePast: "Ngày bắt đầu phải từ hôm nay trở đi.",
+  endDateRequired: "Nhập ngày kết thúc khuyến mãi.",
+  endDateBeforeStart: "Ngày kết thúc phải từ ngày bắt đầu trở đi.",
+  overlapError: "Đã có kỳ khuyến mãi khác trong khoảng ngày này.",
+  missingListPriceError: "Món chưa có giá niêm yết cho cả khoảng ngày khuyến mãi.",
+  itemNotSellable: "Món chưa mở bán, chưa đặt được khuyến mãi.",
+  runningUnfavorable: "Kỳ đang chạy chỉ được hạ giá hoặc gia hạn. Muốn đổi khác thì kết thúc kỳ này và tạo kỳ mới.",
+  alreadyEndedError: "Kỳ khuyến mãi đã kết thúc, không sửa được.",
+
+  // ---- hộp Kết thúc sớm & Huỷ kỳ ----
+  endDialogTitle: "Kết thúc sớm khuyến mãi",
+  endDialogConsequence:
+    "Giá bán trên Shop về lại giá niêm yết ngay lập tức và mặt hàng rời mục Hot deal. Đơn khách đã đặt trước đó vẫn giữ giá khuyến mãi.",
+  fieldEndReason: "Lý do kết thúc",
+  fieldEndReasonNote: "Ghi chú lý do",
+  endConfirm: "Kết thúc khuyến mãi",
+  endReasonRequired: "Chọn lý do kết thúc sớm.",
+  endReasonNoteRequired: "Ghi lý do kết thúc sớm.",
+  endReasonNoteTooLong: "Ghi chú tối đa 200 ký tự.",
+  endReasonNoteDigits: "Không ghi dãy từ 9 chữ số liên tiếp (số điện thoại, số tài khoản) trong ghi chú.",
+
+  cancelDialogTitle: "Huỷ kỳ khuyến mãi sắp chạy",
+  cancelDialogConsequence:
+    "Kỳ khuyến mãi này chưa bắt đầu nên giá bán hiện tại trên Shop không đổi. Bản ghi vẫn được lưu trong lịch sử với trạng thái Đã huỷ.",
+  cancelConfirm: "Huỷ kỳ khuyến mãi",
+  summaryPeriod: "Thời gian",
+  periodRange: (from: string, to: string) => `${from} – ${to}`,
+} as const;

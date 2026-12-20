@@ -36,6 +36,7 @@ import { useItemPriceHistory } from "../useCatalogList";
 import { usePriceListOptions } from "../useCatalogOptions";
 import { useItemDetail, useItemId, type ItemDetailState } from "../useItemDetail";
 import { useItemTimeline } from "../useItemTimeline";
+import { PromotionSection } from "../promotions/components/PromotionSection";
 import { ImageUploadModal } from "./ImageUploadModal";
 import { ItemThumb } from "./ItemThumb";
 import { SetPriceModal } from "./SetPriceModal";
@@ -320,6 +321,16 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
             canViewCost={false}
           />
         </Section>
+      )}
+
+      {ability.viewPromotions && (
+        <PromotionSection
+          item={item}
+          canAdd={ability.addPromotion}
+          canChange={ability.changePromotion}
+          version={version}
+          onChanged={afterChange}
+        />
       )}
 
       {ability.viewPrices && !(history.error instanceof ApiError && history.error.status === 403) && <PriceHistory history={history} columns={priceCols} />}

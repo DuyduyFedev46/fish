@@ -22,8 +22,11 @@ import { filterItems } from "../api";
 import { asActiveFilter, asTypeFilter, priceCell, shelfLifeText } from "../catalogModel";
 import { CATALOG_MSG as M } from "../messages";
 import { CATALOG_PERM, catalogAbility } from "../permissions";
-import { EMPTY_ITEM_PARAMS, type CatalogItem, type ItemListParams } from "../types";
-import { useCatalogList } from "../useCatalogList";
+import { PROMOTION_MSG as PM } from "../promotions/messages";
+import { asOnPromotionFilter, PROMOTION_ACTIVE_BADGE } from "../promotions/promotionModel";
+import type { CatalogListParams } from "../promotions/types";
+import { EMPTY_ITEM_PARAMS, type CatalogItem } from "../types";
+import { useCatalogList, useRunningPromotions } from "../useCatalogList";
 import { useGroupOptions } from "../useCatalogOptions";
 import { ItemFileActions } from "./ItemFileActions";
 import { ItemThumb } from "./ItemThumb";
@@ -44,15 +47,24 @@ const TYPE_OPTIONS = [
   { value: "SIMPLE", label: ENUMS.itemType.SIMPLE.label },
   { value: "BUNDLE", label: ENUMS.itemType.BUNDLE.label },
 ];
+const PROMOTION_OPTIONS = [
+  { value: "", label: PM.filterPromotionAll },
+  { value: "1", label: PM.optOnPromotion },
+];
 
 export function ItemListTab({ tabs }: { tabs: React.ReactNode }) {
   const { me } = useAuth();
   const ability = catalogAbility(me?.permissions ?? []);
   const canExport = (me?.permissions ?? []).includes(CATALOG_PERM.viewItem);
   const [q, setQ] = useState("");
-  const [params, setParams] = useState<ItemListParams>(EMPTY_ITEM_PARAMS);
+  const [params, setParams] = useState<CatalogListParams>({ ...EMPTY_ITEM_PARAMS, onPromotion: "" });
   const list = useCatalogList(params, !!me);
   const groups = useGroupOptions(!!me && ability.viewGroups);
+  const runningPromotions = useRunningPromotions(!!me && ability.viewPromotions);
+  const runningItemIds = useMemo(
+    () => new Set((runningPromotions.data ?? []).map((p) => p.item)),
+    [runningPromotions.data],
+  );
   const rows = useMemo(() => (list.rows ? filterItems(list.rows, q) : undefined), [list.rows, q]);
 
   if (list.error instanceof ApiError && list.error.status === 403) return <NoPermission />;
@@ -80,12 +92,27 @@ export function ItemListTab({ tabs }: { tabs: React.ReactNode }) {
           { key: "from", header: M.colPriceFrom, tabular: true, render: (r) => (r.current_price ? dateOnly(r.current_price.valid_from) : <span className="muted">{M.none}</span>) },
         ] satisfies Column<CatalogItem>[])
       : []),
+    ...(ability.viewPromotions
+      ? ([
+          {
+            key: "promotion",
+            header: PM.colPromotion,
+            width: "152px",
+            render: (r) =>
+              runningItemIds.has(r.id) ? (
+                <Chip entry={PROMOTION_ACTIVE_BADGE} />
+              ) : (
+                <span className="muted">{M.none}</span>
+              ),
+          },
+        ] satisfies Column<CatalogItem>[])
+      : []),
     { key: "shelf", header: M.colShelfLife, num: true, render: (r) => shelfLifeText(r.shelf_life_in_days) ?? <span className="muted">{M.none}</span> },
     { key: "status", header: M.colStatus, width: "144px", render: (r) => <Chip table={ENUMS.itemActive} value={r.is_active} /> },
     { key: "image", header: M.colImage, width: "104px", render: (r) => (r.image ? M.optWithImage : <span className="muted">{M.optWithoutImage}</span>) },
   ];
 
-  const filtered = !!(params.group || params.type || params.active || params.hasImage);
+  const filtered = !!(params.group || params.type || params.active || params.hasImage || params.onPromotion);
   const refreshFailed = list.rows !== undefined && list.error != null && !list.loading;
   const groupSelect = groups.status === "ok" && groups.rows.length > 0
     ? [
@@ -95,6 +122,17 @@ export function ItemListTab({ tabs }: { tabs: React.ReactNode }) {
           value: params.group,
           options: [{ value: "", label: M.filterGroupAll }, ...groups.rows.map((g) => ({ value: String(g.id), label: g.name }))],
           onChange: (v: string) => setParams((p) => ({ ...p, group: v })),
+        },
+      ]
+    : [];
+  const promotionSelect = ability.viewPromotions
+    ? [
+        {
+          key: "promotion",
+          label: PM.filterPromotion,
+          value: params.onPromotion ?? "",
+          options: PROMOTION_OPTIONS,
+          onChange: (v: string) => setParams((p) => ({ ...p, onPromotion: asOnPromotionFilter(v) })),
         },
       ]
     : [];
@@ -130,6 +168,7 @@ export function ItemListTab({ tabs }: { tabs: React.ReactNode }) {
           searchLabel={M.itemSearchLabel}
           selects={[
             ...groupSelect,
+            ...promotionSelect,
             { key: "active", label: M.filterActive, value: params.active, options: ACTIVE_OPTIONS, onChange: (v) => setParams((p) => ({ ...p, active: asActiveFilter(v) })) },
             { key: "image", label: M.filterImage, value: params.hasImage, options: IMAGE_OPTIONS, onChange: (v) => setParams((p) => ({ ...p, hasImage: asActiveFilter(v) })) },
             { key: "type", label: M.filterType, value: params.type, options: TYPE_OPTIONS, onChange: (v) => setParams((p) => ({ ...p, type: asTypeFilter(v) })) },
