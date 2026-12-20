@@ -41,7 +41,7 @@ def steps(s):
         zoom=True,
     )
     s.highlight(
-        css="[data-testid='delivery-eta']",
+        text="Mua tối thiểu 0,5 kg mỗi món.",
         say="Lưu ý là hàng trong giỏ chưa được giữ chỗ. Đặt đơn xong kho mới giữ hàng cho bạn.",
         zoom=True,
     )
@@ -122,22 +122,30 @@ def steps(s):
         zoom=True,
     )
     s.click(
-        css="#f-remember-recipient",
+        css="label[for='f-remember-recipient']",
         say="Dùng máy cá nhân thì bạn có thể tick nhớ người nhận ngay trên trình duyệt cho lần sau.",
         zoom=True,
     )
+    if getattr(s, "config", None) is not None:
+        s.page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        s.page.wait_for_timeout(250)
     s.highlight(
         css="label[for='f-pay-qr']",
         say="Shop nhận chuyển khoản quét mã QR để đơn tự xác nhận ngay khi tiền về đủ.",
         zoom=True,
     )
-    s.click(
+    s.check(
         css="#f-consent",
         say="Bạn đọc và chủ động tick đồng ý Chính sách quyền riêng tư trước khi gửi đơn.",
-        zoom=True,
+        zoom=False,
     )
     s.click(
         role=("button", "Đặt hàng"),
         say="Bấm Đặt hàng, hệ thống chốt lô hạn sớm ra trước, giữ hàng ba mươi phút và mở mã QR.",
+        zoom=True,
+    )
+    s.highlight(
+        text="Quét mã QR ngân hàng",
+        say="Trang thanh toán hiện mã QR. Bạn mở ứng dụng ngân hàng quét đúng số tiền là hoàn tất.",
         zoom=True,
     )

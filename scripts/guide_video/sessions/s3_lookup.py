@@ -91,3 +91,8 @@ def steps(s):
         say="Bấm Thanh toán để quay lại trang mã QR và hoàn tất chuyển khoản cho đơn.",
         zoom=True,
     )
+    s.highlight(
+        text="Quét mã QR ngân hàng",
+        say="Màn hình mã QR hiện lại ngay để bạn quét chuyển khoản và hoàn tất đơn hàng.",
+        zoom=True,
+    )

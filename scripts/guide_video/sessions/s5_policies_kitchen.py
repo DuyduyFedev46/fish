@@ -36,7 +36,7 @@ def steps(s):
     )
     s.wait_for(text="Chính sách đổi trả và hoàn tiền")
     s.click(
-        role=("link", "4. Xử lý tiền đã chuyển khi đơn huỷ"),
+        role=("link", "Xử lý tiền đã chuyển khi đơn huỷ"),
         say="Đầu trang có mục lục. Bấm vào là cuộn ngay tới quy định hoàn tiền khi đơn huỷ.",
         zoom=True,
     )
@@ -61,7 +61,7 @@ def steps(s):
         zoom=True,
     )
     s.click(
-        role=("link", "5. Lưu trên trình duyệt của bạn"),
+        role=("link", "Lưu trên trình duyệt của bạn"),
         say="Mục năm nêu rõ thông tin nào chỉ lưu trên máy bạn và cách yêu cầu ẩn danh dữ liệu.",
         zoom=True,
     )
@@ -95,7 +95,7 @@ def steps(s):
         say="Khi cần hỗ trợ đơn hàng, bạn mở trang Liên hệ để xem hotline, Zalo và địa chỉ vựa.",
     )
     s.highlight(
-        text="Hỏi về đơn hàng, bạn đọc mã đơn",
+        css="main a[href*='zalo.me']",
         say="Bạn gọi hotline hoặc bấm Nhắn Zalo kèm mã đơn để nhân viên Cá Về hỗ trợ ngay nhé.",
         zoom=True,
     )

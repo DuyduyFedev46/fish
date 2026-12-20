@@ -20,9 +20,9 @@ flowchart TD
 | Mã | Tên phần | Tệp kịch bản | Số bước | Thời lượng mục tiêu | Luật nghiệp vụ & an toàn được giải thích trong lời thoại |
 |---|---|---|---|---|---|
 | **S1** | Xem hàng và tìm món *(bản lời thoại thay thế)* | *(Không ghi đè `s1_browse.py` của V0)* | 16 | ~2' | Mua theo lô cấp đông tại cảng, lô hạn sớm bán trước (FEFO); giá theo kg/combo; bán từ `0,5 kg` bước `0,5 kg`; tồn kho chỉ 3 mức (**Còn hàng / Sắp hết / Hết hàng**); tìm không dấu |
-| **S2** | Đặt hàng và thanh toán | `scripts/guide_video/sessions/s2_checkout.py` | 24 | ~3' | Bước `0,5 kg`; hàng trong giỏ chưa giữ chỗ, bấm Đặt hàng mới chốt lô FEFO và giữ hàng `30 phút`; giá đã gồm giao hàng tại Phan Thiết; mỗi đơn 1 mã giảm giá; địa chỉ mới/cũ tìm không dấu; nhớ người nhận chỉ lưu trên máy khách; ô đồng ý quyền riêng tư không tick sẵn; quét mã QR tự xác nhận đơn |
-| **S3** | Tra cứu đơn | `scripts/guide_video/sessions/s3_lookup.py` | 18 | ~1'30 | Tra bằng mã đơn + đủ SĐT qua POST (SĐT không lên URL); trang đơn công khai ẩn toàn bộ tên, SĐT, địa chỉ người nhận; thanh toán tiếp đơn còn hạn giữ hàng mà không tạo đơn trùng; quá `30 phút` đơn tự huỷ |
-| **S4** | Cài app Cá Về lên điện thoại | `scripts/guide_video/sessions/s4_install_app.py` | 17 | ~2' | Thanh gợi ý đầu trang nút **Cài đặt** (đóng `X` ẩn 7 ngày, chỉ lưu ngày đóng trên trình duyệt); màn `/install-app/` có 2 thẻ **iPhone (Safari)** và **Android (Chrome)** tự mở đúng máy (`main 020e2f8`, LD-6/LD-7) |
+| **S2** | Đặt hàng và thanh toán | `scripts/guide_video/sessions/s2_checkout.py` | 25 | ~2' | Bước `0,5 kg`; hàng trong giỏ chưa giữ chỗ, bấm Đặt hàng mới chốt lô FEFO và giữ hàng `30 phút`; giá đã gồm giao hàng tại Phan Thiết; mỗi đơn 1 mã giảm giá; địa chỉ mới/cũ tìm không dấu; nhớ người nhận chỉ lưu trên máy khách; ô đồng ý quyền riêng tư không tick sẵn; quét mã QR tự xác nhận đơn |
+| **S3** | Tra cứu đơn | `scripts/guide_video/sessions/s3_lookup.py` | 19 | ~1'15 | Tra bằng mã đơn + đủ SĐT qua POST (SĐT không lên URL); trang đơn công khai ẩn toàn bộ tên, SĐT, địa chỉ người nhận; thanh toán tiếp đơn còn hạn giữ hàng mà không tạo đơn trùng; quá `30 phút` đơn tự huỷ |
+| **S4** | Cài app Cá Về lên điện thoại | `scripts/guide_video/sessions/s4_install_app.py` | 17 | ~1'15 | Thanh gợi ý đầu trang nút **Cài đặt** (đóng `X` ẩn 7 ngày, chỉ lưu ngày đóng trên trình duyệt); màn `/install-app/` có 2 thẻ **iPhone (Safari)** và **Android (Chrome)** tự mở đúng máy (`main 020e2f8`, LD-6/LD-7) |
 | **S5** | Chính sách, Góc bếp, liên hệ | `scripts/guide_video/sessions/s5_policies_kitchen.py` | 18 | ~1'30 | Chân trang pháp lý hộ kinh doanh minh bạch; hoàn tiền qua chuyển khoản và không bao giờ hỏi OTP/mật khẩu; giá đã gồm giao hàng Phan Thiết; quyền riêng tư và lưu trên trình duyệt; thẻ món trong bài Góc bếp lấy giá trực tiếp từ cửa hàng; liên hệ hotline/Zalo kèm mã đơn `SO` |
 
 ---
@@ -61,7 +61,7 @@ flowchart TD
 | 3 | `click(role=("button", "Thêm 0,5 kg Cá thu"))` | Có | Muốn mua tròn một ký, bạn bấm dấu cộng để tăng thêm từng bước nửa ký. | BR-BH-22: bước tăng `0,5 kg` |
 | 4 | `click(role=("button", "Thêm 0,5 kg Ghẹ xanh vào giỏ"))` | Có | Mình chọn thêm nửa ký ghẹ xanh nữa cho đủ món bữa tối. | Thêm món thứ 2 vào giỏ |
 | 5 | `click(css="a[href='/shop/cart/']:has-text('Xem giỏ')")` | Có | Thanh dưới cùng hiện sẵn số món và tạm tính. Mình bấm Xem giỏ để kiểm tra lại. | Thanh `CartBar` dính đáy điện thoại |
-| 6 | `highlight(css="[data-testid='delivery-eta']")` | Có | Lưu ý là hàng trong giỏ chưa được giữ chỗ. Đặt đơn xong kho mới giữ hàng cho bạn. | Tránh giữ kho ảo khi khách mới bỏ giỏ |
+| 6 | `highlight(text="Mua tối thiểu 0,5 kg mỗi món.")` | Có | Lưu ý là hàng trong giỏ chưa được giữ chỗ. Đặt đơn xong kho mới giữ hàng cho bạn. | Tránh giữ kho ảo khi khách mới bỏ giỏ |
 | 7 | `highlight(text="Đã gồm giao hàng. Bạn trả một lần, không trả thêm khi nhận hàng.")` | Có | Giá hiển thị đã gồm giao hàng tại Phan Thiết. Bạn trả một lần, không tốn thêm tiền mặt. | BR-BH-30: đã gồm giao hàng, trả 1 lần |
 | 8 | `click(role=("button", "Nhập mã"))` | Có | Nếu có mã khuyến mãi, bạn bấm Nhập mã. Mỗi đơn dùng một mã có lợi nhất. | BR-DM-17..24: 1 mã công khai/đơn |
 | 9 | `type(css="dialog[open] input[type='text']", text="CAVE10")` | Có | Mình gõ mã giảm giá công khai vào ô để hệ thống kiểm điều kiện đơn. | Kiểm mã trực tiếp trên máy chủ |
@@ -76,10 +76,11 @@ flowchart TD
 | 18 | `type(css="dialog[open] input[role='combobox']", text="Phan Thiet")` | Có | Gõ nhanh tên phường không dấu rồi chọn Phường Phan Thiết. | Lọc phường không dấu |
 | 19 | `click(css="dialog[open] [role='option']:has-text('Phường Phan Thiết')")` | Có | Chọn đúng phường giúp kho xếp tuyến giao hàng nhanh và chuẩn hơn. | Khóa mã phường hợp lệ |
 | 20 | `type(css="#f-addr", text="1 Đường Thử, Phường Mẫu")` | Có | Bạn ghi rõ số nhà, tên đường hoặc hẻm để người giao dễ tìm. | Dữ liệu địa chỉ giả |
-| 21 | `click(css="#f-remember-recipient")` | Có | Dùng máy cá nhân thì bạn có thể tick nhớ người nhận ngay trên trình duyệt cho lần sau. | RC-1: chỉ lưu trên máy khách, tối đa 3 người |
+| 21 | `click(css="label[for='f-remember-recipient']")` | Có | Dùng máy cá nhân thì bạn có thể tick nhớ người nhận ngay trên trình duyệt cho lần sau. | RC-1: chỉ lưu trên máy khách, tối đa 3 người |
 | 22 | `highlight(css="label[for='f-pay-qr']")` | Có | Shop nhận chuyển khoản quét mã QR để đơn tự xác nhận ngay khi tiền về đủ. | BR-TT-01: không ghi tên cổng, tự xác nhận |
-| 23 | `click(css="#f-consent")` | Có | Bạn đọc và chủ động tick đồng ý Chính sách quyền riêng tư trước khi gửi đơn. | BR-BH-17: ô đồng ý không bao giờ tick sẵn |
+| 23 | `check(css="#f-consent")` | — | Bạn đọc và chủ động tick đồng ý Chính sách quyền riêng tư trước khi gửi đơn. | BR-BH-17: ô đồng ý không bao giờ tick sẵn |
 | 24 | `click(role=("button", "Đặt hàng"))` | Có | Bấm Đặt hàng, hệ thống chốt lô hạn sớm ra trước, giữ hàng ba mươi phút và mở mã QR. | BR-BH-03/05, FEFO, TTL `30 phút`, chống bấm đúp |
+| 25 | `highlight(text="Quét mã QR ngân hàng")` | Có | Trang thanh toán hiện mã QR. Bạn mở ứng dụng ngân hàng quét đúng số tiền là hoàn tất. | Hiển thị rõ thẻ mã QR thanh toán |
 
 ---
 
@@ -105,6 +106,7 @@ flowchart TD
 | 16 | `wait_for(text="Cần thanh toán")` | — | *(chờ tải màn thanh toán đơn giữ chỗ, không lời)* | — |
 | 17 | `highlight(text="Chuyển khoản ngân hàng (quét mã QR)")` | Có | Trong ba mươi phút giữ hàng, bạn thanh toán tiếp bất cứ lúc nào. Quá hạn đơn sẽ tự huỷ. | BR-BH-03/04: giữ hàng `30 phút`, quá hạn tự huỷ nhả kho |
 | 18 | `click(role=("button", "Thanh toán"))` | Có | Bấm Thanh toán để quay lại trang mã QR và hoàn tất chuyển khoản cho đơn. | Mở lại cổng thanh toán cho đơn cũ |
+| 19 | `highlight(text="Quét mã QR ngân hàng")` | Có | Màn hình mã QR hiện lại ngay để bạn quét chuyển khoản và hoàn tất đơn hàng. | Hiển thị rõ thẻ mã QR thanh toán lại |
 
 ---
 
@@ -117,7 +119,7 @@ flowchart TD
 | 1 | `goto("/")` | — | Chào bạn, mình cùng xem cách cài biểu tượng Cá Về lên màn hình chính điện thoại nhé. | Mở trang chủ trên điện thoại |
 | 2 | `wait_for(css="[data-testid='install-prompt']")` | — | *(chờ thanh gợi ý cài app, không lời)* | — |
 | 3 | `highlight(css="[data-testid='install-prompt']")` | Có | Khi mở Shop trên điện thoại, đầu trang có sẵn thanh gợi ý cài app rất gọn. | IT-1: hiện từ lần đầu, không che nội dung |
-| 4 | `highlight(role=("button", "Đóng gợi ý cài app"))` | Có | Nếu chưa cần cài ngay, bạn bấm dấu đóng để ẩn thanh này trong bảy ngày. | IT-1-AC2: ẩn 7 ngày trên máy, không gửi PII |
+| 4 | `highlight(role=("button", "Đóng gợi ý cài app"))` | — | Nếu chưa cần cài ngay, bạn bấm dấu đóng để ẩn thanh này trong bảy ngày. | IT-1-AC2: ẩn 7 ngày trên máy, không gửi PII |
 | 5 | `click(css="[data-testid='install-prompt'] button:has-text('Cài đặt')")` | Có | Muốn cài đặt, bạn bấm nút Cài đặt màu xanh để mở trang hướng dẫn chi tiết. | LD-6: nhãn nút ngắn gọn `Cài đặt` |
 | 6 | `wait_for(css="[data-testid='install-app-screen']")` | — | *(chờ tải trang hướng dẫn `/install-app/`, không lời)* | — |
 | 7 | `highlight(css="[data-testid='install-guide-tabs'] [role='tablist']")` | Có | Trang hướng dẫn có hai thẻ riêng cho iPhone Safari và Android Chrome, tự mở đúng máy bạn. | LD-7-AC1: 2 thẻ luôn chuyển qua lại được |
@@ -143,16 +145,16 @@ flowchart TD
 | 3 | `click(css="footer summary:has-text('Chính sách')")` | Có | Trên điện thoại, bạn bấm mở nhóm Chính sách để tra cứu quy định trước khi mua. | Nhóm `<details>` thu gọn trên điện thoại |
 | 4 | `click(role=("link", "Chính sách đổi trả và hoàn tiền"))` | Có | Mình xem Chính sách đổi trả và hoàn tiền để biết quyền lợi khi nhận hàng. | Sang `/pages/?slug=doi-tra` |
 | 5 | `wait_for(text="Chính sách đổi trả và hoàn tiền")` | — | *(chờ tải trang chính sách, không lời)* | — |
-| 6 | `click(role=("link", "4. Xử lý tiền đã chuyển khi đơn huỷ"))` | Có | Đầu trang có mục lục. Bấm vào là cuộn ngay tới quy định hoàn tiền khi đơn huỷ. | Mục lục neo `#muc-*` tự động |
+| 6 | `click(role=("link", "Xử lý tiền đã chuyển khi đơn huỷ"))` | Có | Đầu trang có mục lục. Bấm vào là cuộn ngay tới quy định hoàn tiền khi đơn huỷ. | Mục lục neo `#muc-*` tự động |
 | 7 | `highlight(css="article li:has-text('không bao giờ')")` | Có | Cá Về hoàn tiền qua chuyển khoản và không bao giờ hỏi mã OTP hay mật khẩu của bạn. | Cảnh báo chống lừa đảo khi hoàn tiền |
 | 8 | `click(css="nav:has(h2:has-text('Các chính sách')) a[href*='slug=giao-hang']")` | Có | Cuối bài có danh sách Các chính sách. Mình chuyển sang xem Chính sách giao hàng. | Điều hướng giữa các chính sách trên điện thoại |
 | 9 | `highlight(css="article h2:has-text('3. Giá đã gồm giao hàng')")` | Có | Trang này giải thích rõ khu vực giao tại Phan Thiết và giá đã gồm giao hàng. | BR-BH-30: giao tại Phan Thiết đã gồm trong giá |
 | 10 | `click(css="nav:has(h2:has-text('Các chính sách')) a[href*='slug=quyen-rieng-tu']")` | Có | Tiếp theo, mình mở Chính sách quyền riêng tư để xem cách Cá Về bảo vệ dữ liệu. | Sang `/pages/?slug=quyen-rieng-tu` |
-| 11 | `click(role=("link", "5. Lưu trên trình duyệt của bạn"))` | Có | Mục năm nêu rõ thông tin nào chỉ lưu trên máy bạn và cách yêu cầu ẩn danh dữ liệu. | Bất biến 9 + RC-1: quyền của khách & lưu cục bộ |
+| 11 | `click(role=("link", "Lưu trên trình duyệt của bạn"))` | Có | Mục năm nêu rõ thông tin nào chỉ lưu trên máy bạn và cách yêu cầu ẩn danh dữ liệu. | Bất biến 9 + RC-1: quyền của khách & lưu cục bộ |
 | 12 | `click(css="footer summary:has-text('Về Cá Về')")` | Có | Muốn xem mẹo sơ chế và nấu hải sản cấp đông, bạn mở mục Về Cá Về ở chân trang. | Mở nhóm `Về Cá Về` ở chân trang |
 | 13 | `click(css="footer details[open] a[href='/blog/']")` | Có | Bấm vào Góc bếp để xem các bài hướng dẫn rã đông và nấu ăn. | Sang `/blog/` |
 | 14 | `click(css="nav[aria-label='Chuyên mục'] a:has-text('Món hấp')")` | Có | Bạn bấm chọn chuyên mục Món hấp để lọc nhanh các món nhẹ cho bữa tối. | Lọc bài theo chuyên mục `?category=` |
 | 15 | `click(role=("link", "Cá thu hấp gừng hành"))` | Có | Mình mở bài Cá thu hấp gừng hành để xem nguyên liệu và các bước chế biến. | Sang `/blog/?slug=ca-thu-hap-gung-hanh` |
 | 16 | `click(role=("button", "Thêm 0,5 kg Cá thu vào giỏ"))` | Có | Cuối bài có thẻ món lấy giá trực tiếp từ cửa hàng, bấm thêm ngay vào giỏ rất tiện. | BR-ND-09: thẻ món trong bài lấy giá động từ catalog |
 | 17 | `goto("/pages/?slug=lien-he")` | — | Khi cần hỗ trợ đơn hàng, bạn mở trang Liên hệ để xem hotline, Zalo và địa chỉ vựa. | Trang Liên hệ không dùng form thu dữ liệu thừa |
-| 18 | `highlight(text="Hỏi về đơn hàng, bạn đọc mã đơn")` | Có | Bạn gọi hotline hoặc bấm Nhắn Zalo kèm mã đơn để nhân viên Cá Về hỗ trợ ngay nhé. | Hỗ trợ nhanh qua hotline / Zalo |
+| 18 | `highlight(css="main a[href*='zalo.me']")` | Có | Bạn gọi hotline hoặc bấm Nhắn Zalo kèm mã đơn để nhân viên Cá Về hỗ trợ ngay nhé. | Hỗ trợ nhanh qua hotline / Zalo |

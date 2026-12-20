@@ -20,6 +20,13 @@ SESSION = Session(
 
 
 def steps(s):
+    if getattr(s, "config", None) is not None:
+        s.page.context.add_init_script(
+            "Object.defineProperty(navigator, 'userAgent', {"
+            "get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) "
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'"
+            "});"
+        )
     s.goto("/", say="Chào bạn, mình cùng xem cách cài biểu tượng Cá Về lên màn hình chính điện thoại nhé.")
     s.wait_for(css="[data-testid='install-prompt']")
     s.highlight(
@@ -30,7 +37,7 @@ def steps(s):
     s.highlight(
         role=("button", "Đóng gợi ý cài app"),
         say="Nếu chưa cần cài ngay, bạn bấm dấu đóng để ẩn thanh này trong bảy ngày.",
-        zoom=True,
+        zoom=False,
     )
     s.click(
         css="[data-testid='install-prompt'] button:has-text('Cài đặt')",
