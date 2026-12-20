@@ -773,11 +773,14 @@ def check_install_prompts(browser):
         goto(page_inapp, "/install-app/", 500)
         fire_before_install_prompt(page_inapp, "dismissed")
         inapp_guide_txt = page_inapp.inner_text("main")
+        android_sec_txt = page_inapp.locator("section[aria-labelledby='in-app-android-heading']").inner_text()
         R.ok(
-            f"IT-2-AC3/AC7 mở thẳng `/install-app/` trong {label}: hướng dẫn bấm ••• / ⋮ -> 'Mở bằng trình duyệt', nút 'Chép link', ghi riêng iPhone và Android",
+            f"IT-2-AC3/AC7 mở thẳng `/install-app/` trong {label}: hướng dẫn bấm ••• / ⋮ -> 'Mở bằng trình duyệt', nút 'Chép link', ghi riêng iPhone và Android (mục Android khớp nút 'Cài app Cá Về' / menu ⋮)",
             "Mở bằng trình duyệt" in inapp_guide_txt
             and "Trên iPhone" in inapp_guide_txt
             and "Trên Android" in inapp_guide_txt
+            and "Bấm “Cài app Cá Về”" in android_sec_txt
+            and "Bấm “Cài” trên đầu trang" not in android_sec_txt
             and page_inapp.get_by_role("button", name="Chép link").locator("visible=true").count() == 1
             and no_hscroll(page_inapp, 360),
             inapp_guide_txt[:300],
