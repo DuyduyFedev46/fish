@@ -8,7 +8,7 @@
 // giá đặt riêng bằng "Đặt giá mới" sau khi tạo.
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { Switch } from "@/shared/ui/form/Choice";
 import { Field } from "@/shared/ui/form/Field";
@@ -22,10 +22,12 @@ import { NoPermission } from "@/shared/ui/states/NoPermission";
 import { createBundleLine, createItem } from "../api";
 import {
   emptyItemDraft,
+  groupSelectOptions,
   hasItemErrors,
   ITEM_LIMITS,
   itemInputOf,
   lineInputOf,
+  parentGroupNotice,
   parseItemTypeParam,
   saveErrorMessage,
   validateItem,
@@ -123,6 +125,14 @@ function ItemFormBody({ type }: { type: "SIMPLE" | "BUNDLE" }) {
   const optionsFailed = groups.status === "error" || (isBundle && items.status === "error");
   const loadingOptions = groups.status === "loading" || (isBundle && items.status === "loading");
   const lineError = (key: number) => errs.line[key];
+  const groupOptions = useMemo(
+    () => [
+      { value: "", label: groups.status === "loading" ? M.loadingMore : M.groupPlaceholder },
+      ...groupSelectOptions(groups.rows),
+    ],
+    [groups.status, groups.rows],
+  );
+  const groupNotice = useMemo(() => parentGroupNotice(draft.itemGroup, groups.rows), [draft.itemGroup, groups.rows]);
 
   const alert = optionsFailed ? (
     <div className="alert-box err" role="alert">
@@ -159,17 +169,20 @@ function ItemFormBody({ type }: { type: "SIMPLE" | "BUNDLE" }) {
         <FormGrid>
           <Field label={M.fieldItemCode} required name="code" value={draft.code} onChange={set("code")} maxLength={ITEM_LIMITS.code} error={errs.code ?? sub.fieldErrors.code} disabled={locked} autoFocus />
           <Field label={M.fieldItemName} required name="name" value={draft.name} onChange={set("name")} maxLength={ITEM_LIMITS.name} error={errs.name ?? sub.fieldErrors.name} disabled={locked} />
-          <Field
-            as="select"
-            label={M.fieldItemGroup}
-            required
-            name="item_group"
-            value={draft.itemGroup}
-            onChange={set("itemGroup")}
-            options={[{ value: "", label: groups.status === "loading" ? M.loadingMore : M.groupPlaceholder }, ...groups.rows.map((g) => ({ value: String(g.id), label: g.name }))]}
-            error={errs.itemGroup ?? sub.fieldErrors.item_group}
-            disabled={locked}
-          />
+          <div className={s.fieldWithNotice}>
+            <Field
+              as="select"
+              label={M.fieldItemGroup}
+              required
+              name="item_group"
+              value={draft.itemGroup}
+              onChange={set("itemGroup")}
+              options={groupOptions}
+              error={errs.itemGroup ?? sub.fieldErrors.item_group}
+              disabled={locked}
+            />
+            {groupNotice && <FormAlert kind="warn">{groupNotice}</FormAlert>}
+          </div>
           <Field label={M.fieldItemShelfLife} type="number" unit="ngày" required name="shelf_life_in_days" value={draft.shelfLife} onChange={set("shelfLife")} error={errs.shelfLife ?? sub.fieldErrors.shelf_life_in_days} disabled={locked} />
         </FormGrid>
         <FormGrid cols={3}>

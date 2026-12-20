@@ -115,18 +115,37 @@ export const EMPTY_ITEM_PARAMS: ItemListParams = { group: "", type: "", active: 
 export type ItemGroup = {
   id: number;
   name: string;
-  parent: number | null;
-  parent_name: string | null;
   /** Đường dẫn của nhóm trên Shop (`/shop/?group=<slug>`). */
   slug: string;
-  /** Số mặt hàng thuộc nhóm, kể cả đang ẩn. */
+  parent: number | null;
+  parent_name: string | null;
+  /** Thứ tự hiển thị trong cùng cấp (số nguyên 0..9999). */
+  sort_order: number;
+  /** Câu mô tả ngắn hiển thị dưới tiêu đề mục trên Shop (≤ 200 ký tự). */
+  description: string;
+  /** Số nhóm con trực tiếp (danh mục tối đa 2 cấp). */
+  child_count: number;
+  /** Số mặt hàng gắn trực tiếp vào nhóm, kể cả đang ẩn. */
   item_count: number;
 };
 
-export type ItemGroupInput = { name: string; parent: number | null; /** Bỏ trống khi tạo thì BE tự sinh từ tên. */ slug?: string };
+export type ItemGroupInput = {
+  name: string;
+  parent: number | null;
+  sort_order?: number;
+  description?: string;
+  /** Bỏ trống khi tạo thì BE tự sinh từ tên. */
+  slug?: string;
+};
 
-/** PATCH nhóm hàng: hiện chỉ đổi đường dẫn (slug). */
-export type ItemGroupPatch = { slug: string };
+/** PATCH nhóm hàng (CR-1, 02b §3.5): chỉ gửi các trường đã đổi. */
+export type ItemGroupPatch = Partial<{
+  name: string;
+  parent: number | null;
+  sort_order: number;
+  description: string;
+  slug: string;
+}>;
 
 export type PriceList = { id: number; name: string; currency: string; is_default: boolean };
 

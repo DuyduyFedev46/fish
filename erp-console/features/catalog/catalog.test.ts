@@ -3,27 +3,43 @@ import { itemListQuery, pricingRuleQuery } from "./api";
 import {
   addDays,
   discountNumber,
+  draftOfGroup,
+  eligibleParentGroups,
+  emptyGroupDraft,
   emptyItemDraft,
   emptyRuleDraft,
+  fieldSaveErrorMessage,
+  formatGroupOptionLabel,
+  groupDescriptionCountText,
+  groupInputOf,
+  groupPatchOf,
+  groupSelectOptions,
+  groupServerErrors,
+  hasGroupErrors,
   hasItemErrors,
+  isGroupParentLocked,
   itemInputOf,
   lineInputOf,
   moneyDigits,
+  parentGroupNotice,
   parseAmount,
-  parseQtyKg,
   parseDecimal,
   parseItemId,
   parseItemTypeParam,
+  parseQtyKg,
   priceCell,
   priceInfo,
   ruleCondition,
   ruleDiscountText,
   ruleInputOf,
   shelfLifeText,
+  sortGroupsAsTree,
   tomorrowOf,
-  fieldSaveErrorMessage,
+  validateGroupDescription,
+  validateGroupDraft,
   validateGroupName,
   validateGroupSlug,
+  validateGroupSortOrder,
   validateItem,
   validatePrice,
   validateRule,
@@ -31,7 +47,7 @@ import {
 import { ApiError } from "@/shared/lib/http";
 import { mockCatalogApi } from "./mock";
 import { catalogAbility, CATALOG_PERM } from "./permissions";
-import { EMPTY_ITEM_PARAMS } from "./types";
+import { EMPTY_ITEM_PARAMS, type ItemGroup } from "./types";
 
 const token = (username: string) => `mock-token-${username}-${Date.now() + 60_000}`;
 const call = (username: string, method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT", path: string, body?: unknown) =>
@@ -377,5 +393,329 @@ describe("B1: lỗi 400 theo ô hiện đúng câu BE khi sửa tại chỗ", ()
     ] as const) {
       expect(fieldSaveErrorMessage(new ApiError("x", 400, undefined, { [field]: [msg] }), field)).toBe(msg);
     }
+  });
+});
+
+describe("CR-1 & CR-3: cây danh mục Shop 2 cấp, thứ tự, mô tả và câu nhắc nhóm cha", () => {
+  const sampleTree: ItemGroup[] = [
+    { id: 4, name: "Ngâm tương", slug: "ngam-tuong", parent: null, parent_name: null, sort_order: 3, description: "", child_count: 0, item_count: 0 },
+    { id: 8, name: "Hải sản", slug: "hai-san", parent: 1, parent_name: "Tươi sống", sort_order: 3, description: "", child_count: 0, item_count: 4 },
+    { id: 1, name: "Tươi sống", slug: "tuoi-song", parent: null, parent_name: null, sort_order: 1, description: "Hải sản tươi, chưa cấp đông.", child_count: 3, item_count: 0 },
+    { id: 5, name: "Tôm", slug: "tom", parent: null, parent_name: null, sort_order: 0, description: "", child_count: 0, item_count: 2 },
+    { id: 3, name: "Cá", slug: "ca", parent: 1, parent_name: "Tươi sống", sort_order: 2, description: "", child_count: 0, item_count: 2 },
+    { id: 2, name: "Cấp đông", slug: "cap-dong", parent: null, parent_name: null, sort_order: 2, description: "", child_count: 0, item_count: 1 },
+    { id: 9, name: "Combo", slug: "combo", parent: 1, parent_name: "Tươi sống", sort_order: 1, description: "", child_count: 0, item_count: 1 },
+  ];
+
+  it("CR-1-AC3: sortGroupsAsTree sắp cấp 1 theo sort_order rồi tên, con ngay dưới cha theo sort_order rồi tên", () => {
+    const ordered = sortGroupsAsTree(sampleTree);
+    expect(ordered.map((g) => g.name)).toEqual(["Tôm", "Tươi sống", "Combo", "Cá", "Hải sản", "Cấp đông", "Ngâm tương"]);
+  });
+
+  it("CR-3-AC1: nhãn chọn nhóm dạng 'Cha › Con' theo thứ tự cây", () => {
+    expect(formatGroupOptionLabel(sampleTree[2])).toBe("Tươi sống");
+    expect(formatGroupOptionLabel(sampleTree[4])).toBe("Tươi sống › Cá");
+    expect(groupSelectOptions(sampleTree).map((o) => o.label)).toEqual([
+      "Tôm",
+      "Tươi sống",
+      "Tươi sống › Combo",
+      "Tươi sống › Cá",
+      "Tươi sống › Hải sản",
+      "Cấp đông",
+      "Ngâm tương",
+    ]);
+  });
+
+  it("CR-1: lọc ô nhóm cha chỉ lấy nhóm cấp 1 khác chính nó; khoá ô cha khi nhóm đang có con", () => {
+    const parentsForFish = eligibleParentGroups(sampleTree, 3);
+    expect(parentsForFish.map((g) => g.name)).toEqual(["Tôm", "Tươi sống", "Cấp đông", "Ngâm tương"]);
+    const parentsForFresh = eligibleParentGroups(sampleTree, 1);
+    expect(parentsForFresh.map((g) => g.name)).toEqual(["Tôm", "Cấp đông", "Ngâm tương"]);
+
+    expect(isGroupParentLocked(sampleTree.find((g) => g.id === 1))).toBe(true);
+    expect(isGroupParentLocked(sampleTree.find((g) => g.id === 4))).toBe(false);
+    expect(isGroupParentLocked(undefined)).toBe(false);
+  });
+
+  it("CR-1-AC9, AC11: kiểm tên trùng mục ảo Hot deal, kiểm sort_order nguyên 0..9999 và đếm mô tả /200", () => {
+    expect(validateGroupName("Hot deal")).toBe("Hot deal tự gom món đang giảm giá, không cần tạo nhóm.");
+    expect(validateGroupName("  hot   DEAL  ")).toBe("Hot deal tự gom món đang giảm giá, không cần tạo nhóm.");
+
+    expect(validateGroupSortOrder("0")).toBeNull();
+    expect(validateGroupSortOrder("9999")).toBeNull();
+    expect(validateGroupSortOrder("-1")).toBe("Thứ tự phải là số nguyên từ 0 trở lên.");
+    expect(validateGroupSortOrder("1.5")).toBe("Thứ tự phải là số nguyên từ 0 trở lên.");
+    expect(validateGroupSortOrder("1,5")).toBe("Thứ tự phải là số nguyên từ 0 trở lên.");
+    expect(validateGroupSortOrder("abc")).toBe("Thứ tự phải là số nguyên từ 0 trở lên.");
+    expect(validateGroupSortOrder("")).toBe("Thứ tự phải là số nguyên từ 0 trở lên.");
+    expect(validateGroupSortOrder("10000")).toBe("Thứ tự tối đa là 9999.");
+
+    expect(groupDescriptionCountText("Hải sản tươi")).toBe("12/200");
+    expect(validateGroupDescription("a".repeat(200))).toBeNull();
+    expect(validateGroupDescription("a".repeat(201))).toBe("Mô tả tối đa 200 ký tự.");
+
+    const invalidDraft = validateGroupDraft({ ...emptyGroupDraft(), name: "Hot deal", sortOrder: "-2", description: "x".repeat(201) }, false);
+    expect(hasGroupErrors(invalidDraft)).toBe(true);
+    expect(invalidDraft.name).toBeTruthy();
+    expect(invalidDraft.sortOrder).toBeTruthy();
+    expect(invalidDraft.description).toBeTruthy();
+  });
+
+  it("CR-1-AC2, AC12: groupInputOf và groupPatchOf chỉ gửi trường đã đổi, không gửi parent khi nhóm đang có con", () => {
+    const createdPayload = groupInputOf({
+      name: "  Tươi sống  ",
+      parent: "",
+      sortOrder: "1",
+      slug: "",
+      description: "  Hải sản tươi, chưa cấp đông. ",
+    });
+    expect(createdPayload).toEqual({
+      name: "Tươi sống",
+      parent: null,
+      sort_order: 1,
+      description: "Hải sản tươi, chưa cấp đông.",
+    });
+
+    const fishGroup: ItemGroup = {
+      id: 12,
+      name: "Cá",
+      slug: "ca",
+      parent: null,
+      parent_name: null,
+      sort_order: 0,
+      description: "",
+      child_count: 0,
+      item_count: 1,
+    };
+    expect(groupPatchOf(fishGroup, draftOfGroup(fishGroup))).toEqual({});
+    expect(groupPatchOf(fishGroup, { ...draftOfGroup(fishGroup), parent: "1", sortOrder: "2" })).toEqual({
+      parent: 1,
+      sort_order: 2,
+    });
+
+    const parentWithChildren = sampleTree.find((g) => g.id === 1)!;
+    expect(groupPatchOf(parentWithChildren, { ...draftOfGroup(parentWithChildren), parent: "4", sortOrder: "5" })).toEqual({
+      sort_order: 5,
+    });
+  });
+
+  it("CR-3-AC2, AC3: chọn nhóm cha có con hiện câu nhắc liệt kê đúng tên con theo thứ tự; nhóm không con không nhắc", () => {
+    expect(parentGroupNotice("1", sampleTree)).toBe(
+      "Món này chỉ hiện khi khách bấm Tươi sống, không hiện ở Combo, Cá, Hải sản.",
+    );
+    expect(parentGroupNotice("4", sampleTree)).toBeNull();
+    expect(parentGroupNotice("3", sampleTree)).toBeNull();
+    expect(parentGroupNotice("", sampleTree)).toBeNull();
+  });
+
+  it("chịu được dữ liệu cũ có vòng cha-con và ánh xạ đúng lỗi trường DRF sang GroupDraft", () => {
+    const cyclic: ItemGroup[] = [
+      { id: 20, name: "Nhóm B", slug: "nhom-b", parent: 10, parent_name: "Nhóm A", sort_order: 1, description: "", child_count: 1, item_count: 0 },
+      { id: 10, name: "Nhóm A", slug: "nhom-a", parent: 20, parent_name: "Nhóm B", sort_order: 0, description: "", child_count: 1, item_count: 0 },
+    ];
+    expect(sortGroupsAsTree(cyclic).map((g) => g.id)).toHaveLength(2);
+
+    const apiErr = new ApiError("Dữ liệu chưa hợp lệ.", 400, undefined, {
+      sort_order: ["Thứ tự tối đa là 9999."],
+      parent: ["Danh mục Shop chỉ có hai cấp."],
+      description: ["Mô tả tối đa 200 ký tự."],
+    });
+    expect(groupServerErrors(apiErr)).toEqual({
+      sortOrder: "Thứ tự tối đa là 9999.",
+      parent: "Danh mục Shop chỉ có hai cấp.",
+      description: "Mô tả tối đa 200 ký tự.",
+    });
+  });
+
+  describe("mock contract /api/catalog/item-groups/ (02b §3.5)", () => {
+    type Page<T> = { count: number; next: string | null; results: T[] };
+    const GROUPS = "/api/catalog/item-groups/";
+
+    it("CR-1-AC3: GET trả danh sách phẳng đã sắp dạng cây (con nằm ngay dưới cha theo sort_order)", () => {
+      const rows = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results;
+      const freshIndex = rows.findIndex((g) => g.slug === "tuoi-song");
+      const frozenIndex = rows.findIndex((g) => g.slug === "cap-dong");
+      const marinatedIndex = rows.findIndex((g) => g.slug === "ngam-tuong");
+      expect(freshIndex).toBeGreaterThanOrEqual(0);
+      expect(rows.slice(freshIndex, freshIndex + 4).map((g) => g.name)).toEqual([
+        "Tươi sống",
+        "Combo",
+        "Cá",
+        "Hải sản",
+      ]);
+      expect(freshIndex).toBeLessThan(frozenIndex);
+      expect(frozenIndex).toBeLessThan(marinatedIndex);
+    });
+
+    it("CR-1-AC15: phản hồi đúng 9 khoá, không có khoá giá, giá vốn, lô hay tồn", () => {
+      for (const user of ["loc", "ql1"] as const) {
+        const res = call(user, "GET", GROUPS);
+        expect(res.status).toBe(200);
+        const rows = (res.body as Page<Record<string, unknown>>).results;
+        expect(rows.length).toBeGreaterThan(0);
+        for (const row of rows) {
+          expect(Object.keys(row).sort()).toEqual([
+            "child_count",
+            "description",
+            "id",
+            "item_count",
+            "name",
+            "parent",
+            "parent_name",
+            "slug",
+            "sort_order",
+          ]);
+        }
+      }
+    });
+
+    it("CR-1-AC1, AC2, AC4: tạo nhóm cấp 1 có thứ tự và mô tả, sửa nhóm gán cha giữ nguyên slug", () => {
+      const parentRes = call("loc", "POST", GROUPS, {
+        name: "Đồ biển khô",
+        parent: null,
+        sort_order: 7,
+        description: "Mực khô, cá khô phơi nắng tự nhiên.",
+      });
+      expect(parentRes.status).toBe(201);
+      const parentGroup = parentRes.body as ItemGroup;
+      expect(parentGroup).toMatchObject({
+        name: "Đồ biển khô",
+        slug: "do-bien-kho",
+        parent: null,
+        sort_order: 7,
+        description: "Mực khô, cá khô phơi nắng tự nhiên.",
+        child_count: 0,
+      });
+
+      const childRes = call("loc", "POST", GROUPS, { name: "Mực khô câu", parent: null });
+      expect(childRes.status).toBe(201);
+      const childGroup = childRes.body as ItemGroup;
+      expect(childGroup.slug).toBe("muc-kho-cau");
+
+      const moved = call("loc", "PATCH", `${GROUPS}${childGroup.id}/`, {
+        parent: parentGroup.id,
+        sort_order: 2,
+      });
+      expect(moved.status).toBe(200);
+      expect(moved.body).toMatchObject({
+        id: childGroup.id,
+        slug: "muc-kho-cau",
+        parent: parentGroup.id,
+        parent_name: "Đồ biển khô",
+        sort_order: 2,
+      });
+
+      const listRows = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results;
+      const refreshedParent = listRows.find((g) => g.id === parentGroup.id);
+      expect(refreshedParent?.child_count).toBe(1);
+    });
+
+    it("CR-1-AC5, AC6, AC7: chặn cây cấp 3 xuôi, cấp 3 ngược và vòng cha-con", () => {
+      const rows = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results;
+      const rootWithChildren = rows.find((g) => g.parent === null && g.child_count > 0)!;
+      const childNode = rows.find((g) => g.parent === rootWithChildren.id)!;
+      const leafRoot = rows.find((g) => g.parent === null && g.child_count === 0)!;
+
+      const level3Create = call("loc", "POST", GROUPS, { name: "Nhóm cấp ba", parent: childNode.id });
+      expect(level3Create.status).toBe(400);
+      expect((level3Create.body as Record<string, string[]>).parent).toEqual(["Danh mục Shop chỉ có hai cấp."]);
+
+      const level3Reverse = call("loc", "PATCH", `${GROUPS}${rootWithChildren.id}/`, { parent: leafRoot.id });
+      expect(level3Reverse.status).toBe(400);
+      expect((level3Reverse.body as Record<string, string[]>).parent).toEqual(["Danh mục Shop chỉ có hai cấp."]);
+
+      const cycleSelf = call("loc", "PATCH", `${GROUPS}${rootWithChildren.id}/`, { parent: rootWithChildren.id });
+      expect(cycleSelf.status).toBe(400);
+      expect((cycleSelf.body as Record<string, string[]>).parent[0]).toContain("Không thể chọn nhóm này");
+
+      const cycleChild = call("loc", "PATCH", `${GROUPS}${rootWithChildren.id}/`, { parent: childNode.id });
+      expect(cycleChild.status).toBe(400);
+      expect((cycleChild.body as Record<string, string[]>).parent[0]).toContain("Không thể chọn nhóm này");
+    });
+
+    it("CR-1-AC8, AC9, AC10, AC11: chặn trùng tên, Hot deal, chữ cấm/SĐT/giá, thứ tự âm/lẻ và mô tả > 200 ký tự", () => {
+      const existing = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results[0];
+      const dup = call("loc", "POST", GROUPS, { name: existing.name, parent: null });
+      expect(dup.status).toBe(400);
+      expect((dup.body as Record<string, string[]>).name).toEqual(["Tên nhóm đã có."]);
+
+      const hotDeal = call("loc", "POST", GROUPS, { name: "  Hot   deal ", parent: null });
+      expect(hotDeal.status).toBe(400);
+      expect((hotDeal.body as Record<string, string[]>).name).toEqual([
+        "Hot deal tự gom món đang giảm giá, không cần tạo nhóm.",
+      ]);
+
+      const phoneInName = call("loc", "POST", GROUPS, { name: "Cá gọi 0900000000", parent: null });
+      expect(phoneInName.status).toBe(400);
+      expect((phoneInName.body as Record<string, string[]>).name[0]).toContain("số điện thoại");
+
+      const priceInName = call("loc", "POST", GROUPS, { name: "Cá 150k", parent: null });
+      expect(priceInName.status).toBe(400);
+      expect((priceInName.body as Record<string, string[]>).name[0]).toContain("Không ghi giá");
+
+      const claimInDesc = call("loc", "POST", GROUPS, {
+        name: "Hải sản chọn lọc",
+        parent: null,
+        description: "Hàng XẢ KHO cuối ngày",
+      });
+      expect(claimInDesc.status).toBe(400);
+      expect((claimInDesc.body as Record<string, string[]>).description).toEqual([
+        'Không dùng chữ "xả kho" trên Shop.',
+      ]);
+
+      const negOrder = call("loc", "POST", GROUPS, { name: "Nhóm âm", parent: null, sort_order: -1 });
+      expect(negOrder.status).toBe(400);
+      expect((negOrder.body as Record<string, string[]>).sort_order).toEqual([
+        "Thứ tự phải là số nguyên từ 0 trở lên.",
+      ]);
+
+      const floatOrder = call("loc", "POST", GROUPS, { name: "Nhóm lẻ", parent: null, sort_order: 1.5 });
+      expect(floatOrder.status).toBe(400);
+      expect((floatOrder.body as Record<string, string[]>).sort_order).toEqual([
+        "Thứ tự phải là số nguyên từ 0 trở lên.",
+      ]);
+
+      const longDesc = call("loc", "POST", GROUPS, {
+        name: "Nhóm mô tả dài",
+        parent: null,
+        description: "m".repeat(201),
+      });
+      expect(longDesc.status).toBe(400);
+      expect((longDesc.body as Record<string, string[]>).description).toEqual(["Mô tả tối đa 200 ký tự."]);
+
+      const boolOrder = call("loc", "PATCH", `${GROUPS}${existing.id}/`, { sort_order: true });
+      expect(boolOrder.status).toBe(400);
+      expect((boolOrder.body as Record<string, string[]>).sort_order).toEqual(["Thứ tự phải là số nguyên từ 0 trở lên."]);
+
+      const maxOrder = call("loc", "PATCH", `${GROUPS}${existing.id}/`, { sort_order: 10000 });
+      expect(maxOrder.status).toBe(400);
+      expect((maxOrder.body as Record<string, string[]>).sort_order).toEqual(["Thứ tự tối đa là 9999."]);
+
+      const patchHotDeal = call("loc", "PATCH", `${GROUPS}${existing.id}/`, { name: "HOT DEAL" });
+      expect(patchHotDeal.status).toBe(400);
+      expect((patchHotDeal.body as Record<string, string[]>).name).toEqual([
+        "Hot deal tự gom món đang giảm giá, không cần tạo nhóm.",
+      ]);
+
+      const safeWordBoundary = call("loc", "POST", GROUPS, {
+        name: "Hải sản vùng gần",
+        parent: null,
+        description: "Cảng gần không xa không qua trung gian.",
+      });
+      expect(safeWordBoundary.status).toBe(201);
+
+      expect(call("loc", "DELETE", `${GROUPS}${existing.id}/`).status).toBe(405);
+    });
+
+    it("CR-1-AC13: các vai ngoài Chủ bị 403 khi POST/PATCH nhóm hàng, dữ liệu không đổi", () => {
+      const before = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results;
+      const target = before[0];
+      for (const user of ["ql1", "kho1", "giao1", "cs1"] as const) {
+        expect(call(user, "POST", GROUPS, { name: "Nhóm trái quyền", parent: null }).status).toBe(403);
+        expect(call(user, "PATCH", `${GROUPS}${target.id}/`, { sort_order: 99 }).status).toBe(403);
+      }
+      const after = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results;
+      expect(after).toEqual(before);
+    });
   });
 });
