@@ -13,7 +13,7 @@ flowchart TD
 ```
 
 > Claude Opus (điều phối) · 2026-12-20 · Luồng **NHANH** (chỉ FE Shop) + `legal-vn` soát · Trạng thái: **ĐÃ DUYỆT hướng** (Duy chọn
-> "Nhớ trên máy khách" 20/12), câu chữ đồng ý và mặc định của ô tick chờ memo pháp lý. Quyết định: `doc/decisions.md` mục 2026-12-20.
+> "Nhớ trên máy khách" 20/12), memo pháp lý `05-phap-ly.md` ĐẠT kèm điều kiện (đã đưa vào AC1, AC2, AC11). Quyết định: `doc/decisions.md` mục 2026-12-20.
 
 ## Duy chốt 20/12
 
@@ -27,8 +27,8 @@ flowchart TD
 
 | Mã | Given | When | Then |
 |---|---|---|---|
-| RC-1-AC1 | Form đặt hàng | xem dưới khối người nhận | Có ô tick "Nhớ thông tin người nhận trên máy này cho lần đặt sau" kèm một dòng giải thích ngắn (chỉ lưu trên máy này, không gửi đi, xoá được). Mặc định **chưa tick** [giả định chờ memo `legal-vn`, theo BR-BH-17 không tick sẵn] |
-| RC-1-AC2 | Đã tick, điền tên, SĐT, địa chỉ (dữ liệu giả) | tạo đơn **thành công** (máy chủ trả mã đơn) | Lưu người nhận vào **một khoá** `localStorage` tên tiếng Anh (vd `shop_saved_recipients_v1`): tên, SĐT chuẩn hoá, kiểu địa chỉ, mã tỉnh/quận/phường, số nhà-tên đường, ngày lưu. **Không** lưu mã đơn, giỏ, mã giảm giá, toạ độ, ghi chú. Đơn lỗi hoặc hết hàng: không lưu |
+| RC-1-AC1 | Form đặt hàng | xem dưới khối người nhận | Có ô tick "Nhớ thông tin người nhận trên máy này cho lần đặt sau" kèm một dòng giải thích ngắn (chỉ lưu trên máy này, không gửi đi, xoá được). Mặc định **chưa tick**. Ô **tách riêng** với ô đồng ý chính sách đặt hàng; không tick vẫn đặt được, không báo lỗi (memo `05-phap-ly.md` §2) |
+| RC-1-AC2 | Đã tick, điền tên, SĐT, địa chỉ (dữ liệu giả) | tạo đơn **thành công** (máy chủ trả mã đơn) | Lưu người nhận vào **một khoá** `localStorage` tên tiếng Anh (vd `shop_saved_recipients_v1`): tên, SĐT chuẩn hoá, kiểu địa chỉ, mã tỉnh/quận/phường, số nhà-tên đường, ngày lưu, phiên bản câu đồng ý (`consentVersion`; khác phiên bản hiện tại thì bỏ bản lưu). **Không** lưu mã đơn, giỏ, mã giảm giá, toạ độ, ghi chú. Đơn lỗi hoặc hết hàng: không lưu |
 | RC-1-AC3 | Đã lưu ít nhất một người nhận | mở lại `/shop/checkout/` | Tự điền người nhận **dùng gần nhất** vào tên, SĐT, địa chỉ (gồm cả ô chọn tỉnh/phường); ô tick đang tick; có banner nhỏ "Đã điền thông tin lần trước · Xoá thông tin đã lưu" |
 | RC-1-AC4 | Đã lưu 2 người nhận khác SĐT (vd nhà và chỗ làm) | xoá ô SĐT rồi gõ đủ SĐT của người thứ hai | Tên và địa chỉ đổi sang của người thứ hai. Chỉ khớp khi gõ **đủ** số (sau chuẩn hoá), không gợi ý theo vài số đầu |
 | RC-1-AC5 | Đã tự điền | khách sửa tên/địa chỉ rồi đặt thành công | Bản lưu của SĐT đó được cập nhật theo bản mới; lưu tối đa **3** người nhận, quá thì bỏ người dùng lâu nhất |
@@ -37,7 +37,7 @@ flowchart TD
 | RC-1-AC8 (ngoại lệ) | Trình duyệt ẩn danh, `localStorage` bị chặn, hoặc dữ liệu lưu hỏng/sai định dạng | mở form, đặt đơn | Không lỗi console, không vỡ form; dữ liệu hỏng bị bỏ qua và xoá; mã phường không còn trong danh mục thì chỉ điền tên, SĐT, số nhà |
 | RC-1-AC9 (không rò) | Sau AC2 | xem tab Network, URL, console, `sessionStorage`, Cache Storage | Không yêu cầu mạng mới nào chở dữ liệu đã lưu; không có trên URL, console; không vào Cache Storage của lớp chạy nền (S2) |
 | RC-1-AC10 (máy dùng chung) | Đã lưu | mở trang chủ, giỏ, tra đơn | Thông tin đã lưu **chỉ** hiện ở form đặt hàng, không hiện ở chỗ khác (header, giỏ, trang đơn) |
-| RC-1-AC11 (chính sách) | — | đọc trang Quyền riêng tư | Có đoạn nói việc nhớ thông tin trên máy khách (soạn bởi `legal-vn`, nạp CMS ở lô sau nếu memo yêu cầu) |
+| RC-1-AC11 (chính sách, **chặn production**) | — | đọc trang Quyền riêng tư | Mục 5 không còn câu "không chứa họ tên, SĐT, địa chỉ"; có đoạn nhớ thông tin trên máy khách và câu cam kết khi đặt hộ, theo `05-phap-ly.md` §4. Duy duyệt câu chữ; nạp CMS trước khi RC-1 lên production |
 
 ## Definition of Done
 
