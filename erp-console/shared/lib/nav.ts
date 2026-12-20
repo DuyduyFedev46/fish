@@ -564,7 +564,7 @@ export const ACCOUNT_LABEL = "Tài khoản của tôi";
  * nhập lô/kho đang bán và quản trị nhân sự, phân quyền. Không xoá trang: `canView()` vẫn xét quyền thật trên `NAV`
  * nên gõ thẳng địa chỉ trang tạm ẩn vẫn mở được như cũ (EM-1-AC4).
  *
- * Cách bật lại một mục trên menu trái, menu đáy, ô tìm nhanh (⌘K) và mục "Mục bạn thấy trên menu" ở Tài khoản:
+ * Cách bật lại một mục trên menu trái, menu đáy, ô tìm nhanh (⌘K), menu avatar và trang Tài khoản:
  * thêm `key` của mục đó (xem `ViewKey` / bảng `NAV`) vào `ACTIVE_NAV_KEYS` bên dưới.
  */
 export const ACTIVE_NAV_KEYS: ReadonlySet<ViewKey> = new Set<ViewKey>([
@@ -589,6 +589,11 @@ export const ACTIVE_NAV_KEYS: ReadonlySet<ViewKey> = new Set<ViewKey>([
   "permissions",
 ]);
 
+/** LD-3: mục có đang nằm trong danh sách menu gọn (`ACTIVE_NAV_KEYS`) để hiện trên menu, menu avatar và trang Tài khoản hay không. */
+export function isNavActive(key: ViewKey): boolean {
+  return ACTIVE_NAV_KEYS.has(key);
+}
+
 /**
  * Ghi chú S7 bảng quyền: "Đơn & tiền" chỉ ghi `sales.view_salesorder`. NV giao có quyền đó (để xem
  * đơn của phiếu mình, S5) nhưng S7-AC2 yêu cầu menu của giao1 CHỈ có "Việc giao của tôi" → ẩn
@@ -596,7 +601,7 @@ export const ACTIVE_NAV_KEYS: ReadonlySet<ViewKey> = new Set<ViewKey>([
  */
 export function visibleNav(me: Me | null): NavItem[] {
   if (!me || me.home === "no-role") return [];
-  return NAV.filter((n) => ACTIVE_NAV_KEYS.has(n.key) && n.visible(me));
+  return NAV.filter((n) => isNavActive(n.key) && n.visible(me));
 }
 
 /** Các mục có dòng ở menu trái / menu đáy: có quyền, nằm trong `ACTIVE_NAV_KEYS`, không phải mục con, chưa bị cờ `soon`. */

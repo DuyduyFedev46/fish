@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { dateTime } from "@/shared/lib/format";
 import { groupLabel, SUPERUSER_LABEL } from "@/shared/lib/groups";
-import { AI_SETTINGS_HREF, canView, visibleNav } from "@/shared/lib/nav";
+import { AI_SETTINGS_HREF, canView, isNavActive, visibleNav } from "@/shared/lib/nav";
 import { MSG } from "@/shared/lib/messages";
 import { Icon } from "@/shared/ui/Icon";
 import { Modal } from "@/shared/ui/overlay/Modal";
@@ -56,7 +56,7 @@ export function AccountScreen() {
   const groups = groupList.length === 0 && me.is_superuser ? [{ code: "superuser", label: `${SUPERUSER_LABEL} (toàn quyền)` }] : groupList;
   const scopes = dataScopeView(me);
   const menu = visibleNav(me);
-  const aiSettings = canView(me, "ai-settings");
+  const aiSettings = aiVisible(me) && isNavActive("ai-settings") && canView(me, "ai-settings");
 
   const reloadPerms = async () => {
     setBusy("refresh");

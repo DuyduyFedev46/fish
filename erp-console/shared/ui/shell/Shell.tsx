@@ -20,6 +20,7 @@ import {
   ACCOUNT_LABEL,
   AI_SETTINGS_HREF,
   canView,
+  isNavActive,
   menuItems,
   navMatch,
   visibleNav,
@@ -126,7 +127,8 @@ export function Shell({ viewer, userName, roleText, onLogout, accountHref, child
   const bottomItems = overflow ? topItems.slice(0, 4) : topItems;
   const showBottom = topItems.length >= 2;
 
-  const aiSettingsHref = aiVisible(viewer) && canView(viewer, "ai-settings") ? AI_SETTINGS_HREF : undefined;
+  const aiSettingsHref =
+    aiVisible(viewer) && isNavActive("ai-settings") && canView(viewer, "ai-settings") ? AI_SETTINGS_HREF : undefined;
   const bottomActive = (i: NavItem) => !!current && (current.key === i.key || current.parent === i.key);
 
   return (
