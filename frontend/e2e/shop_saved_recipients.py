@@ -384,6 +384,7 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
     # 1. AC1 + Memo pháp lý 2.1, 2.2: ô tick tách riêng, mặc định chưa tick, không tick không báo lỗi và vẫn đặt được
     open_checkout(page, origin)
     remember_box = page.locator("#f-remember-recipient")
+    consent_box = page.locator("#f-consent")
     hint_el = page.locator("#f-remember-recipient-hint")
     report.ok(
         f"{tag} RC-1-AC1 có ô tick '{REMEMBER_LABEL}' mặc định chưa tick",
@@ -392,11 +393,16 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         and page.get_by_label(REMEMBER_LABEL, exact=True).count() == 1,
     )
     report.ok(
-        f"{tag} RC-1-AC1 dòng giải thích pháp lý chữ nhỏ nằm dưới ô tick và nối qua aria-describedby",
+        f"{tag} RC-1-AC1/LD-5-AC1 ô nhớ có aria-describedby trỏ câu gợi ý ngay khi chưa lỗi; ô đồng ý khác chưa có aria-describedby",
         hint_el.count() == 1
         and hint_el.inner_text().strip() == REMEMBER_HINT
-        and remember_box.get_attribute("aria-describedby") == "f-remember-recipient-hint",
-        (hint_el.inner_text() if hint_el.count() else "", remember_box.get_attribute("aria-describedby")),
+        and remember_box.get_attribute("aria-describedby") == "f-remember-recipient-hint"
+        and consent_box.get_attribute("aria-describedby") is None,
+        (
+            hint_el.inner_text() if hint_el.count() else "",
+            remember_box.get_attribute("aria-describedby"),
+            consent_box.get_attribute("aria-describedby"),
+        ),
     )
     addr_y = page.locator("#f-addr").bounding_box()["y"]
     rem_y = remember_box.bounding_box()["y"]
@@ -409,14 +415,17 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
     )
     report.ok(f"{tag} RC-1-AC1 không cuộn ngang khi mở form", no_hscroll(page, width))
 
-    # Để trống bấm Đặt hàng -> khối lỗi không liệt kê ô nhớ thông tin
+    # Để trống bấm Đặt hàng -> khối lỗi không liệt kê ô nhớ thông tin; ô đồng ý có lỗi vẫn gắn aria-describedby như cũ (LD-5-AC1)
     page.get_by_role("button", name="Đặt hàng").click()
     page.wait_for_timeout(250)
     alert_text = " ".join(page.locator("[role=alert]").all_inner_texts())
     report.ok(
-        f"{tag} Pháp lý 2.1 không tick ô nhớ không vào khối 'Còn N chỗ cần sửa'",
-        "Còn" in alert_text and "Nhớ thông tin" not in alert_text,
-        alert_text,
+        f"{tag} Pháp lý 2.1 + LD-5-AC1 không tick ô nhớ không vào khối lỗi; ô đồng ý khi lỗi vẫn trỏ f-consent-error",
+        "Còn" in alert_text
+        and "Nhớ thông tin" not in alert_text
+        and consent_box.get_attribute("aria-describedby") == "f-consent-error"
+        and remember_box.get_attribute("aria-describedby") == "f-remember-recipient-hint",
+        (alert_text, consent_box.get_attribute("aria-describedby")),
     )
 
     # Không tick vẫn đặt đơn bình thường và không lưu localStorage
@@ -641,6 +650,88 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         (sent_b1_uncheck, saved_after_uncheck),
     )
 
+    # 6b. LD-4-AC1 & LD-4-AC2: gõ SĐT lạ khi form còn nguyên vs đã sửa sau khi điền sẵn (danh sách đang lưu: 003, 001)
+    open_checkout(page, origin)
+    page.wait_for_function(
+        "() => document.querySelector('#f-addr-ward')?.innerText.includes('Phường Phan Thiết')",
+        timeout=5000,
+    )
+    # Đang gõ dở 9 chữ số chưa đủ SĐT -> chưa xoá sớm
+    page.fill("#f-phone", "090000009")
+    page.wait_for_timeout(120)
+    kept_while_partial = page.input_value("#f-name") == RECIPIENT_3["name"]
+    # Gõ đủ 10 chữ số SĐT lạ chưa lưu khi chưa sửa ô nào -> xoá tên, địa chỉ, số nhà, ẩn banner, ô nhớ về chưa tick
+    page.fill("#f-phone", "0900000099")
+    page.wait_for_timeout(200)
+    report.ok(
+        f"{tag} LD-4-AC1 form còn nguyên sau điền sẵn + gõ đủ SĐT lạ -> xoá tên/địa chỉ/số nhà, ẩn banner, bỏ tick ô nhớ",
+        kept_while_partial
+        and page.input_value("#f-phone") == "0900000099"
+        and page.input_value("#f-name") == ""
+        and page.input_value("#f-addr") == ""
+        and "Chọn tỉnh/thành phố" in page.locator("#f-addr-province").inner_text()
+        and page.locator("#f-addr-ward").is_disabled()
+        and PREFILLED_TEXT not in page.inner_text("main")
+        and page.get_by_role("button", name=CLEAR_ACTION_TEXT).count() == 0
+        and not page.locator("#f-remember-recipient").is_checked(),
+        (
+            kept_while_partial,
+            page.input_value("#f-name"),
+            page.input_value("#f-addr"),
+            page.locator("#f-addr-province").inner_text(),
+            page.locator("#f-remember-recipient").is_checked(),
+        ),
+    )
+    # Khách tự tick lại ô nhớ sau khi form đã xoá -> được giữ tick; gõ lại SĐT người A (003) -> điền lại vì lastAppliedPhone đã về null
+    page.locator("#f-remember-recipient").check()
+    checked_manually_after_clear = page.locator("#f-remember-recipient").is_checked()
+    page.fill("#f-phone", "0900000003")
+    page.wait_for_function(
+        "() => document.querySelector('#f-addr-ward')?.innerText.includes('Phường Phan Thiết')",
+        timeout=5000,
+    )
+    # Khách chủ động tick lại ô nhớ sau khi điền sẵn rồi gõ SĐT lạ khác -> xoá thông tin A nhưng tôn trọng tick khách vừa chọn
+    page.locator("#f-remember-recipient").uncheck()
+    page.locator("#f-remember-recipient").check()
+    page.fill("#f-phone", "0900000098")
+    page.wait_for_timeout(200)
+    report.ok(
+        f"{tag} LD-4-AC1 tôn trọng khi khách chủ động tự tick ô nhớ (cả sau khi xoá lẫn sau khi điền sẵn)",
+        checked_manually_after_clear
+        and page.input_value("#f-name") == ""
+        and page.input_value("#f-addr") == ""
+        and page.locator("#f-remember-recipient").is_checked(),
+        (checked_manually_after_clear, page.input_value("#f-name"), page.locator("#f-remember-recipient").is_checked()),
+    )
+
+    # LD-4-AC2: khách đã sửa bất kỳ ô nào sau khi điền sẵn -> gõ SĐT lạ vẫn giữ nội dung đang gõ; gõ SĐT bản lưu khác (B) -> điền B
+    open_checkout(page, origin)
+    page.wait_for_function(
+        "() => document.querySelector('#f-addr-ward')?.innerText.includes('Phường Phan Thiết')",
+        timeout=5000,
+    )
+    page.fill("#f-name", "Khách Đang Sửa Dở")
+    page.fill("#f-phone", "0900000099")
+    page.wait_for_timeout(200)
+    kept_after_edit = (
+        page.input_value("#f-name") == "Khách Đang Sửa Dở"
+        and page.input_value("#f-addr") == RECIPIENT_3["street"]
+        and "Tỉnh Lâm Đồng" in page.locator("#f-addr-province").inner_text()
+        and "Phường Phan Thiết" in page.locator("#f-addr-ward").inner_text()
+    )
+    page.fill("#f-phone", "0900000001")
+    page.wait_for_timeout(250)
+    switched_to_other_saved = (
+        page.input_value("#f-name") == "Lê Thị Mẫu Đổi"
+        and page.input_value("#f-addr") == "1B Đường Thử Mới"
+        and PREFILLED_TEXT in page.inner_text("main")
+    )
+    report.ok(
+        f"{tag} LD-4-AC2 đã sửa ô sau điền sẵn: gõ SĐT lạ vẫn giữ nội dung đang gõ; gõ SĐT bản lưu khác (B) thì điền B",
+        kept_after_edit and switched_to_other_saved,
+        (kept_after_edit, switched_to_other_saved, page.input_value("#f-name"), page.input_value("#f-addr")),
+    )
+
     # Kiểm thêm: khách đã chủ động bỏ tick rồi gõ SĐT của người đã lưu KHÁC (003 -> 001) -> đổi thông tin sang 001 nhưng ô vẫn KHÔNG tự tick lại
     open_checkout(page, origin)
     page.wait_for_function(
@@ -656,16 +747,26 @@ def run_viewport_flow(browser, report: MiniReport, origin: str, width: int) -> N
         (page.input_value("#f-name"), page.locator("#f-remember-recipient").is_checked()),
     )
 
-    # 7. AC6 + Quan sát 4: bấm "Xoá thông tin đã lưu" -> xoá khoá ngay, form về trống, ô tick bỏ chọn, Toast không che nút Đặt hàng
+    # 7. AC6 + LD-5-AC2: bấm "Xoá thông tin đã lưu" -> xoá khoá ngay, form về trống, ô tick bỏ chọn, Toast không che nút Đặt hàng
     page.get_by_role("button", name=CLEAR_ACTION_TEXT).click()
     page.wait_for_timeout(350)
     toast_text = " ".join(page.locator("[role=status]").all_inner_texts())
     toast_clear_of_cta = True
-    if width < 768:
-        toast_box = page.locator("body > div[role=status]").bounding_box()
-        cta_box = page.get_by_role("button", name="Đặt hàng").bounding_box()
-        if toast_box and cta_box:
+    toast_box = page.locator("body > div[role=status]").bounding_box()
+    cta_box = page.get_by_role("button", name="Đặt hàng").bounding_box()
+    if toast_box and cta_box:
+        if width < 768:
             toast_clear_of_cta = (toast_box["y"] + toast_box["height"]) <= cta_box["y"]
+        else:
+            horizontal_overlap = not (
+                (toast_box["x"] + toast_box["width"]) <= cta_box["x"]
+                or toast_box["x"] >= (cta_box["x"] + cta_box["width"])
+            )
+            vertical_overlap = not (
+                (toast_box["y"] + toast_box["height"]) <= cta_box["y"]
+                or toast_box["y"] >= (cta_box["y"] + cta_box["height"])
+            )
+            toast_clear_of_cta = not (horizontal_overlap and vertical_overlap)
     report.ok(
         f"{tag} RC-1-AC6 bấm '{CLEAR_ACTION_TEXT}': xoá khoá ngay, form trống, ô tick bỏ chọn, hiện Toast (360 px không che nút Đặt hàng)",
         page.evaluate(f"() => localStorage.getItem({STORAGE_KEY!r})") is None

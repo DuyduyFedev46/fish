@@ -68,11 +68,13 @@ import {
   REMEMBER_RECIPIENT_COPY,
   REMEMBER_RECIPIENT_DEFAULT,
   clearSavedRecipients,
+  isSameAddressSelection,
   readSavedRecipients,
   removeSavedRecipientByPhone,
-  resolvePhoneMatchAutofill,
+  resolvePhoneChangeDecision,
   saveRecipient,
   verifySavedRecipientAddress,
+  type PrefilledRecipientSnapshot,
   type SavedRecipient,
 } from "../savedRecipients";
 import AddressField from "./AddressField";
@@ -141,7 +143,10 @@ function CheckoutForm() {
   const [prefilledFromSaved, setPrefilledFromSaved] = useState(false);
   const savedRecipientsRef = useRef<SavedRecipient[]>([]);
   const lastAppliedPhoneRef = useRef<string | null>(null);
+  const prefilledSnapshotRef = useRef<PrefilledRecipientSnapshot | null>(null);
+  const editedSinceAutofillRef = useRef(false);
   const userUncheckedRememberRef = useRef(false);
+  const userCheckedRememberAfterAutofillRef = useRef(false);
   const addressVerifyTicketRef = useRef(0);
   const mountedRef = useRef(true);
   const [consent, setConsent] = useState(false); // KHÔNG tick sẵn (BR-BH-17)
@@ -257,17 +262,25 @@ function CheckoutForm() {
   }, []);
 
   /**
-   * Điền người nhận đã lưu lên form (RC-1-AC3, AC4, AC8, sửa lỗi QA B1).
-   * Ghi nhận `lastAppliedPhoneRef` để gõ lại chính SĐT đang điền không ghi đè nội dung khách vừa sửa;
+   * Điền người nhận đã lưu lên form (RC-1-AC3, AC4, AC8, sửa lỗi QA B1, LD-4).
+   * Ghi nhận `lastAppliedPhoneRef` và bản chụp `prefilledSnapshotRef` để biết form còn nguyên như lúc điền sẵn hay đã được khách sửa;
    * không tự bật lại ô tick nếu khách đã chủ động bỏ tick trong lần mở form này.
    */
   const applySavedRecipient = useCallback(
     (recipient: SavedRecipient, opts: { setPhoneField: boolean; setRememberChecked: boolean }) => {
       const ticket = ++addressVerifyTicketRef.current;
+      const appliedStreet = recipient.street.slice(0, STREET_MAX);
       lastAppliedPhoneRef.current = recipient.phone;
+      prefilledSnapshotRef.current = {
+        name: recipient.name,
+        street: appliedStreet,
+        selection: INITIAL_SELECTION,
+      };
+      editedSinceAutofillRef.current = false;
+      userCheckedRememberAfterAutofillRef.current = false;
       setName(recipient.name);
       if (opts.setPhoneField) setPhone(recipient.phone);
-      setStreet(recipient.street.slice(0, STREET_MAX));
+      setStreet(appliedStreet);
       setSelection(INITIAL_SELECTION);
       setFilledFromMap(false);
       setWardSuggestion(null);
@@ -290,6 +303,12 @@ function CheckoutForm() {
       void verifySavedRecipientAddress(recipient, getAdministrativeUnits).then((verifiedSelection) => {
         if (!mountedRef.current || addressVerifyTicketRef.current !== ticket) return;
         if (verifiedSelection) {
+          if (prefilledSnapshotRef.current) {
+            prefilledSnapshotRef.current = {
+              ...prefilledSnapshotRef.current,
+              selection: verifiedSelection,
+            };
+          }
           setSelection(verifiedSelection);
         }
       });
@@ -311,18 +330,58 @@ function CheckoutForm() {
     };
   }, [applySavedRecipient]);
 
-  // Nối dòng giải thích pháp lý `#f-remember-recipient-hint` vào ô tick nhớ qua `aria-describedby` mà không sửa `Checkbox` dùng chung.
+  // Điện thoại (< 768px): đo chiều cao thanh tóm tắt dính đáy để vùng Toast luôn nổi phía trên nút "Đặt hàng" (LD-5-AC2).
   useEffect(() => {
     if (shopClosed) return;
-    const box = document.getElementById("f-remember-recipient");
-    if (box && box.getAttribute("aria-describedby") !== "f-remember-recipient-hint") {
-      box.setAttribute("aria-describedby", "f-remember-recipient-hint");
+    const summaryEl = document.querySelector<HTMLElement>("[data-cart-summary]");
+    const syncSummaryHeight = () => {
+      if (!summaryEl) return;
+      const height = Math.ceil(summaryEl.getBoundingClientRect().height);
+      if (height > 0) {
+        document.body.style.setProperty("--checkout-summary-height", `${height}px`);
+      }
+    };
+    syncSummaryHeight();
+    let observer: ResizeObserver | null = null;
+    if (summaryEl && typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(syncSummaryHeight);
+      observer.observe(summaryEl);
     }
-  });
+    return () => {
+      observer?.disconnect();
+      document.body.style.removeProperty("--checkout-summary-height");
+    };
+  }, [shopClosed]);
 
   function handleRememberRecipientChange(checked: boolean) {
     setRememberRecipient(checked);
     userUncheckedRememberRef.current = !checked;
+    userCheckedRememberAfterAutofillRef.current = checked;
+  }
+
+  function clearPrefilledFields(shouldCheckRemember: boolean) {
+    addressVerifyTicketRef.current += 1;
+    lastAppliedPhoneRef.current = null;
+    prefilledSnapshotRef.current = null;
+    editedSinceAutofillRef.current = false;
+    setPrefilledFromSaved(false);
+    setName("");
+    setSelection(INITIAL_SELECTION);
+    setStreet("");
+    setFilledFromMap(false);
+    setWardSuggestion(null);
+    setRememberRecipient(shouldCheckRemember);
+    setErrors((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      const next = { ...prev };
+      delete next.name;
+      delete next.phone;
+      delete next.street;
+      delete next.province;
+      delete next.district;
+      delete next.ward;
+      return next;
+    });
   }
 
   function handlePhoneChange(nextPhone: string) {
@@ -332,17 +391,25 @@ function CheckoutForm() {
     if (nextNorm !== prevNorm && validPhone(nextNorm)) {
       const latestSaved = readSavedRecipients();
       savedRecipientsRef.current = latestSaved;
-      const decision = resolvePhoneMatchAutofill(
-        latestSaved,
-        nextPhone,
-        lastAppliedPhoneRef.current,
-        userUncheckedRememberRef.current
-      );
-      if (decision) {
+      const decision = resolvePhoneChangeDecision({
+        recipients: latestSaved,
+        rawPhone: nextPhone,
+        lastAppliedPhone: lastAppliedPhoneRef.current,
+        userUncheckedRemember: userUncheckedRememberRef.current,
+        userCheckedRememberAfterAutofill: userCheckedRememberAfterAutofillRef.current,
+        prefilledSnapshot: prefilledSnapshotRef.current,
+        currentForm: { name, street, selection },
+        editedSinceAutofill: editedSinceAutofillRef.current,
+      });
+      if (decision.action === "autofill") {
         applySavedRecipient(decision.recipient, {
           setPhoneField: false,
           setRememberChecked: decision.shouldCheckRemember,
         });
+        return;
+      }
+      if (decision.action === "clear_prefilled") {
+        clearPrefilledFields(decision.shouldCheckRemember);
         return;
       }
     }
@@ -354,7 +421,10 @@ function CheckoutForm() {
     clearSavedRecipients();
     savedRecipientsRef.current = [];
     lastAppliedPhoneRef.current = null;
+    prefilledSnapshotRef.current = null;
+    editedSinceAutofillRef.current = false;
     userUncheckedRememberRef.current = false;
+    userCheckedRememberAfterAutofillRef.current = false;
     setPrefilledFromSaved(false);
     setName("");
     setPhone("");
@@ -387,6 +457,9 @@ function CheckoutForm() {
   function changeSelection(next: AddressSelection) {
     addressVerifyTicketRef.current += 1;
     const prev = selection;
+    if (!isSameAddressSelection(prev, next)) {
+      editedSinceAutofillRef.current = true;
+    }
     setSelection(next);
     setErrors((cur) => {
       const all = validateForm({ name, phone, ...next, street, consent }, false);
@@ -601,6 +674,7 @@ function CheckoutForm() {
 
   function onMapConfirm(result: AddressSearchConfirmResult) {
     addressVerifyTicketRef.current += 1;
+    editedSinceAutofillRef.current = true;
     setStreet(result.street.slice(0, STREET_MAX)); // chỉ điền ô số nhà; tỉnh/phường chỉ đổi khi khách bấm "Dùng phường này" (Q-5, AC3)
     setFilledFromMap(true);
     setWardSuggestion(result.suggestion);
@@ -720,19 +794,21 @@ function CheckoutForm() {
                 </h2>
                 {prefilledFromSaved ? (
                   <Banner tone="info" live="polite">
-                    <div className={s.prefilledBanner}>
-                      <span>{REMEMBER_RECIPIENT_COPY.prefilledBanner}</span>
-                      <span className={s.prefilledDot} aria-hidden="true">
-                        ·
-                      </span>
-                      <button
-                        type="button"
-                        className={s.clearSavedButton}
-                        disabled={submitting}
-                        onClick={handleClearSavedRecipients}
-                      >
-                        {REMEMBER_RECIPIENT_COPY.clearAction}
-                      </button>
+                    <div className={s.prefilledBannerContainer}>
+                      <div className={s.prefilledBanner}>
+                        <span>{REMEMBER_RECIPIENT_COPY.prefilledBanner}</span>
+                        <span className={s.prefilledDot} aria-hidden="true">
+                          ·
+                        </span>
+                        <button
+                          type="button"
+                          className={s.clearSavedButton}
+                          disabled={submitting}
+                          onClick={handleClearSavedRecipients}
+                        >
+                          {REMEMBER_RECIPIENT_COPY.clearAction}
+                        </button>
+                      </div>
                     </div>
                   </Banner>
                 ) : null}
@@ -742,6 +818,7 @@ function CheckoutForm() {
                   label="Họ và tên"
                   value={name}
                   onChange={(v) => {
+                    if (v !== name) editedSinceAutofillRef.current = true;
                     setName(v);
                     recheck("name", { name: v, phone, street, selection });
                   }}
@@ -781,6 +858,7 @@ function CheckoutForm() {
                   onWard={(v) => changeSelection(selectWard(selection, v))}
                   street={street}
                   onStreet={(v) => {
+                    if (v !== street) editedSinceAutofillRef.current = true;
                     setStreet(v);
                     setFilledFromMap(false);
                     setWardSuggestion(null);
@@ -805,6 +883,7 @@ function CheckoutForm() {
                     name="remember_recipient"
                     checked={rememberRecipient}
                     onChange={handleRememberRecipientChange}
+                    describedBy="f-remember-recipient-hint"
                     disabled={submitting}
                   >
                     <span className={s.rememberLabel}>{REMEMBER_RECIPIENT_COPY.label}</span>

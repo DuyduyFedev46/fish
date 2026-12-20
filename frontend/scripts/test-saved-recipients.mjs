@@ -10,9 +10,13 @@ import ts from "typescript";
 
 const root = resolve(fileURLToPath(import.meta.url), "..", "..");
 
-function transpile(relPath) {
+function transpile(relPath, extraCompilerOptions = {}) {
   return ts.transpileModule(readFileSync(`${root}/${relPath}`, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2020,
+      ...extraCompilerOptions,
+    },
   }).outputText;
 }
 
@@ -575,6 +579,289 @@ eq(
   "Gõ SĐT mới chưa lưu -> trả null",
   m.resolvePhoneMatchAutofill(savedPair, "0900000099", "0900000001", false),
   null
+);
+
+// ---------------- 10. Quyết định xoá hoặc giữ form khi gõ SĐT lạ sau điền sẵn (LD-4-AC1, AC2) ----------------
+const snapshotFirst = {
+  name: savedPair[0].name,
+  street: savedPair[0].street,
+  selection: {
+    scheme: savedPair[0].scheme,
+    provinceCode: savedPair[0].provinceCode,
+    districtCode: savedPair[0].districtCode,
+    wardCode: savedPair[0].wardCode,
+  },
+};
+
+eq(
+  "isSameAddressSelection: hai địa chỉ trùng hết -> true",
+  m.isSameAddressSelection(snapshotFirst.selection, {
+    scheme: "current",
+    provinceCode: "68",
+    districtCode: "",
+    wardCode: "22945",
+  }),
+  true
+);
+eq(
+  "isSameAddressSelection: khác mã phường -> false",
+  m.isSameAddressSelection(snapshotFirst.selection, {
+    ...snapshotFirst.selection,
+    wardCode: "99999",
+  }),
+  false
+);
+eq(
+  "isPrefilledFormUnmodified: chưa có bản chụp điền sẵn (snapshot = null) -> false",
+  m.isPrefilledFormUnmodified(null, snapshotFirst, false),
+  false
+);
+eq(
+  "isPrefilledFormUnmodified: các ô trùng bản chụp và chưa thao tác sửa -> true",
+  m.isPrefilledFormUnmodified(snapshotFirst, { ...snapshotFirst, selection: { ...snapshotFirst.selection } }, false),
+  true
+);
+eq(
+  "isPrefilledFormUnmodified: cờ editedSinceAutofill = true -> false kể cả khi chuỗi trùng",
+  m.isPrefilledFormUnmodified(snapshotFirst, snapshotFirst, true),
+  false
+);
+
+eq(
+  "LD-4-AC1: form còn nguyên người A + gõ đủ SĐT lạ -> clear_prefilled và bỏ tick ô nhớ",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000099",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    userCheckedRememberAfterAutofill: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: { ...snapshotFirst, selection: { ...snapshotFirst.selection } },
+    editedSinceAutofill: false,
+  }),
+  { action: "clear_prefilled", shouldCheckRemember: false }
+);
+eq(
+  "LD-4-AC1: form còn nguyên người A + gõ SĐT lạ dạng +84 -> clear_prefilled",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "+84 900 000 099",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: snapshotFirst,
+    editedSinceAutofill: false,
+  }),
+  { action: "clear_prefilled", shouldCheckRemember: false }
+);
+eq(
+  "LD-4-AC1: form còn nguyên + khách tự tick ô nhớ sau khi điền + gõ SĐT lạ -> clear_prefilled nhưng giữ tick ô nhớ",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000099",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    userCheckedRememberAfterAutofill: true,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: snapshotFirst,
+    editedSinceAutofill: false,
+  }),
+  { action: "clear_prefilled", shouldCheckRemember: true }
+);
+eq(
+  "LD-4: đang gõ dở 9 chữ số (chưa đủ SĐT) -> none, không xoá sớm form điền sẵn",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "090000009",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: snapshotFirst,
+    editedSinceAutofill: false,
+  }),
+  { action: "none" }
+);
+eq(
+  "LD-4 + B1: form còn nguyên, khách xoá số cuối rồi gõ lại đúng SĐT của A -> none (không xoá, không điền đè)",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "+84 900 000 001",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: snapshotFirst,
+    editedSinceAutofill: false,
+  }),
+  { action: "none" }
+);
+eq(
+  "LD-4-AC2: khách đã sửa họ tên sau khi điền sẵn + gõ SĐT lạ -> none (giữ nguyên nội dung đang gõ)",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000099",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: { ...snapshotFirst, name: "Nguyễn Khách Mới" },
+    editedSinceAutofill: true,
+  }),
+  { action: "none" }
+);
+eq(
+  "LD-4-AC2: khách đã sửa số nhà sau khi điền sẵn + gõ SĐT lạ -> none (giữ nguyên)",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000099",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: { ...snapshotFirst, street: "88 Đường Đang Gõ" },
+    editedSinceAutofill: false,
+  }),
+  { action: "none" }
+);
+eq(
+  "LD-4-AC2: khách đã đổi phường/tỉnh sau khi điền sẵn + gõ SĐT lạ -> none (giữ nguyên)",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000099",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: {
+      ...snapshotFirst,
+      selection: { ...snapshotFirst.selection, wardCode: "22999" },
+    },
+    editedSinceAutofill: false,
+  }),
+  { action: "none" }
+);
+eq(
+  "LD-4: form mở trống chưa từng điền sẵn (prefilledSnapshot = null) + gõ SĐT lạ -> none",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000099",
+    lastAppliedPhone: null,
+    userUncheckedRemember: false,
+    prefilledSnapshot: null,
+    currentForm: {
+      name: "",
+      street: "",
+      selection: { scheme: "current", provinceCode: "", districtCode: "", wardCode: "" },
+    },
+    editedSinceAutofill: false,
+  }),
+  { action: "none" }
+);
+eq(
+  "LD-4-AC2: khách đã sửa ô trên form + gõ SĐT của người đã lưu khác (B) -> autofill B như cũ",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000002",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: false,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: { ...snapshotFirst, name: "Nguyễn Khách Mới" },
+    editedSinceAutofill: true,
+  }),
+  { action: "autofill", recipient: savedPair[1], shouldCheckRemember: true }
+);
+eq(
+  "LD-4-AC2 + B1: khách đã bỏ tick ô nhớ + gõ SĐT người đã lưu khác (B) -> autofill B nhưng không tự bật lại tick",
+  m.resolvePhoneChangeDecision({
+    recipients: savedPair,
+    rawPhone: "0900000002",
+    lastAppliedPhone: "0900000001",
+    userUncheckedRemember: true,
+    prefilledSnapshot: snapshotFirst,
+    currentForm: snapshotFirst,
+    editedSinceAutofill: false,
+  }),
+  { action: "autofill", recipient: savedPair[1], shouldCheckRemember: false }
+);
+
+// ---------------- 11. Thuộc tính aria-describedby của Checkbox dùng chung (LD-5-AC1) ----------------
+const React = (await import("react")).default;
+const { renderToStaticMarkup } = await import("react-dom/server");
+const cxUrl = toDataUrl(transpile("components/ui/cx.ts"));
+const emptyCssUrl = toDataUrl("export default {};");
+const reactGlobalsUrl = toDataUrl(
+  `globalThis.__testReact = (await import(${JSON.stringify(import.meta.resolve("react"))})).default; export {};`
+);
+await import(reactGlobalsUrl);
+const checkboxJs = transpile("components/ui/Checkbox.tsx", {
+  jsx: ts.JsxEmit.React,
+  jsxFactory: "globalThis.__testReact.createElement",
+})
+  .replace(/["']\.\/cx["']/g, `"${cxUrl}"`)
+  .replace(/["']\.\/Checkbox\.module\.css["']/g, `"${emptyCssUrl}"`);
+const Checkbox = (await import(toDataUrl(checkboxJs))).default;
+
+function extractDescribedBy(markup) {
+  const match = markup.match(/aria-describedby="([^"]*)"/);
+  return match ? match[1] : null;
+}
+
+eq(
+  "LD-5-AC1: Checkbox thường không truyền describedBy và không có lỗi -> không sinh aria-describedby",
+  extractDescribedBy(
+    renderToStaticMarkup(
+      React.createElement(Checkbox, { id: "f-consent", name: "privacy_consent", checked: false, onChange: () => {} }, "Đồng ý")
+    )
+  ),
+  null
+);
+eq(
+  "LD-5-AC1: Checkbox thường khi có lỗi -> aria-describedby chỉ trỏ id lỗi như cũ",
+  extractDescribedBy(
+    renderToStaticMarkup(
+      React.createElement(
+        Checkbox,
+        { id: "f-consent", name: "privacy_consent", checked: false, error: "Đánh dấu đồng ý", onChange: () => {} },
+        "Đồng ý"
+      )
+    )
+  ),
+  "f-consent-error"
+);
+eq(
+  "LD-5-AC1: Ô nhớ truyền describedBy khi không có lỗi -> aria-describedby trỏ thẳng câu gợi ý",
+  extractDescribedBy(
+    renderToStaticMarkup(
+      React.createElement(
+        Checkbox,
+        {
+          id: "f-remember-recipient",
+          name: "remember_recipient",
+          checked: false,
+          describedBy: "f-remember-recipient-hint",
+          onChange: () => {},
+        },
+        "Nhớ"
+      )
+    )
+  ),
+  "f-remember-recipient-hint"
+);
+eq(
+  "LD-5-AC1: Checkbox có cả error và describedBy -> ghép id lỗi trước rồi tới id gợi ý",
+  extractDescribedBy(
+    renderToStaticMarkup(
+      React.createElement(
+        Checkbox,
+        {
+          id: "f-remember-recipient",
+          name: "remember_recipient",
+          checked: false,
+          error: "Lỗi giả định",
+          describedBy: "f-remember-recipient-hint",
+          onChange: () => {},
+        },
+        "Nhớ"
+      )
+    )
+  ),
+  "f-remember-recipient-error f-remember-recipient-hint"
 );
 
 console.log(`test-saved-recipients: ${total - failed}/${total} đạt`);
