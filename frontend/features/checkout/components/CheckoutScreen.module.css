@@ -190,8 +190,15 @@
   white-space: nowrap;
 }
 
-/* RC-1: banner báo đã điền sẵn thông tin người nhận lần trước + nút xoá ngay trên máy (vùng chạm >= 44px).
- * Ở điện thoại (< 560px) xếp hai dòng gọn, ẩn dấu chấm giữa để không treo cuối dòng. */
+/* RC-1, LD-5-AC2: banner báo đã điền sẵn thông tin người nhận lần trước + nút xoá ngay trên máy (vùng chạm >= 44px).
+ * Theo bề rộng thực tế của khung banner (container query, kèm fallback media query):
+ * - Khung hẹp (< 380px: điện thoại 360/390px và cột trái 2 cột ở 768..959px): xếp hai dòng gọn, ẩn dấu chấm giữa để không treo cuối dòng.
+ * - Khung đủ rộng (>= 380px: một cột 560..767px và máy tính >= 960px/1280px): hiện một hàng có dấu chấm giữa. */
+.prefilledBannerContainer {
+  container-type: inline-size;
+  width: 100%;
+}
+
 .prefilledBanner {
   display: flex;
   flex-direction: column;
@@ -228,7 +235,7 @@
     color var(--dur-color) var(--ease-out);
 }
 
-@media (min-width: 560px) {
+@container (min-width: 380px) {
   .prefilledBanner {
     flex-direction: row;
     flex-wrap: wrap;
@@ -242,10 +249,27 @@
   }
 }
 
-/* Điện thoại: đẩy Toast nổi phía trên thanh tóm tắt đơn dính đáy để không che nút "Đặt hàng" (QA Quan sát 4). */
+@supports not (container-type: inline-size) {
+  @media (min-width: 560px) and (max-width: 767px), (min-width: 960px) {
+    .prefilledBanner {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      column-gap: var(--space-2);
+      margin-block: -11px;
+    }
+
+    .prefilledDot {
+      display: inline;
+    }
+  }
+}
+
+/* Điện thoại (LD-5-AC2): đẩy Toast nổi phía trên thanh tóm tắt đơn dính đáy thêm 12px để không che nút "Đặt hàng"
+ * kể cả khi có dòng giảm giá hoặc thông báo lỗi. */
 @media (max-width: 767px) {
   :global(body):has(.layout) > :global(div[role="status"][aria-live="polite"]) {
-    bottom: calc(168px + env(safe-area-inset-bottom));
+    bottom: calc(var(--checkout-summary-height, calc(168px + env(safe-area-inset-bottom))) + var(--space-3));
   }
 }
 
@@ -299,7 +323,7 @@
   text-wrap: pretty;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 560px) and (max-width: 767px), (min-width: 960px) {
   .rememberHint {
     margin-top: calc(var(--space-4) * -1);
   }

@@ -334,6 +334,104 @@ export function resolvePhoneMatchAutofill(
   };
 }
 
+export interface PrefilledRecipientSnapshot {
+  name: string;
+  street: string;
+  selection: AddressSelection;
+}
+
+export function isSameAddressSelection(a: AddressSelection, b: AddressSelection): boolean {
+  return (
+    a.scheme === b.scheme &&
+    a.provinceCode === b.provinceCode &&
+    a.districtCode === b.districtCode &&
+    a.wardCode === b.wardCode
+  );
+}
+
+/**
+ * Kiểm form nhận hàng còn nguyên như lúc vừa điền sẵn hay chưa (LD-4-AC1, AC2).
+ * Trả `false` nếu form hiện không ở trạng thái điền sẵn (`snapshot === null`), khách đã thao tác sửa ô (`editedSinceAutofill`),
+ * hoặc họ tên / địa chỉ hành chính / số nhà hiện tại khác bản chụp lúc điền.
+ */
+export function isPrefilledFormUnmodified(
+  snapshot: PrefilledRecipientSnapshot | null,
+  current: PrefilledRecipientSnapshot,
+  editedSinceAutofill = false
+): boolean {
+  if (!snapshot || editedSinceAutofill) return false;
+  return (
+    current.name === snapshot.name &&
+    current.street === snapshot.street &&
+    isSameAddressSelection(current.selection, snapshot.selection)
+  );
+}
+
+export type PhoneChangeAutofillDecision =
+  | { action: "autofill"; recipient: SavedRecipient; shouldCheckRemember: boolean }
+  | { action: "clear_prefilled"; shouldCheckRemember: boolean }
+  | { action: "none" };
+
+export interface ResolvePhoneChangeOptions {
+  recipients: readonly SavedRecipient[];
+  rawPhone: string;
+  lastAppliedPhone: string | null;
+  userUncheckedRemember: boolean;
+  userCheckedRememberAfterAutofill?: boolean;
+  prefilledSnapshot?: PrefilledRecipientSnapshot | null;
+  currentForm?: PrefilledRecipientSnapshot;
+  editedSinceAutofill?: boolean;
+}
+
+/**
+ * Quyết định hành động trên form khi khách gõ đủ SĐT hợp lệ mới (RC-1-AC4, QA B1, LD-4-AC1, LD-4-AC2):
+ * - SĐT chưa đủ 10 số hợp lệ: `none`.
+ * - Khớp bản lưu trùng với `lastAppliedPhone` đang áp dụng: `none` (B1 — không ghi đè, không xoá).
+ * - Khớp bản lưu khác (`B`): `autofill` người nhận `B` (tôn trọng `userUncheckedRemember`).
+ * - Không khớp bản lưu nào (SĐT lạ): nếu form vẫn nguyên như lúc điền sẵn người `A` thì `clear_prefilled`
+ *   (xoá tên, địa chỉ, số nhà, ẩn banner, bỏ tick ô nhớ trừ khi khách đã chủ động tick sau khi điền);
+ *   nếu khách đã sửa bất kỳ ô nào hoặc form không phải từ điền sẵn thì `none` (giữ nguyên nội dung đang gõ).
+ */
+export function resolvePhoneChangeDecision(options: ResolvePhoneChangeOptions): PhoneChangeAutofillDecision {
+  const {
+    recipients,
+    rawPhone,
+    lastAppliedPhone,
+    userUncheckedRemember,
+    userCheckedRememberAfterAutofill = false,
+    prefilledSnapshot = null,
+    currentForm,
+    editedSinceAutofill = false,
+  } = options;
+
+  const phone = normalizeVnPhone(rawPhone);
+  if (!validPhone(phone)) {
+    return { action: "none" };
+  }
+
+  const matched = findSavedRecipientByPhone(recipients, phone);
+  if (matched) {
+    const autofill = resolvePhoneMatchAutofill(recipients, phone, lastAppliedPhone, userUncheckedRemember);
+    if (!autofill) {
+      return { action: "none" };
+    }
+    return {
+      action: "autofill",
+      recipient: autofill.recipient,
+      shouldCheckRemember: autofill.shouldCheckRemember,
+    };
+  }
+
+  if (currentForm && isPrefilledFormUnmodified(prefilledSnapshot, currentForm, editedSinceAutofill)) {
+    return {
+      action: "clear_prefilled",
+      shouldCheckRemember: Boolean(userCheckedRememberAfterAutofill),
+    };
+  }
+
+  return { action: "none" };
+}
+
 export type LoadAdministrativeUnitsFn = (
   scheme: AddressScheme,
   level: "province" | "district" | "ward",

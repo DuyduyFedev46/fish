@@ -13,6 +13,8 @@ export interface CheckboxProps {
   /** Câu đồng ý kèm link. */
   children: ReactNode;
   error?: string;
+  /** id phần tử mô tả thêm (vd. dòng gợi ý/giải thích dưới ô tick), ghép với id lỗi vào aria-describedby. */
+  describedBy?: string;
   disabled?: boolean;
 }
 
@@ -20,8 +22,18 @@ export interface CheckboxProps {
  * Ô đồng ý xử lý dữ liệu (COMPONENTS #9). KHÔNG BAO GIỜ tick sẵn (NĐ 356/2025, BR-BH-17): trạng thái đầu do
  * chỗ dùng quyết định và phải là `false`. Cả hàng là `<label>` để vùng chạm đủ 44; link trong nhãn vẫn bấm riêng được.
  */
-export default function Checkbox({ id, name, checked, onChange, children, error, disabled = false }: CheckboxProps) {
+export default function Checkbox({
+  id,
+  name,
+  checked,
+  onChange,
+  children,
+  error,
+  describedBy,
+  disabled = false,
+}: CheckboxProps) {
   const errorId = `${id}-error`;
+  const describedIds = [error ? errorId : null, describedBy?.trim() || null].filter(Boolean).join(" ") || undefined;
   return (
     <div className={cx(s.wrap, error && s.hasError)}>
       <label className={s.row} htmlFor={id}>
@@ -33,7 +45,7 @@ export default function Checkbox({ id, name, checked, onChange, children, error,
           checked={checked}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={describedIds}
           onChange={(e) => onChange(e.target.checked)}
         />
         <span className={s.text}>{children}</span>
