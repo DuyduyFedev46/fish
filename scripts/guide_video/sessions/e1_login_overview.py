@@ -7,7 +7,7 @@ SESSION = Session(
     audience="Mọi nhân viên",
     app="erp",
     device="desktop",
-    login="qa_manager",
+    login="ql1",
     internal=True,
 )
 
@@ -24,17 +24,14 @@ def steps(s):
     s.click(
         css="[data-testid='sidebar-toggle']",
         say="Khi xem bảng nhiều cột, anh chị bấm nút thu gọn menu để mở rộng vùng làm việc.",
-        zoom=True,
     )
     s.click(
         css="[data-testid='sidebar-toggle']",
         say="Bấm lại nút này bất cứ lúc nào để hiện đầy đủ tên các mục trên menu.",
-        zoom=True,
     )
     s.click(
         css="button.search-trigger",
         say="Ô tìm màn hình góc trên giúp nhảy nhanh tới mục cần làm hoặc tra thẳng mã chứng từ.",
-        zoom=True,
     )
     s.type(
         css="input[name='cmd']",
@@ -66,12 +63,10 @@ def steps(s):
     s.click(
         css="button.avatar-btn",
         say="Để xem quyền cá nhân hoặc đổi mật khẩu, anh chị bấm biểu tượng tài khoản góc phải trên.",
-        zoom=True,
     )
     s.click(
         role=("menuitem", "Tài khoản của tôi"),
         say="Chọn Tài khoản của tôi để kiểm tra nhóm vai trò và phạm vi dữ liệu được cấp.",
-        zoom=True,
     )
     s.wait_for(text="Việc bạn được làm")
     s.highlight(
@@ -86,7 +81,6 @@ def steps(s):
     s.click(
         role=("button", "Đổi mật khẩu"),
         say="Bấm Đổi mật khẩu khi nhận tài khoản mới hoặc khi cần thay mật khẩu định kỳ.",
-        zoom=True,
     )
     s.highlight(
         css="form[aria-label='Đổi mật khẩu']",
@@ -97,7 +91,6 @@ def steps(s):
     s.click(
         css="[data-row='logout'] button",
         say="Cuối ca hoặc khi rời máy dùng chung, anh chị bấm Đăng xuất để khoá phiên làm việc.",
-        zoom=True,
     )
     s.wait_for(text="Đăng nhập vận hành")
     s.highlight(

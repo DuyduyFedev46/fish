@@ -7,7 +7,7 @@ SESSION = Session(
     audience="Chủ",
     app="erp",
     device="desktop",
-    login="qa_owner",
+    login="chu_vua",
     internal=True,
 )
 
@@ -17,14 +17,13 @@ def steps(s):
     s.goto("/catalog/", say="Mở màn Danh mục và giá. Toàn bộ mức giá tại đây là giá bán niêm yết trên Shop.")
     s.wait_for(text="Thêm mặt hàng")
     s.highlight(
-        css=".lt-card",
-        say="Bảng hiện ảnh thu nhỏ, mã hàng, nhóm, giá đang bán, hạn dùng mặc định và trạng thái kinh doanh.",
+        css="div.fb",
+        say="Thanh lọc giúp tra nhanh mặt hàng theo nhóm, trạng thái kinh doanh, tình trạng ảnh hoặc loại combo.",
         zoom=True,
     )
     s.click(
         role=("link", "Cá thu"),
         say="Mở chi tiết món Cá thu để cập nhật hình ảnh, thông tin mô tả và giá bán lẻ.",
-        zoom=True,
     )
     s.wait_for(text="Chữ hiển thị trên Shop")
     s.highlight(
@@ -34,14 +33,17 @@ def steps(s):
     )
     s.click(
         role=("button", "Tải ảnh"),
-        say="Bấm Tải ảnh để đưa hình chụp thực tế lên trang món. Tránh chụp dính hoá đơn hay tên đầu mối.",
+        say="Bấm Tải ảnh để đưa hình chụp thực tế lên trang món.",
+    )
+    s.highlight(
+        css="[role='dialog']",
+        say="Tránh chụp dính hoá đơn hay tên đầu mối. Nếu dùng ảnh minh hoạ thì bật công tắc để Shop ghi rõ.",
         zoom=True,
     )
     s.click(role=("button", "Huỷ"), say="Đóng hộp tải ảnh. Hệ thống không xoá món mà chỉ ẩn khỏi Shop để giữ đơn cũ.")
     s.click(
         role=("button", "Đặt giá mới"),
         say="Bấm Đặt giá mới khi cần thay đổi giá bán lẻ theo biến động nguồn cá tại cảng.",
-        zoom=True,
     )
     s.type(
         css="input[name='rate']",
@@ -49,7 +51,7 @@ def steps(s):
         say="Giá mới mặc định áp dụng từ ngày mai để các đơn khách đã đặt vẫn giữ nguyên giá cũ.",
         zoom=True,
     )
-    s.click(role=("button", "Huỷ"), say="Đóng hộp đặt giá và quay lại màn chính để xem nhóm hàng cùng ưu đãi.")
+    s.click(role=("button", "Lưu giá mới"), say="Bấm Lưu giá mới để ghi thêm dòng lịch sử giá bán cho mặt hàng.")
     s.goto("/catalog/", say="Trở về màn Danh mục và giá để chuyển giữa bốn thẻ quản lý.")
     s.click(
         role=("tab", "Nhóm hàng"),
@@ -68,10 +70,14 @@ def steps(s):
     )
     s.click(
         role=("link", "Tạo ưu đãi"),
-        say="Bấm Tạo ưu đãi để chọn kiểu giảm phần trăm hoặc số tiền. Ưu đãi chỉ tính cho đơn đặt mới.",
-        zoom=True,
+        say="Bấm Tạo ưu đãi để mở biểu mẫu thiết lập chương trình khuyến mãi tự động.",
     )
     s.wait_for(text="Tạo ưu đãi giảm giá")
+    s.highlight(
+        css="input[name='name']",
+        say="Chọn giảm theo mặt hàng hoặc tổng đơn. Ưu đãi chỉ áp dụng cho đơn khách đặt mới.",
+        zoom=True,
+    )
     s.goto("/catalog/", say="Quay lại thẻ Mặt hàng khi cần rà soát và cập nhật hàng loạt bằng bảng tính Excel.")
     s.wait_for(text="Tải file Excel")
     s.highlight(
@@ -82,7 +88,6 @@ def steps(s):
     s.click(
         css="[data-testid='item-import-link']",
         say="Sau khi sửa xong trên bảng tính, bấm Nhập từ Excel để tải tệp lên kiểm tra.",
-        zoom=True,
     )
     s.wait_for(text="Cách hệ thống đọc file")
     s.highlight(

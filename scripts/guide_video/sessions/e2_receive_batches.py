@@ -7,7 +7,7 @@ SESSION = Session(
     audience="Chủ, Quản lý",
     app="erp",
     device="desktop",
-    login="qa_owner",
+    login="chu_vua",
     internal=True,
 )
 
@@ -17,14 +17,13 @@ def steps(s):
     s.goto("/suppliers/", say="Trước khi nhập hàng, mở trang Nhà cung cấp để kiểm tra danh sách tàu cá và vựa mối.")
     s.wait_for(text="Thêm nhà cung cấp")
     s.highlight(
-        css=".lt-card",
-        say="Bảng hiện số phiếu đã ghi nhận và trạng thái hợp tác. Cột tổng tiền mua chỉ Chủ vựa thấy.",
+        css="div.fb",
+        say="Danh sách hiện số phiếu đã ghi nhận và trạng thái hợp tác để đối chiếu nhanh từng đầu mối.",
         zoom=True,
     )
     s.click(
         role=("button", "Thêm nhà cung cấp"),
         say="Khi mua từ mối mới tại cảng, anh chị bấm Thêm nhà cung cấp để khai báo nhanh.",
-        zoom=True,
     )
     s.type(
         css="input[name='name']",
@@ -39,7 +38,6 @@ def steps(s):
     s.click(
         css="#rail-left-nav a[href='/purchasing/']",
         say="Chuyển sang mục Mua hàng trên menu trái để theo dõi phiếu nhập, hoá đơn và chi phí mua.",
-        zoom=True,
     )
     s.wait_for(text="Nhập lô tại cảng")
     s.highlight(
@@ -50,7 +48,6 @@ def steps(s):
     s.click(
         css="[data-testid='new-receipt']",
         say="Ngay khi cân hàng ở cảng, bấm Nhập lô tại cảng để tạo phiếu nhận hàng mới.",
-        zoom=True,
     )
     s.wait_for(text="Ghi nhận phiếu nhập")
     s.highlight(
@@ -58,9 +55,10 @@ def steps(s):
         say="Chọn nhà cung cấp và ngày nhập hàng. Hệ thống mặc định lấy ngày hôm nay theo giờ Việt Nam.",
         zoom=True,
     )
-    s.highlight(
+    s.select(
         css="select[name='item-0']",
-        say="Chọn mặt hàng cho từng dòng. Mỗi dòng khi ghi nhận sẽ sinh một lô riêng theo hạn dùng.",
+        value="CA-THU",
+        say="Chọn mặt hàng Cá thu. Mỗi dòng khi ghi nhận sẽ sinh một lô riêng theo hạn dùng.",
         zoom=True,
     )
     s.type(
@@ -72,8 +70,8 @@ def steps(s):
     s.type(
         css="input[name='rate-0']",
         text="120000",
-        say="Ô giá mua dùng tính giá vốn nội bộ của lô. Số này được bảo mật, chỉ Chủ vựa thấy.",
-        zoom=True,
+        say="Ô giá mua dùng tính giá vốn nội bộ của lô. Con số này bảo mật, chỉ Chủ vựa thấy.",
+        zoom=False,
     )
     s.type(
         css="input[name='shelf-0']",
@@ -86,21 +84,23 @@ def steps(s):
         say="Bấm Lưu nháp nếu còn chờ cân tiếp. Máy chỉ giữ số ký, không lưu giá mua trên trình duyệt.",
         zoom=True,
     )
-    s.goto("/purchasing/", say="Quay về danh sách Phiếu nhập để xem bước ghi nhận một phiếu đang ở trạng thái Nháp.")
     s.click(
-        role=("link", "PR-1"),
-        say="Mở phiếu nháp PR-1 để kiểm tra lại toàn bộ thông tin trước khi chính thức nhập kho.",
+        role=("button", "Ghi nhận phiếu nhập"),
+        say="Kiểm xong thì bấm Ghi nhận phiếu nhập để kho sinh lô mới ở trạng thái Nháp.",
+    )
+    s.wait_for(test_id="receive-success")
+    s.highlight(
+        test_id="receive-success",
+        say="Phiếu đã cấp mã thành công kèm mã lô Nháp. Lô chưa bán trên Shop cho tới khi mở bán.",
         zoom=True,
     )
     s.click(
-        css="[data-testid='submit-receipt']",
-        say="Bấm Ghi nhận phiếu để sinh lô mới ở trạng thái Nháp. Lô chưa bán trên Shop tới khi mở bán.",
-        zoom=True,
+        role=("link", "Xem phiếu"),
+        say="Bấm Xem phiếu để mở trang chi tiết chứng từ vừa lập.",
     )
-    s.click(role=("button", "Quay lại"), say="Đóng hộp xác nhận và mở một phiếu đã ghi nhận để xem kết quả sinh lô.")
-    s.goto("/purchasing/", say="Trở lại bảng Phiếu nhập và chọn phiếu PR-2 đã hoàn tất ghi nhận.")
-    s.click(
-        role=("link", "PR-2"),
-        say="Trong phiếu đã ghi nhận, mỗi dòng gắn thẳng mã lô, kèm khu hoá đơn và chi phí phụ.",
+    s.wait_for(css="section[aria-label='Vòng đời của phiếu nhập']")
+    s.highlight(
+        css="section[aria-label='Vòng đời của phiếu nhập']",
+        say="Tại trang chi tiết phiếu, Chủ vựa có thể gắn tiếp hoá đơn mua và chi phí phụ phát sinh.",
         zoom=True,
     )

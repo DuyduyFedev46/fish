@@ -7,7 +7,7 @@ SESSION = Session(
     audience="Chủ, Quản lý, Nhân viên gọi xác nhận",
     app="erp",
     device="desktop",
-    login="qa_owner",
+    login="chu_vua",
     internal=True,
 )
 
@@ -27,11 +27,9 @@ def steps(s):
         say="Gõ mã QA-SO-01 để kiểm tra một đơn khách mới đặt đang chờ chuyển khoản.",
         zoom=True,
     )
-    s.wait_for(text="QA-SO-01")
     s.click(
         role=("link", "QA-SO-01"),
         say="Bấm vào mã đơn để mở trang chi tiết, xem dòng thời gian và lô hàng đang giữ chỗ.",
-        zoom=True,
     )
     s.wait_for(text="Hàng & phân bổ lô")
     s.highlight(
@@ -42,19 +40,18 @@ def steps(s):
     s.highlight(
         css="section[aria-label='Hàng & phân bổ lô']",
         say="Lô xuất theo FEFO được chốt ngay lúc tạo đơn, không chọn lại khi trả tiền để chuẩn giá vốn.",
-        zoom=True,
+        zoom=False,
     )
     s.goto("/orders/payments/", say="Chuyển sang thẻ Hàng chờ thanh toán để rà các giao dịch ngân hàng về lệch với đơn.")
     s.wait_for(text="Khoản tiền lệch")
     s.highlight(
-        css=".lt-card",
+        css="div.fb",
         say="Bảng gom các khoản chuyển thiếu, chuyển thừa, sai mã đơn hoặc tiền về sau khi đơn tự huỷ.",
         zoom=True,
     )
     s.click(
         role=("link", "QA-TXN-90-UNMATCHED"),
         say="Mở một giao dịch không khớp đơn để đối chiếu sao kê và xử lý thủ công.",
-        zoom=True,
     )
     s.wait_for(text="Gắn vào đơn")
     s.highlight(
@@ -69,16 +66,19 @@ def steps(s):
         say="Tìm đơn QA-SO-04 đã nhận đủ tiền nhưng chưa bàn giao cho người đi giao.",
         zoom=True,
     )
-    s.wait_for(text="QA-SO-04")
     s.click(
         role=("link", "QA-SO-04"),
         say="Mở chi tiết đơn. Lưu ý đơn đang trên đường giao phải báo giao thất bại trước rồi mới huỷ được.",
-        zoom=True,
     )
     s.wait_for(text="Huỷ đơn")
     s.click(
         role=("button", "Huỷ đơn"),
         say="Hệ thống không xoá chứng từ. Bấm Huỷ đơn sẽ mở quy trình hai bước bắt buộc chọn lý do rõ ràng.",
+    )
+    s.select(
+        css="select[name='reason_code']",
+        value="CUSTOMER_CHANGED_MIND",
+        say="Chọn lý do Khách đổi ý từ danh sách quy chuẩn.",
         zoom=True,
     )
     s.type(
@@ -87,7 +87,9 @@ def steps(s):
         say="Ghi ngắn nguyên nhân để lưu vào lịch sử đơn. Tuyệt đối không gõ số điện thoại hay tài khoản.",
         zoom=True,
     )
+    s.click(css="[role='dialog'] button.btn.primary", say="Bấm Tiếp tục sang bước xác nhận hậu quả trước khi huỷ.")
     s.click(
-        role=("button", "Đóng"),
-        say="Khi xác nhận huỷ, hàng tự về đúng lô gốc và màn hình nhắc lập phiếu hoàn tiền ngay.",
+        css="[role='dialog'] button.btn.danger",
+        say="Xác nhận Huỷ đơn. Hàng tự về đúng lô gốc và màn hình nhắc lập phiếu hoàn tiền ngay.",
     )
+    s.wait_for(text="Lập phiếu hoàn tiền")
