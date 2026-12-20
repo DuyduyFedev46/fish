@@ -37,7 +37,7 @@ flowchart TD
 | RC-1-AC8 (ngoại lệ) | Trình duyệt ẩn danh, `localStorage` bị chặn, hoặc dữ liệu lưu hỏng/sai định dạng | mở form, đặt đơn | Không lỗi console, không vỡ form; dữ liệu hỏng bị bỏ qua và xoá; mã phường không còn trong danh mục thì chỉ điền tên, SĐT, số nhà |
 | RC-1-AC9 (không rò) | Sau AC2 | xem tab Network, URL, console, `sessionStorage`, Cache Storage | Không yêu cầu mạng mới nào chở dữ liệu đã lưu; không có trên URL, console; không vào Cache Storage của lớp chạy nền (S2) |
 | RC-1-AC10 (máy dùng chung) | Đã lưu | mở trang chủ, giỏ, tra đơn | Thông tin đã lưu **chỉ** hiện ở form đặt hàng, không hiện ở chỗ khác (header, giỏ, trang đơn) |
-| RC-1-AC11 (chính sách, **chặn production**) | — | đọc trang Quyền riêng tư | Mục 5 không còn câu "không chứa họ tên, SĐT, địa chỉ"; có đoạn nhớ thông tin trên máy khách và câu cam kết khi đặt hộ, theo `05-phap-ly.md` §4. Duy duyệt câu chữ; nạp CMS trước khi RC-1 lên production |
+| RC-1-AC11 (chính sách, **chặn production**) | — | đọc trang Quyền riêng tư | Mục 5 không còn câu "không chứa họ tên, SĐT, địa chỉ"; có đoạn nhớ thông tin trên máy khách và câu cam kết khi đặt hộ, theo `05-phap-ly.md` §4. Duy duyệt câu chữ (**đã duyệt 20/12**); nạp CMS trước khi RC-1 lên production |
 
 ## Definition of Done
 

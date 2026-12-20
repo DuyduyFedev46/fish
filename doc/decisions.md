@@ -314,3 +314,4 @@ Nguồn: `doc/design/shop/README.md` (chốt 06–07/10) và trả lời của D
   (lộ dữ liệu người khác, bất biến 9). Chỉ lưu khi khách tick đồng ý, một khoá trên trình duyệt, tối đa 3 người nhận, có nút
   xoá; không gửi server. Ngoại lệ có chủ đích cho luật "không lưu tên, SĐT, địa chỉ trên máy" của form đặt hàng. Câu đồng ý và
   mặc định ô tick theo memo `legal-vn`. Hồ sơ `doc/features/2026-12-20-checkout-remember-customer/`.
+  Câu chữ mục 5 trang Quyền riêng tư theo memo `05-phap-ly.md` §4: **Duy duyệt 20/12** (RC-1-AC11).
