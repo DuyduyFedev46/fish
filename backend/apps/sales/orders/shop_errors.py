@@ -15,9 +15,13 @@ INVALID_QTY = "INVALID_QTY"
 OUT_OF_STOCK = "OUT_OF_STOCK"
 VALIDATION = "VALIDATION"
 VOUCHER_INVALID = "VOUCHER_INVALID"
+PRICE_CHANGED = "PRICE_CHANGED"
 ORDER_LINE_TOO_LARGE = "ORDER_LINE_TOO_LARGE"
 ORDER_TOO_LARGE = "ORDER_TOO_LARGE"
 TOO_MANY_OPEN_ORDERS = "TOO_MANY_OPEN_ORDERS"
+
+REASON_PROMOTION_ENDED = "PROMOTION_ENDED"
+REASON_PRICE_UPDATED = "PRICE_UPDATED"
 
 LEVEL_OUT = "out"      # hết hàng, hoặc món không còn bán
 LEVEL_SHORT = "short"  # còn hàng nhưng không đủ số khách đặt
@@ -72,6 +76,20 @@ class VoucherInvalidError(ShopValidationError):
         if missing_amount is not None:
             extra["missing_amount"] = money_str(missing_amount)
         super().__init__(extra=extra)
+
+
+class PriceChangedError(ShopValidationError):
+    """
+    BR-DM-41 (CR-8, 02b §3.2): giá một số món đổi giữa lúc xem giỏ và lúc đặt hàng.
+    `lines`: `[{"item_code", "old_price", "new_price", "reason"}]`; `new_total`: chuỗi nguyên đồng sau mã & trần 50%.
+    Chỉ mã hàng và giá bán công khai — không giá vốn, không tồn kho, không dữ liệu cá nhân khách (bất biến 1 & 9).
+    """
+
+    default_code = PRICE_CHANGED
+    default_detail = "Giá một số món vừa đổi."
+
+    def __init__(self, *, lines, new_total):
+        super().__init__(extra={"lines": list(lines), "new_total": money_str(new_total)})
 
 
 class _HotlineError(ShopValidationError):

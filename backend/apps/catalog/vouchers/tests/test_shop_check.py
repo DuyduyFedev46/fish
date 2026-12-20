@@ -8,7 +8,7 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.catalog.models import PricingRule
+from apps.catalog.models import Item, ItemPromotion, PricingRule
 from apps.sales.models import SalesOrder, VoucherRedemption
 from apps.sales.orders.tests.base import SalesServiceBase
 
@@ -215,3 +215,99 @@ class CheckSafetyTests(CheckBase):
         self.check()
         self.assertEqual(SalesOrder.objects.count(), 0)
         self.assertEqual(VoucherRedemption.objects.count(), 0)
+
+
+class PromotionVoucherCapCheckTests(CheckBase):
+    """CR-9 (BR-DM-40, 21; 02b §3.4, §11): kiểm mã trên giá khuyến mãi với trần tổng giảm 50% giá niêm yết."""
+
+    EXPECTED_CHECK_KEYS = {
+        "code",
+        "valid",
+        "reason_code",
+        "subtotal",
+        "auto_discount_amount",
+        "discount_amount",
+        "missing_amount",
+        "applied",
+        "total_after",
+        "terms",
+        "cap_applied",
+        "cap_note",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.fish = self._item("CA-THU", price="200000")
+        self._stocked_batch(self.fish, "40", rate="120000")
+
+    def add_promo(self, item, sale_price):
+        return ItemPromotion.objects.create(
+            item=item,
+            sale_price=D(str(sale_price)),
+            start_date=self.today,
+            end_date=self.today + datetime.timedelta(days=2),
+        )
+
+    def test_cr9_ac1_voucher_within_total_cap_has_cap_applied_false_and_null_note(self):
+        self.add_promo(self.fish, "150000")
+        make_voucher(code="GIAM10", kind="PERCENT", value=D("10"), max_discount=D("500000"), min_order_amount=D("0"))
+
+        resp = self.check("GIAM10", items=[{"item_code": "CA-THU", "qty": "2"}])
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = resp.json()
+        self.assertEqual(set(data), self.EXPECTED_CHECK_KEYS)
+        self.assertEqual((data["valid"], data["subtotal"], data["discount_amount"], data["total_after"]),
+                         (True, "300000", "30000", "270000"))
+        self.assertEqual((data["cap_applied"], data["cap_note"]), (False, None))
+
+    def test_cr9_ac2_voucher_cut_by_total_cap_returns_cap_applied_and_dynamic_note(self):
+        self.add_promo(self.fish, "150000")
+        make_voucher(code="GIAM50", kind="PERCENT", value=D("50"), max_discount=D("500000"), min_order_amount=D("0"))
+
+        data = self.check("GIAM50", items=[{"item_code": "CA-THU", "qty": "2"}]).json()
+        self.assertEqual((data["valid"], data["subtotal"], data["discount_amount"], data["total_after"]),
+                         (True, "300000", "100000", "200000"))
+        self.assertEqual(data["applied"], {"source": "voucher", "amount": "100000"})
+        self.assertTrue(data["cap_applied"])
+        self.assertEqual(
+            data["cap_note"],
+            "Mã giảm còn 100.000đ vì tổng giảm của đơn tối đa 50% giá niêm yết.",
+        )
+
+    def test_cr9_ac3_promotion_already_over_half_cuts_voucher_to_zero_while_valid(self):
+        self.add_promo(self.fish, "90000")
+        make_voucher(code="GIAM20", kind="PERCENT", value=D("20"), max_discount=D("500000"), min_order_amount=D("0"))
+
+        data = self.check("GIAM20", items=[{"item_code": "CA-THU", "qty": "1"}]).json()
+        self.assertEqual((data["valid"], data["subtotal"], data["discount_amount"], data["total_after"]),
+                         (True, "90000", "0", "90000"))
+        self.assertEqual(data["applied"], {"source": "voucher", "amount": "0"})
+        self.assertTrue(data["cap_applied"])
+        self.assertEqual(
+            data["cap_note"],
+            "Mã giảm còn 0đ vì tổng giảm của đơn tối đa 50% giá niêm yết.",
+        )
+
+    def test_cr9_ac4_ac10_mixed_cart_and_no_cost_or_remaining_uses_leaked(self):
+        self.add_promo(self.fish, "120000")  # 2 kg: niêm yết 400k, bán 240k
+        # MUC-A 1 kg: niêm yết 150k, bán 150k -> tổng niêm yết 550k (trần 275k), tạm tính 390k, dư trần = 115k.
+        make_voucher(code="GIAM50", kind="PERCENT", value=D("50"), max_discount=D("500000"), min_order_amount=D("0"), total_uses=7)
+
+        resp = self.check("GIAM50", items=[{"item_code": "CA-THU", "qty": "2"}, {"item_code": "MUC-A", "qty": "1"}])
+        data = resp.json()
+        self.assertEqual(set(data), self.EXPECTED_CHECK_KEYS)
+        self.assertEqual((data["subtotal"], data["discount_amount"], data["total_after"]), ("390000", "115000", "275000"))
+        self.assertTrue(data["cap_applied"])
+        raw = resp.content.decode().lower()
+        for hidden in ("120000", "unit_cost", "landed", "purchase_rate", "total_uses", "remaining", "used_count", "held"):
+            self.assertNotIn(hidden, raw)
+
+    def test_coming_soon_item_in_voucher_check_returns_validation_error(self):
+        """02b §3.4 & CR-11-AC4: món Sắp có trong giỏ kiểm mã -> 400 VALIDATION items."""
+        coming = self._item("HU-NGAM", price="180000")
+        coming.sale_status = Item.SaleStatus.COMING_SOON
+        coming.save(update_fields=["sale_status"])
+        resp = self.check("CAVE10", items=[{"item_code": "HU-NGAM", "qty": "1"}])
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["code"], "VALIDATION")
+        self.assertEqual(resp.json()["fields"]["items"], "Có món không còn bán. Quay lại giỏ để cập nhật.")

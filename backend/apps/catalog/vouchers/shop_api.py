@@ -14,6 +14,7 @@ from apps.common.api import NoStoreMixin
 from apps.common.formatting import iso_utc
 from apps.common.throttling import ShopVoucherCheckThrottle, body_dict
 from apps.sales.orders import services as order_services
+from apps.sales.orders.discount_cap import cap_order_discount, format_cap_note
 from apps.sales.orders.shop_api import parse_lines
 from apps.sales.orders.shop_errors import validation_error
 from apps.sales.utils import ZERO, money_str, money_vnd
@@ -46,18 +47,30 @@ class ShopVoucherCheckView(NoStoreMixin, APIView):
         raw_code = data.get("code")
         code = services.normalize_code(raw_code) if isinstance(raw_code, str) else ""
 
-        quote = order_services.quote_cart(lines)  # INVALID_QTY / VALIDATION `items`
+        now = timezone.now()
+        quote = order_services.quote_cart(lines, now=now)  # INVALID_QTY / VALIDATION `items`
         subtotal = money_vnd(quote.subtotal)
-        auto_total_after = money_vnd(quote.subtotal - quote.auto_discount)
+        auto_total_after = money_vnd(quote.subtotal - quote.capped_auto_discount)
         auto_amount = subtotal - auto_total_after
 
         voucher, result = (None, None)
         if code:
-            voucher, result = order_services.check_voucher(code, quote, now=timezone.now())
+            voucher, result = order_services.check_voucher(code, quote, now=now)
 
+        cap_applied = False
+        cap_note = None
+        discount_amount_str = "0"
         if result is not None and result.valid:
-            applied = {"source": "voucher", "amount": money_str(result.discount)}
-            total_after = money_vnd(quote.subtotal - result.discount)
+            capped_discount, cap_applied = cap_order_discount(
+                list_total=quote.list_total,
+                sale_subtotal=quote.subtotal,
+                discount=result.discount,
+            )
+            if cap_applied:
+                cap_note = format_cap_note(capped_discount)
+            discount_amount_str = money_str(capped_discount)
+            applied = {"source": "voucher", "amount": discount_amount_str}
+            total_after = money_vnd(quote.subtotal - capped_discount)
         elif auto_amount > ZERO:
             applied = {"source": "promo", "amount": money_str(auto_amount)}
             total_after = auto_total_after
@@ -71,11 +84,13 @@ class ShopVoucherCheckView(NoStoreMixin, APIView):
             "reason_code": None if result is None else result.reason_code,
             "subtotal": money_str(subtotal),
             "auto_discount_amount": money_str(auto_amount),
-            "discount_amount": money_str(result.discount) if result is not None and result.valid else "0",
+            "discount_amount": discount_amount_str,
             "missing_amount": (
                 money_str(result.missing_amount) if result is not None and result.missing_amount is not None else None
             ),
             "applied": applied,
             "total_after": money_str(total_after),
             "terms": _terms(voucher) if result is not None and result.terms_visible and voucher is not None else None,
+            "cap_applied": cap_applied,
+            "cap_note": cap_note,
         })

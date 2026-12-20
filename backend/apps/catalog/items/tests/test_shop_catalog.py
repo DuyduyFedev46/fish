@@ -192,7 +192,7 @@ class CatalogShapeTests(ShopCatalogBase):
         self.item("MUC-LA", kg="9", name="Mực lá")
         self.item("TOM-SU", kg="9", group=shrimp, name="Tôm sú")
         body = self.catalog()
-        self.assertEqual(set(body), {"groups", "items"})
+        self.assertEqual(set(body), {"groups", "hot_deal_count", "items"})
         self.assertEqual(
             body["groups"],
             [
@@ -203,7 +203,8 @@ class CatalogShapeTests(ShopCatalogBase):
         row = next(i for i in body["items"] if i["item_code"] == "MUC-ONG")
         self.assertEqual(
             set(row),
-            {"item_code", "name", "item_type", "unit", "price", "stock_level", "min_qty", "qty_step",
+            {"item_code", "name", "item_type", "unit", "price", "compare_at_price", "discount_percent",
+             "is_hot_deal", "hot_deal_rank", "promotion_ends_at", "stock_level", "min_qty", "qty_step",
              "group", "short_note", "image"},
         )
         self.assertEqual(row["price"], "278000")
@@ -235,7 +236,7 @@ class CatalogShapeTests(ShopCatalogBase):
         )
 
     def test_empty_catalog(self):
-        self.assertEqual(self.catalog(), {"groups": [], "items": []})
+        self.assertEqual(self.catalog(), {"groups": [], "hot_deal_count": 0, "items": []})
 
     def test_detail_adds_text_fields_and_bundle_components(self):
         squid = self.item("MUC-ONG", kg="9", name="Mực ống làm sạch")

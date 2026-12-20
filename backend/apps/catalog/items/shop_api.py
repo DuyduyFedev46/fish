@@ -5,13 +5,15 @@ Mọi dict dựng tường minh, KHÔNG dùng serializer back-office. Không bao
 giá vốn hay mã lô: chỉ trả `stock_level` ("in" | "low" | "out", BR-BH-23) — bất biến 1, BR-BH-01.
 Chỉ GET (DRF trả 405 cho phương thức khác).
 """
+from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.catalog.images.serializers import serialize_item_image_public
 from apps.catalog.models import Item, ItemGroup
-from apps.catalog.pricing.services import effective_price
+from apps.catalog.pricing.selling import selling_price, selling_prices
+from apps.common.formatting import iso_utc
 from apps.sales.utils import money_str
 
 from .public_text import public_claim_error, public_text_error
@@ -65,15 +67,34 @@ def _detail_parent_slug(group):
     return root.slug if root is not None else None
 
 
-def _item_public(item, price, *, parent_slug=None):
+def _hot_deal_sort_key(entry):
+    """02b §3.1 & §9 TL-7: hết hàng đứng cuối, rồi tỉ lệ giảm so với giá niêm yết lớn trước, rồi tên, mã."""
+    item, selling, stock_lvl = entry
+    is_out = 1 if stock_lvl == "out" else 0
+    discount_ratio = (selling.list_rate - selling.rate) / selling.list_rate
+    return (is_out, -discount_ratio, item.name, item.code)
+
+
+def _compute_hot_deal_ranks(hot_deal_entries) -> dict[int, int]:
+    ordered = sorted(hot_deal_entries, key=_hot_deal_sort_key)
+    return {item.pk: rank for rank, (item, _selling, _lvl) in enumerate(ordered, start=1)}
+
+
+def _item_public(item, selling, *, parent_slug=None, stock_lvl=None, hot_deal_rank=None):
     min_qty, qty_step = qty_rule(item)
+    is_hot_deal = selling.promotion is not None
     return {
         "item_code": item.code,
         "name": item.name,
         "item_type": item.item_type,
         "unit": sale_unit(item),
-        "price": money_str(price),
-        "stock_level": stock_level(item),
+        "price": money_str(selling.rate),
+        "compare_at_price": money_str(selling.compare_at),
+        "discount_percent": selling.discount_percent,
+        "is_hot_deal": is_hot_deal,
+        "hot_deal_rank": hot_deal_rank if is_hot_deal else None,
+        "promotion_ends_at": iso_utc(selling.ends_at),
+        "stock_level": stock_level(item) if stock_lvl is None else stock_lvl,
         "min_qty": money_str(min_qty),
         "qty_step": money_str(qty_step),
         "group": {
@@ -138,44 +159,91 @@ class ShopCatalogView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        now = timezone.now()
         groups_by_id = {group.pk: group for group in ItemGroup.objects.all()}
-        queryset = (
+        active_items = list(
             Item.objects.filter(is_active=True)
             .select_related("item_group", "image")
             .order_by("code")
         )
-        items = []
+        prices_by_id = selling_prices(active_items, now=now)
+
+        visible = []
         direct_counts = {}
-        for item in queryset:
-            price = effective_price(item)
-            if price is None:  # chỉ hiện món có giá niêm yết hiệu lực
+        hot_deal_entries = []
+        for item in active_items:
+            selling = prices_by_id.get(item.pk)
+            if selling is None:  # chỉ hiện món có giá bán hiệu lực hôm nay (Sắp có thêm ở lô D)
                 continue
+            lvl = stock_level(item)
             group = groups_by_id.get(item.item_group_id, item.item_group)
             root = _resolve_root_group(group, groups_by_id)
             parent_slug = root.slug if root is not None else None
-            items.append(_item_public(item, price, parent_slug=parent_slug))
+            visible.append((item, selling, lvl, parent_slug))
             direct_counts[group.pk] = direct_counts.get(group.pk, 0) + 1
+            if selling.promotion is not None:
+                hot_deal_entries.append((item, selling, lvl))
 
+        ranks_by_id = _compute_hot_deal_ranks(hot_deal_entries)
+        items = [
+            _item_public(
+                item,
+                selling,
+                parent_slug=parent_slug,
+                stock_lvl=lvl,
+                hot_deal_rank=ranks_by_id.get(item.pk),
+            )
+            for item, selling, lvl, parent_slug in visible
+        ]
         groups = _build_group_tree(direct_counts, groups_by_id)
         group_order = {entry["slug"]: index for index, entry in enumerate(groups)}
         items.sort(key=lambda row: (group_order.get(row["group"]["slug"], len(group_order)), row["item_code"]))
-        return Response({"groups": groups, "items": items})
+        return Response({"groups": groups, "hot_deal_count": len(hot_deal_entries), "items": items})
 
 
 class ShopItemDetailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, item_code):
+        now = timezone.now()
         item = (
             Item.objects.select_related("item_group__parent", "image")
             .filter(code=item_code, is_active=True)
             .first()
         )
-        price = effective_price(item) if item is not None else None
-        if item is None or price is None:
+        selling = selling_price(item, now=now) if item is not None else None
+        if item is None or selling is None:
             # Cùng một câu cho: không có mã, ngưng bán, không có giá hiệu lực (không lộ lý do nội bộ).
             return Response(ITEM_NOT_FOUND, status=404)
-        data = _item_public(item, price, parent_slug=_detail_parent_slug(item.item_group))
+
+        lvl = stock_level(item)
+        rank = None
+        if selling.promotion is not None:
+            today = timezone.localdate(now)
+            peer_items = list(
+                Item.objects.filter(
+                    is_active=True,
+                    promotions__cancelled_at__isnull=True,
+                    promotions__start_date__lte=today,
+                    promotions__end_date__gte=today,
+                ).distinct()
+            )
+            peer_prices = selling_prices(peer_items, now=now)
+            peer_entries = []
+            for peer in peer_items:
+                peer_sp = peer_prices.get(peer.pk)
+                if peer_sp is not None and peer_sp.promotion is not None:
+                    peer_lvl = lvl if peer.pk == item.pk else stock_level(peer)
+                    peer_entries.append((peer, peer_sp, peer_lvl))
+            rank = _compute_hot_deal_ranks(peer_entries).get(item.pk)
+
+        data = _item_public(
+            item,
+            selling,
+            parent_slug=_detail_parent_slug(item.item_group),
+            stock_lvl=lvl,
+            hot_deal_rank=rank,
+        )
         data.update({key: _safe_text(getattr(item, key)) for key in DETAIL_TEXT_KEYS})
         if item.item_type == Item.ItemType.BUNDLE:
             data["bundle_components"] = [

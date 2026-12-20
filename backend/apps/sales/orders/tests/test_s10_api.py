@@ -240,7 +240,7 @@ class S10DetailTests(OrderApiBase):
         })
         self.assertEqual(body["lines"], [{
             "no": 1, "item_code": "TOM-SU-1", "item_name": "Tôm sú loại 1", "qty_kg": "2.000",
-            "unit_price": "270000", "discount": "0", "line_total": "540000",
+            "unit_price": "270000", "list_unit_price": "270000", "discount": "0", "line_total": "540000",
         }])
         self.assertEqual(body["invoice"]["id"], order.invoice.pk)
         self.assertEqual(body["invoice"]["code"], order.invoice.code)
