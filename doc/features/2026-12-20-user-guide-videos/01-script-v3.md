@@ -19,7 +19,7 @@ flowchart TD
 |---|---|---|---|---|---|---|---|
 | E7 | Gọi xác nhận đơn | `scripts/guide_video/sessions/e7_confirmation.py` | `desktop` | Nhân viên gọi xác nhận | `qa_cs1` | 17 / 24 | Kịch bản gọi theo tình huống; giữ đơn mềm 5 phút tránh gọi trùng; cấm gõ số điện thoại/tài khoản vào ghi chú; quá 3 lần không nghe máy chuyển Quản lý quyết định; xác nhận xong tự sang Đang soạn hàng |
 | E8 | Giao hàng: phân việc, in tem, quét mã tem | `scripts/guide_video/sessions/e8_deliveries.py` | `desktop` | Quản lý, Nhân viên kho | `qa_manager` | 16 / 23 | Tự chọn lô theo hạn dùng sớm nhất (FEFO); hiện tải công việc từng người giao; tem che số điện thoại chỉ giữ 4 số cuối; quét mã tem chặn số điện thoại và cảnh báo tem cũ; lên xe không đổi người giao |
-| E8B | Việc giao của tôi trên điện thoại | `scripts/guide_video/sessions/e8b_my_deliveries.py` | `mobile` | Nhân viên giao | `qa_courier1` | 16 / 22 | Chỉ thấy phiếu gán cho mình; chờ lấy ở kho chưa lộ số điện thoại khách; nhắc đã thanh toán không thu thêm; báo thất bại bắt buộc lý do và chờ kho duyệt tái nhập; Đã giao xong không quay lui, quá 7 ngày tự ẩn khách |
+| E8B | Việc giao của tôi trên điện thoại | `scripts/guide_video/sessions/e8b_my_deliveries.py` | `mobile` | Nhân viên giao | `qa_courier1` | 16 / 21 | Chỉ thấy phiếu gán cho mình; chờ lấy ở kho chưa lộ số điện thoại khách; nhắc đã thanh toán không thu thêm; báo thất bại bắt buộc lý do và chờ kho duyệt tái nhập; Đã giao xong không quay lui, quá 7 ngày tự ẩn khách |
 | E9 | Hoàn tiền chờ chuyển | `scripts/guide_video/sessions/e9_pending_refunds.py` | `desktop` | Chủ, Quản lý | `qa_owner` | 18 / 24 | Không xoá chứng từ (chỉ huỷ kèm lý do); lập phiếu hoàn tiền chưa làm tiền rời tài khoản; Quản lý theo dõi nhưng chỉ Chủ xác nhận tiền rời túi; lưu mã giao dịch ngân hàng đối chiếu sao kê, không lưu số tài khoản khách |
 | E10 | Khách hàng | `scripts/guide_video/sessions/e10_customers.py` | `desktop` | Chủ, Nhân viên gọi xác nhận | `qa_owner` | 15 / 20 | Dưới 4 chữ số không dò số điện thoại; truy vấn gửi ngầm không lộ số trên URL; trang khách không gắn AI; thống kê mua hàng tự tính từ đơn; che dữ liệu khách theo phạm vi vai trò và cửa sổ 7 ngày sau giao |
 | E11 | Nhân sự và phân quyền | `scripts/guide_video/sessions/e11_staff_permissions.py` | `desktop` | Chủ | `qa_owner` | 25 / 25 | Tên đăng nhập cố định giữ vết nhật ký; mật khẩu tạm bắt buộc đổi lần đầu; quyền nhiều nhóm tự cộng dồn; giá vốn/lãi lỗ/tiền khoá Chỉ Chủ; mở rộng dữ liệu khách phải xác nhận lần hai; khoá tài khoản bằng Cho nghỉ (không xoá) và chặn khi còn phiếu Đang giao |
@@ -106,21 +106,21 @@ flowchart TD
 | 3 | Chờ hiện nhóm `Chờ lấy hàng` | — | *(chờ tải phiếu giao)* |
 | 4 | Khoanh vùng `#my-deliveries` | — | Phiếu chia thành thẻ lớn dễ bấm ngoài trời theo thứ tự Đang giao và Chờ lấy hàng. |
 | 5 | Cuộn tới thẻ `Chờ lấy hàng` đầu tiên | — | Kéo tới nhóm Chờ lấy hàng để xem thùng hàng kho vừa đóng gói xong. |
-| 6 | Khoanh vùng thẻ `Chờ lấy hàng` | Có | Khi phiếu còn chờ lấy ở kho, số điện thoại khách chưa hiện ra để bảo mật thông tin. |
+| 6 | Khoanh vùng thẻ `Chờ lấy hàng` | — | Khi phiếu còn chờ lấy ở kho, số điện thoại khách chưa hiện ra để bảo mật thông tin. |
 | 7 | Bấm nút `Đã lấy hàng, bắt đầu giao` | Có | Nhận thùng hàng lên xe xong, anh chị bấm Đã lấy hàng, bắt đầu giao. |
-| 8 | Chờ thông báo `Đã chuyển sang Đang giao` | — | *(chờ chuyển trạng thái)* |
+| 8 | Chờ thẻ chuyển lên nhóm `Đang giao` | — | *(chờ chuyển trạng thái)* |
 | 9 | Cuộn lên thẻ `Đang giao` đầu tiên | — | Phiếu vừa nhận chuyển ngay lên nhóm Đang giao để tiện thao tác trên đường. |
-| 10 | Khoanh vùng thẻ `Đang giao` | Có | Mỗi thẻ đều nhắc rõ đơn Đã thanh toán, không thu thêm tiền của khách. |
+| 10 | Khoanh vùng dòng `Đã thanh toán, không thu thêm` | Có | Mỗi thẻ đều nhắc rõ đơn Đã thanh toán, không thu thêm tiền của khách. |
 | 11 | Khoanh vùng nút `Gọi khách` | Có | Lúc đang đi giao, nút Gọi khách mới hiện ra để bấm mở thẳng cuộc gọi điện thoại. |
-| 12 | Bấm nút `Báo giao thất bại` | Có | Nếu khách vắng nhà hoặc sai địa chỉ, anh chị bấm Báo giao thất bại. |
-| 13 | Chờ mở hộp `Phiếu giao cần báo thất bại` | — | *(chờ mở hộp thoại)* |
-| 14 | Khoanh vùng danh sách `Lý do` | Có | Bắt buộc chọn đúng lý do; sau đó mang hàng về kho chờ Quản lý duyệt tái nhập. |
+| 12 | Bấm nút `Báo giao thất bại` | — | Nếu khách vắng nhà hoặc sai địa chỉ, anh chị bấm Báo giao thất bại. |
+| 13 | Chờ mở hộp chọn lý do `Không gặp khách` | — | *(chờ mở hộp thoại)* |
+| 14 | Khoanh vùng danh sách `Lý do` | — | Bắt buộc chọn đúng lý do; sau đó mang hàng về kho chờ Quản lý duyệt tái nhập. |
 | 15 | Bấm nút `Quay lại` để đóng hộp thoại | Có | Bấm Quay lại để đóng hộp báo thất bại khi khách nhận hàng bình thường. |
-| 16 | Bấm nút `Đã giao xong` trên thẻ | Có | Trao hàng tận tay khách xong, anh chị bấm nút Đã giao xong trên thẻ. |
+| 16 | Bấm nút `Đã giao xong` trên thẻ | — | Trao hàng tận tay khách xong, anh chị bấm nút Đã giao xong trên thẻ. |
 | 17 | Chờ mở hộp `Xác nhận đã giao xong` | — | *(chờ mở hộp xác nhận)* |
-| 18 | Khoanh vùng hộp xác nhận | Có | Hệ thống hỏi xác nhận lại một lần để tránh bấm nhầm khi cầm điện thoại ngoài đường. |
+| 18 | Khoanh vùng hộp xác nhận | — | Hệ thống hỏi xác nhận lại một lần để tránh bấm nhầm khi cầm điện thoại ngoài đường. |
 | 19 | Bấm xác nhận `Đã giao xong` | Có | Xác nhận Đã giao xong; phiếu khép lại vĩnh viễn và đơn hàng tự chuyển sang Hoàn tất. |
-| 20 | Chờ thông báo `Đơn đã hoàn tất` | — | *(chờ hoàn tất đơn)* |
+| 20 | Chờ thẻ xuất hiện ở nhóm `Đã xong` | — | *(chờ hoàn tất đơn)* |
 | 21 | Cuộn xuống nhóm `Đã xong` | — | Phiếu chuyển xuống nhóm Đã xong trong ngày; quá bảy ngày hệ thống tự ẩn thông tin khách. |
 
 ---
@@ -135,10 +135,10 @@ flowchart TD
 | 4 | Gõ `QA-SO-10` vào ô `Tìm đơn hàng` | Có | Tìm đơn đã thanh toán nhưng khách đổi ý báo huỷ trước khi giao. |
 | 5 | Bấm mã đơn `QA-SO-10` | Có | Bấm mở trang chi tiết đơn đã huỷ. |
 | 6 | Chờ hiện `Thông tin đơn` | — | *(chờ tải chi tiết đơn)* |
-| 7 | Khoanh vùng trường `Ghi chú huỷ` | Có | Hệ thống không bao giờ xoá chứng từ mà giữ nguyên đơn ở trạng thái Đã huỷ kèm lý do. |
+| 7 | Khoanh vùng trường `Ghi chú huỷ` | — | Hệ thống không bao giờ xoá chứng từ mà giữ nguyên đơn ở trạng thái Đã huỷ kèm lý do. |
 | 8 | Cuộn tới khối `Hoàn tiền` | — | Khi lập phiếu hoàn tiền từ đơn huỷ, tiền chưa tự rời tài khoản mà chờ Chủ chuyển khoản. |
-| 9 | Khoanh vùng khối `Hoàn tiền` | Có | Khối Hoàn tiền dưới cuối đơn cho biết phiếu đang ở trạng thái Chờ hoàn tiền. |
-| 10 | Bấm `← Đơn hàng` ở đầu trang | Có | Quay về Đơn & tiền để mở hàng đợi hoàn tiền tập trung. |
+| 9 | Khoanh vùng khối `Hoàn tiền` | — | Khối Hoàn tiền dưới cuối đơn cho biết phiếu đang ở trạng thái Chờ hoàn tiền. |
+| 10 | Bấm `Đơn & tiền` ở menu trái | Có | Quay về Đơn & tiền để mở hàng đợi hoàn tiền tập trung. |
 | 11 | Bấm thẻ `Phiếu hoàn tiền` | Có | Chuyển sang thẻ Phiếu hoàn tiền để gom mọi khoản đang chờ Chủ chuyển trả khách. |
 | 12 | Chờ hiện `Chờ hoàn tiền` | — | *(chờ tải danh sách phiếu hoàn)* |
 | 13 | Khoanh vùng thanh lọc `.fb` | Có | Mặc định danh sách lọc sẵn cả phiếu Chờ hoàn tiền và Hoàn thất bại để không bỏ sót. |
@@ -179,7 +179,7 @@ flowchart TD
 | 17 | Khoanh vùng khối `Đơn hàng` | Có | Từ bảng Đơn hàng của khách, người có quyền bấm thẳng sang từng đơn để đối chiếu. |
 | 18 | Mở `/permissions/detail/?group=customer_service` | — | Với từng vai trò, hệ thống tự giới hạn dữ liệu khách theo đúng phạm vi công việc. |
 | 19 | Cuộn tới `[data-testid='scope-list']` | — | Nhân viên gọi xác nhận không mở được danh bạ chung và chỉ thấy đơn đang cần gọi. |
-| 20 | Khoanh vùng `[data-testid='scope-list']` | Có | Đơn ngoài phạm vi sẽ tự che số điện thoại, còn phiếu giao quá bảy ngày tự ẩn khách. |
+| 20 | Khoanh vùng dòng `Gọi xác nhận` (`[data-scope='confirmation']`) | Có | Đơn ngoài phạm vi sẽ tự che số điện thoại, còn phiếu giao quá bảy ngày tự ẩn khách. |
 
 ---
 
@@ -205,7 +205,7 @@ flowchart TD
 | 16 | Khoanh vùng cột `Chỉ Chủ` | Có | Các quyền xem giá vốn, báo cáo lãi lỗ và xác nhận hoàn tiền luôn khoá riêng cho Chủ. |
 | 17 | Bấm mở nhóm `Nhân viên kho` | Có | Bấm vào nhóm Nhân viên kho để kiểm soát phạm vi dữ liệu nhìn thấy của cả nhóm. |
 | 18 | Cuộn tới `[data-testid='scope-list']` | — | Khối Phạm vi dữ liệu quy định nhóm được thấy mọi phiếu hay chỉ phiếu tạo trong ngày. |
-| 19 | Khoanh vùng `[data-testid='scope-list']` | Có | Khi mở rộng mục Có dữ liệu khách, hệ thống luôn hỏi xác nhận lần hai để bảo mật. |
+| 19 | Khoanh vùng dòng `Đơn hàng` (`[data-scope='orders']`) | Có | Khi mở rộng mục Có dữ liệu khách, hệ thống luôn hỏi xác nhận lần hai để bảo mật. |
 | 20 | Mở lại `/staff/` | — | Quay lại Nhân sự để khoá tài khoản khi nhân viên nghỉ việc. |
 | 21 | Bấm mở hồ sơ `Nhân viên Kho Mới (giả)` | Có | Mở hồ sơ nhân viên cần ngừng quyền truy cập. |
 | 22 | Bấm nút `Thao tác khác` (`…`) | Có | Hệ thống không xoá tài khoản để bảo toàn lịch sử chứng từ, chỉ dùng thao tác Cho nghỉ. |

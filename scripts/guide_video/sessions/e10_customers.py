@@ -80,7 +80,7 @@ def steps(s):
         say="Nhân viên gọi xác nhận không mở được danh bạ chung và chỉ thấy đơn đang cần gọi.",
     )
     s.highlight(
-        css="[data-testid='scope-list']",
+        css="[data-scope='confirmation']",
         say="Đơn ngoài phạm vi sẽ tự che số điện thoại, còn phiếu giao quá bảy ngày tự ẩn khách.",
         zoom=True,
     )

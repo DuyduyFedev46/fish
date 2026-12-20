@@ -98,7 +98,7 @@ def steps(s):
         say="Khối Phạm vi dữ liệu quy định nhóm được thấy mọi phiếu hay chỉ phiếu tạo trong ngày.",
     )
     s.highlight(
-        css="[data-testid='scope-list']",
+        css="[data-scope='orders']",
         say="Khi mở rộng mục Có dữ liệu khách, hệ thống luôn hỏi xác nhận lần hai để bảo mật.",
         zoom=True,
     )

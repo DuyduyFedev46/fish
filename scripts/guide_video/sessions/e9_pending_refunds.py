@@ -32,7 +32,6 @@ def steps(s):
     s.highlight(
         text="Ghi chú huỷ",
         say="Hệ thống không bao giờ xoá chứng từ mà giữ nguyên đơn ở trạng thái Đã huỷ kèm lý do.",
-        zoom=True,
     )
     s.scroll(
         role=("region", "Hoàn tiền"),
@@ -41,10 +40,9 @@ def steps(s):
     s.highlight(
         role=("region", "Hoàn tiền"),
         say="Khối Hoàn tiền dưới cuối đơn cho biết phiếu đang ở trạng thái Chờ hoàn tiền.",
-        zoom=True,
     )
     s.click(
-        css="main header a[href='/orders/']",
+        css="nav a[href='/orders/']",
         say="Quay về Đơn & tiền để mở hàng đợi hoàn tiền tập trung.",
         zoom=True,
     )
