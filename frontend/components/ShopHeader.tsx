@@ -9,6 +9,7 @@ import { useSearchSuggest } from "@/features/catalog/useSearchSuggest";
 import SearchBox from "./search/SearchBox";
 import Icon from "./ui/Icon";
 import IconButton, { CartBadge } from "./ui/IconButton";
+import Popover from "./ui/Popover";
 import Skeleton from "./ui/Skeleton";
 import { cx } from "./ui/cx";
 import {
@@ -25,8 +26,8 @@ export interface NavGroup {
   slug: string;
   label: string;
   href: string;
-  /** Nhóm con (chưa có dữ liệu, L-20): có thì mới vẽ nút mũi tên. Hiện chưa dùng. */
-  children?: { label: string; href: string }[];
+  /** Nhóm con cấp 2 (CR-2): có thì mới vẽ nút mũi tên mở bảng mục con. */
+  children?: { slug?: string; label: string; href: string }[];
 }
 
 export interface ShopHeaderProps {
@@ -270,6 +271,127 @@ function MobileCheckout({ title, backHref = "/shop/cart/", onBack }: ShopHeaderP
 
 /* ------------------------------------------------------------------ máy tính */
 
+function DesktopMenuGroup({
+  group,
+  currentGroupSlug,
+}: {
+  group: NavGroup;
+  currentGroupSlug?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const hoverOpenedAt = useRef<number>(0);
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    },
+    []
+  );
+
+  const hasChildren = Boolean(group.children && group.children.length > 0);
+  const isExact = group.slug === currentGroupSlug;
+  const isChildActive = Boolean(
+    hasChildren && group.children!.some((child) => child.slug && child.slug === currentGroupSlug)
+  );
+
+  if (!hasChildren) {
+    return (
+      <Link
+        href={group.href}
+        className={s.menuLink}
+        aria-current={isExact ? "page" : undefined}
+      >
+        {group.label}
+      </Link>
+    );
+  }
+
+  const labelId = `nav-group-${group.slug}`;
+  const panelId = `nav-sub-${group.slug}`;
+
+  return (
+    <div
+      className={s.menuGroup}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "mouse") return;
+        if (closeTimer.current) window.clearTimeout(closeTimer.current);
+        setOpen((wasOpen) => {
+          if (!wasOpen) hoverOpenedAt.current = Date.now();
+          return true;
+        });
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== "mouse") return;
+        closeTimer.current = window.setTimeout(() => setOpen(false), 160);
+      }}
+    >
+      <Link
+        id={labelId}
+        href={group.href}
+        className={cx(
+          s.menuLink,
+          s.menuLinkWithSub,
+          isChildActive && !isExact && s.menuLinkParentActive
+        )}
+        aria-current={isExact ? "page" : undefined}
+        onClick={() => setOpen(false)}
+      >
+        {group.label}
+      </Link>
+      <button
+        ref={btnRef}
+        type="button"
+        className={cx(
+          s.menuToggle,
+          (isExact || isChildActive) && s.menuToggleActive,
+          open && s.menuToggleOpen
+        )}
+        aria-label={`Mục con của ${group.label}`}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => {
+          setOpen((wasOpen) => {
+            if (wasOpen && Date.now() - hoverOpenedAt.current < 400) {
+              hoverOpenedAt.current = 0;
+              return true;
+            }
+            hoverOpenedAt.current = 0;
+            return !wasOpen;
+          });
+        }}
+      >
+        <Icon name="chevron-down" size={14} strokeWidth={2} />
+      </button>
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        anchorRef={btnRef}
+        placement="bottom-start"
+        width={220}
+        openOnHover
+        labelledBy={labelId}
+      >
+        <ul id={panelId} className={s.subMenu}>
+          {group.children!.map((child) => (
+            <li key={child.href}>
+              <Link
+                href={child.href}
+                className={s.subMenuLink}
+                aria-current={child.slug && child.slug === currentGroupSlug ? "page" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {child.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Popover>
+    </div>
+  );
+}
+
 function DesktopFull(props: ShopHeaderProps) {
   const {
     cartCount,
@@ -342,14 +464,7 @@ function DesktopFull(props: ShopHeaderProps) {
             </span>
           ) : (
             (groups ?? []).map((g) => (
-              <Link
-                key={g.slug}
-                href={g.href}
-                className={s.menuLink}
-                aria-current={g.slug === currentGroupSlug ? "page" : undefined}
-              >
-                {g.label}
-              </Link>
+              <DesktopMenuGroup key={g.slug} group={g} currentGroupSlug={currentGroupSlug} />
             ))
           )}
           <Link href={KITCHEN_HREF} className={s.menuLink} aria-current={onKitchen ? "page" : undefined}>

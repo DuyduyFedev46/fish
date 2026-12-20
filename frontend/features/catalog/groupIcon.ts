@@ -1,15 +1,17 @@
 import type { GroupIcon, ItemType } from "@/lib/types";
 
 /**
- * Icon nhóm dùng làm ảnh dự phòng và ô nhóm. FE suy từ slug nhóm (02b §1.10): API không trả icon.
- * `ca*` cá · `tom*` tôm · `muc*` mực · `cua*`/`ghe*` cua ghẹ · BUNDLE hoặc nhóm `combo*` combo · còn lại cá.
+ * Icon nhóm dùng làm ảnh dự phòng và ô nhóm (CR-2-AC11). FE suy từ slug nhóm: API không trả icon.
+ * Slug lạ luôn rơi về `"fish"` để không phát sinh lỗi hiển thị hay console.
  */
 export function groupIconOf(slug: string, itemType?: ItemType): GroupIcon {
+  const key = (slug ?? "").toLowerCase();
+  if (key === "cap-dong" || key.startsWith("cap-dong-")) return "snowflake";
+  if (key === "ngam-tuong" || key.startsWith("ngam-tuong-")) return "package";
   if (itemType === "BUNDLE") return "combo";
-  const key = slug.toLowerCase();
   if (key.startsWith("combo")) return "combo";
-  if (key.startsWith("tom")) return "shrimp";
-  if (key.startsWith("muc")) return "squid";
+  if (key.startsWith("tom") || key.startsWith("hai-san")) return "shrimp"; // naming: allow - tiền tố slug nhóm hàng trong dữ liệu
+  if (key.startsWith("muc") || key.startsWith("bach-tuoc")) return "squid";
   if (key.startsWith("cua") || key.startsWith("ghe")) return "crab"; // naming: allow - tiền tố slug nhóm hàng trong dữ liệu
   if (key.startsWith("ca")) return "fish";
   return "fish";

@@ -10,9 +10,9 @@ export const ABOUT_HREF = "/about/";
 export const HOW_TO_BUY_HREF = "/pages/?slug=cach-mua-hang";
 export const CONTACT_HREF = "/pages/?slug=lien-he";
 
-/** Đường dẫn trang nhóm hàng: combo lọc theo loại, còn lại theo slug nhóm. */
+/** Đường dẫn trang nhóm hàng theo slug nhóm (CR-4: mọi mục kể cả combo đều lọc qua `?group=`). */
 export function groupHref(slug: string): string {
-  return slug === "combo" ? "/shop/?type=combo" : `/shop/?group=${encodeURIComponent(slug)}`;
+  return slug ? `/shop/?group=${encodeURIComponent(slug)}` : CATALOG_HREF;
 }
 
 /** Chuẩn hoá số điện thoại cho href="tel:" (chỉ giữ chữ số và dấu +). */

@@ -17,6 +17,7 @@ import CartBar from "@/components/cart/CartBar";
 import MiniCart from "@/components/cart/MiniCart";
 import RemoveItemDialog from "@/components/cart/RemoveItemDialog";
 import Breadcrumb from "@/components/ui/Breadcrumb";
+import Chip from "@/components/ui/Chip";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import Icon from "@/components/ui/Icon";
@@ -24,14 +25,22 @@ import { ChipRowSkeleton, ProductCardSkeleton } from "@/components/ui/Skeleton";
 import { cx } from "@/components/ui/cx";
 import { useCartActions } from "@/features/cart/useCartActions";
 import { itemHref, toCardItem } from "../cardItem";
-import { filterAndSort, groupImageMap, rulesText } from "../catalogView";
+import {
+  activeRootGroupSlug,
+  childGroupsOf,
+  filterAndSort,
+  groupImageMap,
+  resolveCatalogQuery,
+  rulesText,
+  topLevelGroups,
+} from "../catalogView";
 import { groupIconOf } from "../groupIcon";
 import { useSearchSuggest } from "../useSearchSuggest";
 import s from "./CatalogScreen.module.css";
 
 const SORTS: SortValue[] = ["default", "price_asc", "price_desc"];
 
-/** Danh mục `/shop/` (A2): lọc nhóm, sắp xếp, tìm, thêm theo bước. Lọc và sắp xếp tại chỗ trên catalog đã tải. */
+/** Danh mục `/shop/` (A2, CR-2, CR-4): lọc cây nhóm 2 cấp, sắp xếp, tìm, thêm theo bước. */
 export default function CatalogScreen() {
   const router = useRouter();
   const params = useSearchParams();
@@ -85,11 +94,34 @@ export default function CatalogScreen() {
     if (ok) headingRef.current?.focus();
   }
 
-  const items = catalog?.items ?? [];
-  const visible = useMemo(() => filterAndSort(items, { q, group, type, sort }), [items, q, group, type, sort]);
-  const currentSlug = type === "combo" ? "combo" : group;
-  const currentGroup = catalog?.groups.find((g) => g.slug === currentSlug);
-  const unknownGroup = !!currentSlug && !currentGroup && state === "ready";
+  const allGroups = useMemo(() => catalog?.groups ?? [], [catalog?.groups]);
+  const { currentSlug, redirectHref } = useMemo(
+    () => resolveCatalogQuery(state === "ready" ? allGroups : null, { q, group, type, sort }),
+    [state, allGroups, q, group, type, sort]
+  );
+
+  // CR-4-AC2: link cũ `/shop/?type=combo` chuyển về `/shop/?group=combo` khi có mục `combo`.
+  useEffect(() => {
+    if (redirectHref) router.replace(redirectHref);
+  }, [redirectHref, router]);
+
+  const items = useMemo(() => catalog?.items ?? [], [catalog?.items]);
+  const currentGroup = useMemo(() => allGroups.find((g) => g.slug === currentSlug), [allGroups, currentSlug]);
+  const unknownGroup = Boolean(currentSlug) && !currentGroup && state === "ready";
+  const visible = useMemo(
+    () => (unknownGroup ? [] : filterAndSort(items, { q, group: currentSlug, sort })),
+    [items, q, currentSlug, sort, unknownGroup]
+  );
+
+  const topGroups = useMemo(() => topLevelGroups(allGroups), [allGroups]);
+  const rootSlug = useMemo(() => activeRootGroupSlug(allGroups, currentSlug), [allGroups, currentSlug]);
+  const activeRoot = useMemo(() => topGroups.find((g) => g.slug === rootSlug), [topGroups, rootSlug]);
+  const childChips = useMemo(() => (rootSlug ? childGroupsOf(allGroups, rootSlug) : []), [allGroups, rootSlug]);
+  const parentGroup = useMemo(
+    () => (currentGroup?.parent_slug ? allGroups.find((g) => g.slug === currentGroup.parent_slug) : undefined),
+    [allGroups, currentGroup]
+  );
+
   const heading = q
     ? `Kết quả cho “${q}”`
     : currentGroup
@@ -97,6 +129,7 @@ export default function CatalogScreen() {
       : unknownGroup
         ? "Không tìm thấy nhóm hàng"
         : "Tất cả hải sản";
+  const groupDescription = !q ? (currentGroup?.description?.trim() ?? "") : "";
 
   const hrefWith = (next: Record<string, string>) => {
     const sp = new URLSearchParams();
@@ -105,16 +138,13 @@ export default function CatalogScreen() {
     const qs = sp.toString();
     return qs ? `/shop/?${qs}` : "/shop/";
   };
-  const groupLink = (slug: string) => {
-    const base = slug === "combo" ? { group: "", type: "combo" } : slug ? { group: slug, type: "" } : { group: "", type: "" };
-    return hrefWith(base);
-  };
+  const groupLink = (slug: string) => hrefWith({ group: slug });
 
   function changeSort(v: SortValue) {
-    router.replace(hrefWith({ group, type, sort: v === "default" ? "" : v }));
+    router.replace(hrefWith({ group: currentSlug, sort: v === "default" ? "" : v }));
   }
 
-  const groupChips = useMemo(() => [{ slug: "", name: "Tất cả" }, ...(catalog?.groups ?? [])], [catalog?.groups]);
+  const groupChips = useMemo(() => [{ slug: "", name: "Tất cả" }, ...topGroups], [topGroups]);
   const groupImages = useMemo(
     () => groupImageMap(items, groupChips.map((g) => g.slug)),
     [items, groupChips]
@@ -135,11 +165,13 @@ export default function CatalogScreen() {
   const crumbs = [
     { label: "Trang chủ", href: "/" },
     { label: "Hàng đang có", href: currentGroup || q ? "/shop/" : undefined },
+    ...(parentGroup ? [{ label: parentGroup.name, href: groupLink(parentGroup.slug) }] : []),
     ...(currentGroup ? [{ label: currentGroup.name }] : q ? [{ label: `Tìm “${q}”` }] : []),
   ];
 
+  // CR-2-AC6 & CR-4-AC3: trang trống chỉ gợi ý các mục cấp 1 hiện có và nút liên hệ.
   const emptyAction = {
-    suggestions: (catalog?.groups ?? []).map((g) => ({ label: g.name, href: groupHref(g.slug) })),
+    suggestions: topGroups.map((g) => ({ label: g.name, href: groupHref(g.slug) })),
     contactHref: contactTarget(hotline),
   };
 
@@ -161,11 +193,25 @@ export default function CatalogScreen() {
                 href={groupLink(g.slug)}
                 icon={groupIconOf(g.slug || "combo")}
                 image={groupImages[g.slug] ?? null}
-                selected={(g.slug || "") === currentSlug}
+                selected={g.slug ? g.slug === rootSlug : currentSlug === ""}
+                isCurrentPage={(g.slug || "") === currentSlug}
               />
             ))
           )}
         </nav>
+
+        {!busy && activeRoot && childChips.length > 0 ? (
+          <nav className={s.subChips} aria-label={`Mục con ${activeRoot.name}`}>
+            {childChips.map((child) => (
+              <Chip
+                key={child.slug}
+                label={child.name}
+                href={groupLink(child.slug)}
+                selected={child.slug === currentSlug}
+              />
+            ))}
+          </nav>
+        ) : null}
 
         <div className={s.container}>
           <div className={s.crumbs}>
@@ -179,11 +225,17 @@ export default function CatalogScreen() {
                   rulesText={rulesText(items)}
                   groups={[
                     { slug: "all", label: "Tất cả hải sản", count: items.length, href: groupLink("") },
-                    ...(catalog?.groups ?? []).map((g) => ({
+                    ...topGroups.map((g) => ({
                       slug: g.slug,
                       label: g.name,
                       count: g.item_count,
                       href: groupLink(g.slug),
+                      children: childGroupsOf(allGroups, g.slug).map((c) => ({
+                        slug: c.slug,
+                        label: c.name,
+                        count: c.item_count,
+                        href: groupLink(c.slug),
+                      })),
                     })),
                   ]}
                 />
@@ -191,10 +243,15 @@ export default function CatalogScreen() {
             ) : null}
             <div className={s.content}>
               <div className={s.headRow}>
-                <h1 ref={headingRef} tabIndex={-1} className={s.title}>
-                  {heading}
-                  {state === "ready" && !unknownGroup ? <span className={s.titleCount}> · {visible.length} món</span> : null}
-                </h1>
+                <div className={s.headText}>
+                  <h1 ref={headingRef} tabIndex={-1} className={s.title}>
+                    {heading}
+                    {state === "ready" && !unknownGroup ? <span className={s.titleCount}> · {visible.length} món</span> : null}
+                  </h1>
+                  {state === "ready" && groupDescription ? (
+                    <p className={s.groupDescription}>{groupDescription}</p>
+                  ) : null}
+                </div>
                 {state === "ready" ? <SortControl value={sort} onChange={changeSort} resultCount={visible.length} /> : null}
               </div>
 
@@ -261,19 +318,21 @@ export default function CatalogScreen() {
   );
 }
 
-/** Ô mục danh mục ở đầu trang `/shop/`: hiện ảnh đại diện món (hoặc khung icon dự phòng) kèm tên nhóm. */
+/** Ô mục danh mục cấp 1 ở đầu trang `/shop/`: hiện ảnh đại diện món (hoặc khung icon dự phòng) kèm tên mục. */
 function CatalogCategoryChip({
   label,
   href,
   icon,
   image,
   selected,
+  isCurrentPage,
 }: {
   label: string;
   href: string;
   icon: GroupIcon;
   image: ItemImage | null;
   selected: boolean;
+  isCurrentPage: boolean;
 }) {
   const src = image?.urls?.thumb || image?.urls?.card || image?.urls?.detail || "";
   const [broken, setBroken] = useState(false);
@@ -289,7 +348,7 @@ function CatalogCategoryChip({
       href={href}
       className={cx(s.catChip, selected && s.catChipSelected)}
       aria-label={label}
-      aria-current={selected ? "page" : undefined}
+      aria-current={isCurrentPage ? "page" : undefined}
     >
       <span className={cx(s.catThumb, showImage && s.catThumbHasImg)}>
         {showImage ? (

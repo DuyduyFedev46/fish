@@ -113,6 +113,17 @@ for label, (status, body) in endpoints.items():
              not re.search(r"\d+(\.\d+)?\s*kg|\bLO-|batch|còn \d", txt, re.I) and "1.5" not in txt and "0.5" not in txt, txt[:300])
 lv = {i["item_code"]: i["stock_level"] for i in catalog["items"]}
 R.ok("G1 catalog: stock_level chỉ in/low/out; có đủ 3 mức trong dữ liệu mẫu", set(lv.values()) == {"in", "low", "out"}, lv)
+expected_group_keys = {"slug", "name", "parent_slug", "sort_order", "description", "item_count"}
+expected_item_group_keys = {"slug", "name", "parent_slug"}
+R.ok(
+    "CR-2-AC9 catalog: groups[] đúng 6 khoá công khai và items[].group đúng 3 khoá",
+    bool(catalog.get("groups"))
+    and all(set(g.keys()) == expected_group_keys for g in catalog["groups"])
+    and all(set(i["group"].keys()) == expected_item_group_keys for i in catalog["items"]),
+    [list(g.keys()) for g in catalog.get("groups", [])[:2]],
+)
+catalog_write_codes = [api(m, "/api/shop/catalog/", {"name": "Thử"})[0] for m in ("POST", "PATCH", "DELETE")]
+R.ok("CR-2-AC10 catalog: POST/PATCH/DELETE /api/shop/catalog/ đều trả 405", catalog_write_codes == [405, 405, 405], catalog_write_codes)
 
 # GET tra đơn cũ (4 số cuối) đã gỡ
 s_get, _ = api("GET", f"/api/shop/orders/lookup/?order_code={code}&" + "phone_" + "last4=0001")
@@ -156,7 +167,8 @@ s_ok_1, _ = create_order_api([("CA-THU", "1")])
 R.ok("G4 BE: đúng bước hợp lệ (0,5 kg và 1 kg) đặt được", s_ok_05 == 201 and s_ok_1 == 201, (s_ok_05, s_ok_1))
 
 # ============================================================ UI: quét chữ/aria-label G1, G2; hex; popup; axe
-ROUTES = ["/", "/shop/", "/shop/?q=muc", "/shop/item/?code=CA-THU", "/shop/item/?code=MUC-ONG", "/shop/item/?code=TOM-SU-1",
+ROUTES = ["/", "/shop/", "/shop/?group=tuoi-song", "/shop/?group=ca", "/shop/?group=combo", "/shop/?group=tom",
+          "/shop/?q=muc", "/shop/item/?code=CA-THU", "/shop/item/?code=MUC-ONG", "/shop/item/?code=TOM-SU-1",
           "/shop/item/?code=COMBO-BEP-NHA", "/shop/cart/", "/shop/checkout/", "/shop/orders/", "/about/", "/blog/",
           "/pages/?slug=doi-tra", "/pages/?slug=lien-he", "/pages/?slug=cach-mua-hang", "/khong-co/"]
 
@@ -291,7 +303,7 @@ with sync_playwright() as p:
             else:
                 axe_src = Path(AXE).read_text()
                 viol_all = {}
-                for r in ["/", "/shop/", "/shop/item/?code=CA-THU", "/shop/cart/", "/shop/checkout/", "/shop/orders/",
+                for r in ["/", "/shop/", "/shop/?group=tuoi-song", "/shop/item/?code=CA-THU", "/shop/cart/", "/shop/checkout/", "/shop/orders/",
                           f"/shop/orders/?code={o['order_code']}", "/about/", "/blog/", "/pages/?slug=doi-tra", "/pages/?slug=lien-he", "/khong-co/"]:
                     goto(page, r, 800)
                     page.evaluate(axe_src)
@@ -531,29 +543,61 @@ with sync_playwright() as p:
             )
         )
 
-        # --- GUI-07: mục danh mục có ảnh đại diện, không có ảnh, và ảnh lỗi (onError)
+        # --- GUI-07: mục danh mục cấp 1 có ảnh đại diện (từ mục cha/mục con), không có ảnh, và ảnh lỗi (onError)
         base_cat = endpoints["GET /api/shop/catalog/"][1]
         cat_gui07 = json.loads(json.dumps(base_cat))
+        valid_img = lambda alt_text: {
+            "alt": alt_text,
+            "is_illustration": False,
+            "urls": {"thumb": svg_thumb, "card": svg_thumb, "detail": svg_thumb},
+        }
+        broken_img = lambda alt_text: {
+            "alt": alt_text,
+            "is_illustration": False,
+            "urls": {
+                "thumb": "http://localhost:8000/media/broken-cat-thumb.jpg",
+                "card": "http://localhost:8000/media/broken-cat-thumb.jpg",
+                "detail": "http://localhost:8000/media/broken-cat-thumb.jpg",
+            },
+        }
         for it in cat_gui07["items"]:
-            if it["item_code"] in ("CA-THU", "COMBO-BEP-NHA", "GHE-XANH"):
-                it["image"] = {
-                    "alt": it["name"],
-                    "is_illustration": False,
-                    "urls": {"thumb": svg_thumb, "card": svg_thumb, "detail": svg_thumb},
-                }
-            elif it["item_code"] == "MUC-ONG":
-                # URL ảnh hỏng để kích hoạt onError -> khung dự phòng nội bộ
-                it["image"] = {
-                    "alt": it["name"],
-                    "is_illustration": False,
-                    "urls": {
-                        "thumb": "http://localhost:8000/media/broken-cat-thumb.jpg",
-                        "card": "http://localhost:8000/media/broken-cat-thumb.jpg",
-                        "detail": "http://localhost:8000/media/broken-cat-thumb.jpg",
-                    },
-                }
+            if it["item_code"] in ("CA-THU", "CA-HOI-NU"):
+                it["image"] = valid_img(it["name"])
             else:
                 it["image"] = None
+        template_item = cat_gui07["items"][0]
+        cat_gui07["groups"].extend(
+            [
+                {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None, "sort_order": 3, "description": "", "item_count": 1},
+                {"slug": "mon-kho", "name": "Món khô mẫu", "parent_slug": None, "sort_order": 4, "description": "", "item_count": 1},
+                {"slug": "mon-khac", "name": "Món khác mẫu", "parent_slug": None, "sort_order": 5, "description": "", "item_count": 1},
+            ]
+        )
+        cat_gui07["items"].extend(
+            [
+                {
+                    **template_item,
+                    "item_code": "HU-MAU-07",
+                    "name": "Hũ ngâm mẫu",
+                    "group": {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None},
+                    "image": valid_img("Hũ ngâm mẫu"),
+                },
+                {
+                    **template_item,
+                    "item_code": "KHO-MAU-07",
+                    "name": "Mực khô mẫu",
+                    "group": {"slug": "mon-kho", "name": "Món khô mẫu", "parent_slug": None},
+                    "image": broken_img("Mực khô mẫu"),
+                },
+                {
+                    **template_item,
+                    "item_code": "KHAC-MAU-07",
+                    "name": "Ốc mẫu",
+                    "group": {"slug": "mon-khac", "name": "Món khác mẫu", "parent_slug": None},
+                    "image": None,
+                },
+            ]
+        )
         ctx07 = browser.new_context(viewport={"width": width, "height": 844 if width < 600 else 800})
         ctx07.route(
             re.compile(r".*/api/shop/catalog/?$"),

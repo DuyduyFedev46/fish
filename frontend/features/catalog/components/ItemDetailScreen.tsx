@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { getCatalogItem } from "@/lib/api";
+import { getCatalog, getCatalogItem } from "@/lib/api";
 import { formatKg } from "@/lib/format";
-import type { CatalogItemDetail } from "@/lib/types";
+import type { CatalogGroup, CatalogItemDetail } from "@/lib/types";
 import ShopFrame from "@/components/ShopFrame";
 import { useHotline } from "@/components/useHotline";
 import AddToCart from "@/components/catalog/AddToCart";
@@ -17,7 +18,7 @@ import Breadcrumb from "@/components/ui/Breadcrumb";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import Skeleton from "@/components/ui/Skeleton";
-import { CART_HREF } from "@/components/shopLinks";
+import { CART_HREF, groupHref } from "@/components/shopLinks";
 import { formatQty } from "@/lib/quantity";
 import { useCartActions } from "@/features/cart/useCartActions";
 import { getPolicySummaries, type PolicySummaries } from "@/features/content/policySummary";
@@ -30,6 +31,7 @@ export default function ItemDetailScreen() {
   const router = useRouter();
   const code = useSearchParams().get("code") ?? "";
   const [item, setItem] = useState<CatalogItemDetail | null>(null);
+  const [groups, setGroups] = useState<CatalogGroup[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [retrying, setRetrying] = useState(false);
   const [policies, setPolicies] = useState<PolicySummaries | null>(null);
@@ -50,10 +52,13 @@ export default function ItemDetailScreen() {
       .catch(() => setState("error"));
   }, [code]);
 
-  // Tóm tắt chính sách (SHOP-5-04 AC5): dòng chưa có tóm tắt thì ẩn.
+  // Tóm tắt chính sách (SHOP-5-04 AC5): dòng chưa có tóm tắt thì ẩn; nạp sẵn danh mục để dựng breadcrumb nhóm cha.
   useEffect(() => {
     let active = true;
     getPolicySummaries().then((p) => active && setPolicies(p));
+    getCatalog()
+      .then((c) => active && setGroups(c.groups))
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -81,6 +86,9 @@ export default function ItemDetailScreen() {
   const isCombo = item?.item_type === "BUNDLE";
   const frameTitle = isCombo ? "Chi tiết combo" : "Chi tiết sản phẩm";
   const out = item?.stock_level === "out";
+  const parentGroup = item?.group.parent_slug
+    ? groups.find((g) => g.slug === item.group.parent_slug)
+    : undefined;
 
   let body;
   if (state === "loading") {
@@ -118,7 +126,6 @@ export default function ItemDetailScreen() {
   } else {
     const card = toCardItem(item);
     const infoRows = [
-      { label: "Danh mục", value: item.group.name },
       { label: "Quy cách", value: item.spec },
       { label: "Bảo quản", value: item.storage },
       { label: "Nguồn hàng", value: item.origin },
@@ -205,6 +212,20 @@ export default function ItemDetailScreen() {
               Thông tin sản phẩm
             </h2>
             <dl className={s.dl}>
+              {item.group.name.trim() ? (
+                <div className={s.dlRow}>
+                  <dt>Danh mục</dt>
+                  <dd>
+                    {parentGroup ? (
+                      <>
+                        <Link href={groupHref(parentGroup.slug)}>{parentGroup.name}</Link>
+                        {" › "}
+                      </>
+                    ) : null}
+                    <Link href={groupHref(item.group.slug)}>{item.group.name}</Link>
+                  </dd>
+                </div>
+              ) : null}
               {infoRows.map((r) => (
                 <div key={r.label} className={s.dlRow}>
                   <dt>{r.label}</dt>
@@ -231,9 +252,10 @@ export default function ItemDetailScreen() {
     ? [
         { label: "Trang chủ", href: "/" },
         { label: "Hàng đang có", href: "/shop/" },
+        ...(parentGroup ? [{ label: parentGroup.name, href: groupHref(parentGroup.slug) }] : []),
         {
           label: item.group.name,
-          href: item.group.slug === "combo" ? "/shop/?type=combo" : `/shop/?group=${encodeURIComponent(item.group.slug)}`,
+          href: groupHref(item.group.slug),
         },
         { label: item.name },
       ]
