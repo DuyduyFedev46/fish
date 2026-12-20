@@ -19,6 +19,10 @@ export const CATALOG_PERM = {
   /** SHOP-3b-02: Tầng 2, chỉ Chủ (uỷ được). Cần cho mọi thao tác ở màn Mã giảm giá, kể cả xem. */
   manageVoucher: "catalog.manage_voucher",
   changeItemPrice: "catalog.change_itemprice",
+  /** CR-5 (02b §4, §5): kỳ giá khuyến mãi — Chủ xem/thêm/sửa, Quản lý chỉ xem. */
+  viewItemPromotion: "catalog.view_itempromotion",
+  addItemPromotion: "catalog.add_itempromotion",
+  changeItemPromotion: "catalog.change_itempromotion",
 } as const;
 
 /**
@@ -48,6 +52,9 @@ export type CatalogAbility = {
   manageVoucher: boolean;
   /** Có đủ cả 4 quyền nhập Excel (IMPORT_PERMS). */
   canImport: boolean;
+  viewPromotions: boolean;
+  addPromotion: boolean;
+  changePromotion: boolean;
 };
 
 export function catalogAbility(perms: readonly string[]): CatalogAbility {
@@ -66,5 +73,8 @@ export function catalogAbility(perms: readonly string[]): CatalogAbility {
     changeGroup: has(CATALOG_PERM.changeItemGroup),
     manageVoucher: has(CATALOG_PERM.manageVoucher),
     canImport: IMPORT_PERMS.every(has),
+    viewPromotions: has(CATALOG_PERM.viewItemPromotion),
+    addPromotion: has(CATALOG_PERM.addItemPromotion),
+    changePromotion: has(CATALOG_PERM.changeItemPromotion),
   };
 }

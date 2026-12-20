@@ -5,11 +5,16 @@
 // Bộ lọc chạy PHÍA SERVER; riêng ô tìm chữ là lọc phía máy trong phần đã tải (BE chưa có tham số `q`).
 
 import { usePagedList } from "@/shared/lib/usePagedList";
-import { listItemGroups, listItemPrices, listItems, listPricingRules, listVouchers } from "./api";
-import type { CatalogItem, ItemGroup, ItemListParams, ItemPrice, PricingRule, PricingRuleListParams, Voucher, VoucherListParams } from "./types";
+import { useResource } from "@/shared/lib/useResource";
+import { listItemGroups, listItemPrices, listPricingRules, listVouchers } from "./api";
+import { listAllRunningPromotions, listItemsWithPromotion, listPromotions } from "./promotions/api";
+import type { CatalogListParams, ItemPromotion } from "./promotions/types";
+import type { CatalogItem, ItemGroup, ItemPrice, PricingRule, PricingRuleListParams, Voucher, VoucherListParams } from "./types";
 
-export function useCatalogList(params: ItemListParams, enabled: boolean) {
-  return usePagedList<CatalogItem, ItemListParams>((p, page) => listItems(p, page), params, enabled);
+const RUNNING_PROMOTIONS_KEY = "catalog:running-promotions";
+
+export function useCatalogList(params: CatalogListParams, enabled: boolean) {
+  return usePagedList<CatalogItem, CatalogListParams>((p, page) => listItemsWithPromotion(p, page), params, enabled);
 }
 
 /** Mọi mức giá của mọi mặt hàng (tab Bảng giá). Cần catalog.view_itemprice. */
@@ -33,4 +38,18 @@ export function useItemGroups(enabled: boolean) {
 /** Danh sách mã giảm giá (SHOP-3b-02). Lọc trạng thái chạy phía máy chủ. */
 export function useVouchers(params: VoucherListParams, enabled: boolean) {
   return usePagedList<Voucher, VoucherListParams>((p, page) => listVouchers(p, page), params, enabled);
+}
+
+/** Lịch sử các kỳ giá khuyến mãi của MỘT mặt hàng (CR-5-AC18). Cần `catalog.view_itempromotion`. */
+export function useItemPromotions(itemId: number, enabled: boolean, version: number) {
+  return usePagedList<ItemPromotion, { item: number; version: number }>(
+    (p, page) => listPromotions({ item: p.item }, page),
+    { item: itemId, version },
+    enabled,
+  );
+}
+
+/** Danh sách kỳ khuyến mãi đang chạy (`?status=running`) dùng chung một request cho `ItemListTab` và `SetPriceModal` (02b §6.2). */
+export function useRunningPromotions(enabled: boolean) {
+  return useResource<ItemPromotion[]>(enabled ? RUNNING_PROMOTIONS_KEY : null, () => listAllRunningPromotions());
 }
