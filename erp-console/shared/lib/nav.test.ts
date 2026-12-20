@@ -5,6 +5,7 @@ import {
   canView,
   homeLabel,
   homePath,
+  isNavActive,
   menuItems,
   NAV,
   NAV_SECTIONS,
@@ -278,9 +279,15 @@ describe("EM-1: menu ERP gọn cho giai đoạn mới mở Shop", () => {
   it("EM-1-AC1 & AC5: ACTIVE_NAV_KEYS phân hoạch đúng 30 mục NAV; Chủ chỉ thấy cột Giữ và không còn khu Kế toán / Website", () => {
     expect(NAV).toHaveLength(30);
     expect(ACTIVE_NAV_KEYS.size).toBe(16);
-    for (const k of ACTIVE_NAV_KEYS) expect(NAV.some((n) => n.key === k)).toBe(true);
+    for (const k of ACTIVE_NAV_KEYS) {
+      expect(NAV.some((n) => n.key === k)).toBe(true);
+      expect(isNavActive(k)).toBe(true);
+    }
     expect(HIDDEN_KEYS).toHaveLength(14);
-    for (const k of HIDDEN_KEYS) expect(ACTIVE_NAV_KEYS.has(k)).toBe(false);
+    for (const k of HIDDEN_KEYS) {
+      expect(ACTIVE_NAV_KEYS.has(k)).toBe(false);
+      expect(isNavActive(k)).toBe(false);
+    }
 
     expect(menuItems(OWNER_FULL).map((n) => n.key)).toEqual([
       "overview",
