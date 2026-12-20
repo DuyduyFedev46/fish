@@ -136,7 +136,7 @@ function InAppAndroidSection() {
               2. Bấm “Cài app Cá Về” trên màn này hoặc mở menu ⋮ → “Cài đặt ứng dụng”
             </span>
             <span className={stepStyles.stepDesc}>
-              Nếu vào từ trang chủ Shop thì bấm nút “Cài” trên thanh đầu trang Shop; một số máy ghi “Thêm vào màn hình chính”, bấm “Thêm” để hoàn tất.
+              Nếu vào từ trang chủ Shop thì bấm nút “Cài đặt” trên thanh đầu trang Shop; một số máy ghi “Thêm vào màn hình chính”, bấm “Thêm” để hoàn tất.
             </span>
           </span>
         </li>

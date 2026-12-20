@@ -1,18 +1,18 @@
-# Ghi chú triển khai FE — Chừa chỗ thanh cài app và nút quay lại header phụ (LD-1, LD-2)
+# Ghi chú triển khai FE — Thanh cài app trên cùng và nút quay lại header phụ (LD-1, LD-2, LD-6)
 
 ```mermaid
 flowchart TD
   A["Khách mở trang Shop"] --> B{"Điện thoại, cờ cài bật, chưa cài, ngoài 7 ngày ẩn và không ở trang cấm?"}
   B -- "có" --> C["Đoạn mã sớm chừa sẵn chiều cao thanh trên cùng trước khi giao diện tải xong"]
   B -- "không" --> D["Không chừa khoảng trống phía trên đầu trang"]
-  C --> E["Giao diện tải xong: thanh cài khớp đúng chỗ đã chừa, đầu trang không nhảy"]
+  C --> E["Giao diện tải xong: thanh hiện nút Cài đặt một dòng, khớp đúng chỗ đã chừa"]
   E -- "bấm đóng hoặc sang giỏ, thanh toán" --> F["Gỡ ngay chỗ chừa và ẩn thanh"]
-  E -- "bấm Cài sang màn hướng dẫn rồi bấm quay lại" --> G{"Đã đi qua trang khác trong Shop?"}
+  E -- "bấm Cài đặt sang màn hướng dẫn rồi bấm quay lại" --> G{"Đã đi qua trang khác trong Shop?"}
   G -- "rồi" --> H["Lùi về đúng trang vừa xem trong Shop"]
   G -- "chưa, mở thẳng từ link chia sẻ" --> I["Về trang dự phòng trong Shop, không rời Shop"]
 ```
 
-> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-20 · Story: **LD-1 (AC1–AC3), LD-2 (AC1–AC2)** (`doc/features/2026-12-20-low-debt-cleanup/02-stories.md`).
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-20 · Story: **LD-1 (AC1–AC3), LD-2 (AC1–AC2), LD-6 (AC1–AC2)** (`doc/features/2026-12-20-low-debt-cleanup/02-stories.md`).
 
 ## 1. Những gì đã thực hiện
 
@@ -33,13 +33,25 @@ flowchart TD
   - Thêm bộ đếm bước điều hướng nội bộ `recordShopNavigation(normalizedPath, headerVariant)` gọi từ `ShopFrame` mỗi khi chuyển màn trong Shop, kết hợp lắng nghe `popstate` (bỏ qua nhảy neo `#hash` trong cùng trang như mục lục chính sách).
   - Cập nhật `useGoBack(backHref)` (`ShopHeader.tsx:136`): nếu đã có bước điều hướng trong phiên Shop (`shopNavDepth > 0`) hoặc trang đầu phiên được mở từ cùng origin (`document.referrer` cùng origin) và `window.history.length > 1` thì gọi `router.back()`; ngược lại (mở thẳng `/install-app/` từ tab mới hoặc link chia sẻ ngoài Shop kể cả khi `history.length > 1`) thì gọi `router.push(backHref)` để không rời Shop.
 
+### LD-6 — Đổi nhãn nút trên thanh cài app sang "Cài đặt" và đồng bộ câu hướng dẫn
+- **`frontend/features/install-prompt/promptRules.ts`, `frontend/features/install-prompt/InstallPrompt.tsx`, `frontend/features/install-prompt/InstallPrompt.module.css`**:
+  - Khai báo hằng `INSTALL_PROMPT_BUTTON_LABEL = "Cài đặt"` (`promptRules.ts:9`) và dùng cho nút hành động chính trên `InstallPrompt` (`InstallPrompt.tsx:207`, áp dụng cho cả hai biến thể `native_install` và `guide_link` — `LD-6-AC1`).
+  - Thêm `white-space: nowrap` trên `.installBtn` và ngưỡng mobile-first `< 360 px` (`font-size: 12px; line-height: 1.3` cho `.mainLine`, `padding-left: var(--space-2)`, `gap: 6px`, `padding-inline: var(--space-3)` cho `.installBtn`; từ `360 px` giữ nguyên `13px / 1.35`, `padding-left: var(--space-3)`, `padding-inline: 14px`) để ở cả `320 px`, `360 px`, `390 px` (iPhone 13) và `1280 px` nút `"Cài đặt"` luôn nằm trên 1 dòng, câu giới thiệu tối đa 2 dòng trong khung `44 px`, thanh luôn một hàng, chiều cao giữ đúng `53 px` (`--h-install-bar`, khớp 1-1 chỗ chừa `LD-1`).
+- **`frontend/features/install-prompt/InstallAppScreen.tsx`, `frontend/features/install-prompt/README.md`**:
+  - Cập nhật câu hướng dẫn trên `/install-app/` (`InstallAppScreen.tsx:139`) nhắc đúng `nút “Cài đặt” trên thanh đầu trang Shop` (`LD-6-AC2`), đồng bộ mô tả và sơ đồ Mermaid trong `README.md`.
+- **Số đo Playwright thực tế** (bản build tĩnh `NEXT_PUBLIC_PWA_MODE=staging`, phục vụ ở cổng ngẫu nhiên `56568`, không đụng `8000/3000/3100`):
+  - **Viewport `320 × 680` (iPhone 13 `guide_link` & Pixel 7 `native_install`)**: nhãn nút `"Cài đặt"` `1` dòng (`73.5 × 44 px`, `white-space: nowrap`), nút đóng `44 × 44 px`, câu giới thiệu `2` dòng (`12px`, cao `31.19 px`), cùng một hàng (`sameRow = true`), chiều cao thanh `53 px` = chỗ chừa trước JS `53 px` (lệch `0 px`), `scrollWidth = clientWidth = 320` (không cuộn ngang), `0` lỗi console.
+  - **Viewport `360 × 780` (iPhone 13 `guide_link` & Pixel 7 `native_install`)**: nhãn nút `"Cài đặt"` `1` dòng (`77.5 × 44 px`), nút đóng `44 × 44 px`, câu giới thiệu `2` dòng (`13px`, cao `35.09 px`), chiều cao thanh `53 px` = chỗ chừa `53 px` (lệch `0 px`), `scrollWidth = clientWidth = 360`, `0` lỗi console.
+  - **iPhone 13 chuẩn `390 × 664` (`guide_link`)**: nhãn nút `"Cài đặt"` `1` dòng (`77.5 × 44 px`), chiều cao thanh `53 px` = chỗ chừa `53 px` (lệch `0 px`), `scrollWidth = clientWidth = 390`, `0` lỗi console.
+  - **Viewport `1280 × 800`**: máy tính để bàn ẩn thanh (`slotHeight = 0 px`); UA cảm ứng iPad/mobile rộng `1280 px` hiện thanh `1` hàng cao `53 px`, nút `"Cài đặt"` `1` dòng, câu giới thiệu `1` dòng (`14px`), không cuộn ngang.
+
 ### Test
-- **`frontend/scripts/test-install-prompt.mjs`**: nâng từ 96 lên **212/212** ca đạt — thực thi trực tiếp chuỗi script inline trong `node:vm` và hàm thuần `shouldReserveInstallPrompt`, đối chiếu 1-1 với `shouldShow` trên toàn bộ 26 cấu hình User-Agent/điểm chạm, 19 đường dẫn cho phép & nơi cấm, chế độ standalone, cờ `installed`/`shop_app_launched_v1`, các mốc 7 ngày bấm `X`, JSON hỏng và `localStorage`/`matchMedia` ném lỗi bảo mật.
-- **`frontend/e2e/shop_install_app.py`**: bổ sung `check_install_reserve_and_back` kiểm chứng:
+- **`frontend/scripts/test-install-prompt.mjs`**: nâng lên **221/221** ca đạt — thực thi trực tiếp chuỗi script inline trong `node:vm` và hàm thuần `shouldReserveInstallPrompt`, đối chiếu 1-1 với `shouldShow` trên toàn bộ 26 cấu hình User-Agent/điểm chạm, 19 đường dẫn cho phép & nơi cấm, chế độ standalone, cờ `installed`/`shop_app_launched_v1`, các mốc 7 ngày bấm `X`, JSON hỏng, `localStorage`/`matchMedia` ném lỗi bảo mật, `focusMainContent({ preventScroll: true })`, và hợp đồng nhãn nút `"Cài đặt"` + `white-space: nowrap` + câu hướng dẫn `/install-app/` (`LD-6`).
+- **`frontend/e2e/shop_install_app.py`, `frontend/e2e/shop_install_app_qa.py`**: cập nhật toàn bộ bộ chọn sang `name="Cài đặt"`, bổ sung ca kiểm ở `320 px` & `360 px` (nút `"Cài đặt"` một dòng, thanh một hàng cao đúng `53 px` khớp `--h-install-bar`, không còn nút `"Cài"`, câu hướng dẫn `/install-app/` nhắc `nút “Cài đặt”`), giữ nguyên kiểm chứng `LD-1` và `LD-2`:
   - `LD-1-AC1`: điện thoại 360 px giữ các gói `/_next/static/**/*.js` chậm 1,5 giây bằng `page.route` trên `/`, `/shop/`, `/about/`, đo vị trí đầu header trước và sau khi JS chạy lệch `<= 1 px`.
   - `LD-1-AC2`: máy tính 1280 px, điện thoại đã bấm `X` trong 7 ngày, `/shop/cart/`, `/shop/checkout/`, chế độ `standalone` giữ JS 1,5 giây đều không có khoảng trống phía trên header ở mọi thời điểm.
   - `LD-1-AC3`: chuyển trang phía client sang `/shop/cart/` và bấm `X` trên `/` gỡ ngay thuộc tính cùng chỗ chừa (`height = 0`, đầu header `= 0`).
-  - `LD-2-AC1`: từ `/shop/` bấm `"Cài"` sang `/install-app/` rồi bấm `"Quay lại"` về `/shop/`; từ `/blog/` sang `/shop/cart/` bấm `"Quay lại"` về `/blog/`.
+  - `LD-2-AC1`: từ `/shop/` bấm `"Cài đặt"` sang `/install-app/` rồi bấm `"Quay lại"` về `/shop/`; từ `/blog/` sang `/shop/cart/` bấm `"Quay lại"` về `/blog/`.
   - `LD-2-AC2`: mở thẳng `/install-app/` ở tab mới hoặc từ link chia sẻ khác origin (`history.length >= 2`) rồi bấm `"Quay lại"` đều về `/` trong Shop.
 
 ## 2. Giả định & đối chiếu hợp đồng
@@ -101,7 +113,7 @@ check-pwa-build (--mode off): XANH — bản build đạt hợp đồng PWA.
 
 ### Lệnh 3: `cd frontend && node scripts/test-install-prompt.mjs`
 ```text
-test-install-prompt: 212/212 đạt
+test-install-prompt: 221/221 đạt
 ```
 
 ### Lệnh 4: `python3 scripts/check_naming.py`

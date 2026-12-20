@@ -671,5 +671,29 @@ eq(
   eq("LD-1-AC3 thiếu document hoặc #main-content không văng lỗi", noThrowMissing, true);
 }
 
+// ---------------- 7. Nhãn nút "Cài đặt" trên thanh trên cùng và câu hướng dẫn /install-app/ (LD-6) ----------------
+{
+  const promptTsx = readFileSync(`${root}/features/install-prompt/InstallPrompt.tsx`, "utf8");
+  const promptCss = readFileSync(`${root}/features/install-prompt/InstallPrompt.module.css`, "utf8");
+  const screenTsx = readFileSync(`${root}/features/install-prompt/InstallAppScreen.tsx`, "utf8");
+
+  eq("LD-6-AC1 hằng INSTALL_PROMPT_BUTTON_LABEL là 'Cài đặt'", rules.INSTALL_PROMPT_BUTTON_LABEL, "Cài đặt");
+  eq(
+    "LD-6-AC1 InstallPrompt.tsx render nhãn nút qua INSTALL_PROMPT_BUTTON_LABEL và không còn chữ nút 'Cài' cụt",
+    promptTsx.includes("{INSTALL_PROMPT_BUTTON_LABEL}") && !/>\s*Cài\s*<\//.test(promptTsx),
+    true
+  );
+  eq(
+    "LD-6-AC1 InstallPrompt.module.css khoá white-space: nowrap cho .installBtn",
+    /\.installBtn\s*\{[^}]*white-space:\s*nowrap;/s.test(promptCss),
+    true
+  );
+  eq(
+    "LD-6-AC2 InstallAppScreen.tsx nhắc đúng nút “Cài đặt” và không còn nhắc nút “Cài”",
+    screenTsx.includes("nút “Cài đặt”") && !screenTsx.includes("nút “Cài”"),
+    true
+  );
+}
+
 console.log(`test-install-prompt: ${total - failed}/${total} đạt`);
 process.exit(failed ? 1 : 0);

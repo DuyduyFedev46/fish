@@ -532,27 +532,41 @@ def check_install_prompts(browser):
           const hr = header.getBoundingClientRect();
           const cr = closeBtn.getBoundingClientRect();
           const ir = installBtn.getBoundingClientRect();
-          return {
-            role: bar.getAttribute("role"),
-            ariaLabel: bar.getAttribute("aria-label"),
-            aboveHeader: br.top >= 0 && br.bottom <= hr.top + 1,
-            closeSize: [Math.round(cr.width), Math.round(cr.height)],
-            installSize: [Math.round(ir.width), Math.round(ir.height)],
-            focusStolen: bar.contains(document.activeElement),
-            bodyAttr: Boolean(document.body.dataset.installPrompt),
-            dialogs: document.querySelectorAll("[role=dialog]").length,
-          };
-        }"""
+            const labelSpan = installBtn ? installBtn.querySelector("span") || installBtn : null;
+            const computedInstall = installBtn ? window.getComputedStyle(installBtn) : null;
+            const rootStyle = window.getComputedStyle(document.documentElement);
+            const expectedBarHeight = 53;
+            return {
+              role: bar.getAttribute("role"),
+              ariaLabel: bar.getAttribute("aria-label"),
+              aboveHeader: br.top >= 0 && br.bottom <= hr.top + 1,
+              barHeight: Math.round(br.height),
+              barMatchesToken: Math.abs(br.height - expectedBarHeight) <= 1 && Boolean(rootStyle.getPropertyValue("--h-install-bar").trim()),
+              singleLineBtn: Boolean(
+                computedInstall &&
+                computedInstall.whiteSpace === "nowrap" &&
+                (!labelSpan || labelSpan.getClientRects().length <= 1)
+              ),
+              closeSize: [Math.round(cr.width), Math.round(cr.height)],
+              installSize: [Math.round(ir.width), Math.round(ir.height)],
+              focusStolen: bar.contains(document.activeElement),
+              bodyAttr: Boolean(document.body.dataset.installPrompt),
+              dialogs: document.querySelectorAll("[role=dialog]").length,
+            };
+          }"""
     )
     R.ok(
-        "IT-1-AC1/AC8/AC10 Android lần mở đầu tiên vào `/`: thanh mỏng trên cùng trên ShopHeader, nhãn 'Gợi ý cài app', nút 'Cài' & X >= 44×44, không che header, không cuộn ngang",
+        "IT-1-AC1/AC8/AC10/LD-6-AC1 Android lần mở đầu tiên vào `/`: thanh mỏng trên cùng trên ShopHeader, nhãn 'Gợi ý cài app', nút 'Cài đặt' một dòng & X >= 44×44, chiều cao khớp --h-install-bar, không che header, không cuộn ngang",
         "Cài app Cá Về để lần sau đặt nhanh" in bar_v1
-        and page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1
+        and page.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").count() == 1
+        and page.get_by_role("button", name="Cài", exact=True).count() == 0
         and page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").count() == 1
         and bool(layout_info)
         and layout_info["role"] == "region"
         and layout_info["ariaLabel"] == "Gợi ý cài app"
         and layout_info["aboveHeader"]
+        and layout_info["barMatchesToken"]
+        and layout_info["singleLineBtn"]
         and layout_info["closeSize"][0] >= 44
         and layout_info["closeSize"][1] >= 44
         and layout_info["installSize"][0] >= 44
@@ -563,6 +577,42 @@ def check_install_prompts(browser):
         and no_hscroll(page, 360),
         (bar_v1, layout_info),
     )
+
+    # LD-6-AC1: Kiểm cỡ màn nhỏ 320 px — nút "Cài đặt" vẫn một dòng, thanh một hàng, chiều cao giữ đúng 53 px (--h-install-bar), không cuộn ngang
+    page.set_viewport_size({"width": 320, "height": 680})
+    page.wait_for_timeout(100)
+    bar_320 = page.evaluate(
+        """() => {
+          const bar = document.querySelector("[data-testid='install-prompt']");
+          const inner = bar ? bar.firstElementChild : null;
+          const btn = bar ? bar.querySelector("button") : null;
+          const span = btn ? btn.querySelector("span") || btn : null;
+          if (!bar || !inner || !btn) return null;
+          const br = bar.getBoundingClientRect();
+          const kids = Array.from(inner.children).map((el) => el.getBoundingClientRect());
+          const sameRow = kids.every((r) => r.top >= br.top - 1 && r.bottom <= br.bottom + 1);
+          return {
+            barHeight: Math.round(br.height),
+            btnText: (btn.textContent || "").trim(),
+            btnLines: span ? span.getClientRects().length : 0,
+            whiteSpace: window.getComputedStyle(btn).whiteSpace,
+            sameRow,
+          };
+        }"""
+    )
+    R.ok(
+        "LD-6-AC1 ở 320 px: nút 'Cài đặt' một dòng, thanh vẫn một hàng, chiều cao giữ đúng 53 px (--h-install-bar), không cuộn ngang",
+        bool(bar_320)
+        and bar_320["btnText"] == "Cài đặt"
+        and bar_320["btnLines"] == 1
+        and bar_320["whiteSpace"] == "nowrap"
+        and bar_320["sameRow"]
+        and abs(bar_320["barHeight"] - 53) <= 1
+        and no_hscroll(page, 320),
+        bar_320,
+    )
+    page.set_viewport_size({"width": 360, "height": 780})
+    page.wait_for_timeout(100)
 
     # Hiện trên các trang được phép, gồm cả trang chi tiết món (/shop/item/)
     missing_allowed = []
@@ -601,18 +651,18 @@ def check_install_prompts(browser):
         forbidden_shown,
     )
 
-    # IT-1-AC4: Bấm "Cài" rồi huỷ ở hộp của máy -> thanh vẫn còn, không tính là bấm X; bấm lại khi hết sự kiện mở /install-app/
+    # IT-1-AC4: Bấm "Cài đặt" rồi huỷ ở hộp của máy -> thanh vẫn còn, không tính là bấm X; bấm lại khi hết sự kiện mở /install-app/
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
-    page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page.wait_for_timeout(250)
     stored_after_cancel = page.evaluate("() => JSON.parse(localStorage.getItem('shop_install_prompt_v1') || '{}')")
     still_visible = "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page)
-    page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page.wait_for_timeout(300)
     R.ok(
-        "IT-1-AC4 bấm 'Cài' rồi huỷ ở hộp của máy: thanh vẫn còn (không ghi dismissed_at), bấm lần sau mở `/install-app/`",
+        "IT-1-AC4 bấm 'Cài đặt' rồi huỷ ở hộp của máy: thanh vẫn còn (không ghi dismissed_at), bấm lần sau mở `/install-app/`",
         still_visible and stored_after_cancel.get("dismissed_at") is None and "/install-app/" in page.url,
         (still_visible, stored_after_cancel, page.url),
     )
@@ -665,17 +715,17 @@ def check_install_prompts(browser):
         android_native_txt[:300],
     )
 
-    # Bấm "Cài" và đồng ý (accepted) -> ẩn vĩnh viễn trên trình duyệt đó (IT-1-AC3)
+    # Bấm "Cài đặt" và đồng ý (accepted) -> ẩn vĩnh viễn trên trình duyệt đó (IT-1-AC3)
     goto(page, "/", 500)
     fire_before_install_prompt(page, "accepted")
-    page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page.wait_for_timeout(300)
     ctx.clock.set_fixed_time(base_time + dt.timedelta(days=90))
     page.evaluate("() => sessionStorage.clear()")
     goto(page, "/", 500)
     fire_before_install_prompt(page, "dismissed")
     R.ok(
-        "IT-1-AC3 bấm 'Cài' và đồng ý: thanh biến mất và không hiện lại kể cả sau 90 ngày",
+        "IT-1-AC3 bấm 'Cài đặt' và đồng ý: thanh biến mất và không hiện lại kể cả sau 90 ngày",
         not install_bar_text(page),
         install_bar_text(page)[:200],
     )
@@ -699,12 +749,12 @@ def check_install_prompts(browser):
     R.ok(
         "IT-1 trang đơn đã thanh toán xong: hiện thanh gợi ý cài trên cùng ngay cả khi chưa có sự kiện cài",
         "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page_paid)
-        and page_paid.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1,
+        and page_paid.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").count() == 1,
         install_bar_text(page_paid)[:250],
     )
     ctx_paid.close()
 
-    # 3. Safari iPhone: lần mở đầu hiện thanh, bấm "Cài" mở `/install-app/` với 3 bước SVG (IT-1-AC5, IT-2-AC1)
+    # 3. Safari iPhone: lần mở đầu hiện thanh, bấm "Cài đặt" mở `/install-app/` với 3 bước SVG (IT-1-AC5, IT-2-AC1)
     ctx_ios = browser.new_context(
         viewport={"width": 360, "height": 780},
         user_agent=UA_IOS_SAFARI,
@@ -715,18 +765,18 @@ def check_install_prompts(browser):
     goto(page_ios, "/", 500)
     ios_bar = install_bar_text(page_ios)
     R.ok(
-        "IT-1-AC1/AC5 Safari iPhone lần mở đầu tiên: hiện ngay thanh trên cùng có nút 'Cài' và X",
+        "IT-1-AC1/AC5 Safari iPhone lần mở đầu tiên: hiện ngay thanh trên cùng có nút 'Cài đặt' và X",
         "Cài app Cá Về để lần sau đặt nhanh" in ios_bar
-        and page_ios.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1,
+        and page_ios.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").count() == 1,
         ios_bar[:250],
     )
-    page_ios.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_ios.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page_ios.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page_ios.wait_for_timeout(400)
     ios_guide_txt = page_ios.inner_text("main")
     ios_svg_count = page_ios.locator("[data-testid='ios-install-guide'] svg").count()
     R.ok(
-        "IT-2-AC1 Safari iPhone bấm 'Cài' mở `/install-app/`: hướng dẫn 3 bước có hình SVG (Chia sẻ -> Thêm vào MH chính -> Thêm), nút 'Về trang chủ', vừa 360 px",
+        "IT-2-AC1 Safari iPhone bấm 'Cài đặt' mở `/install-app/`: hướng dẫn 3 bước có hình SVG (Chia sẻ -> Thêm vào MH chính -> Thêm), nút 'Về trang chủ', vừa 360 px",
         ios_svg_count >= 3
         and "Chia sẻ" in ios_guide_txt
         and "Thêm vào MH chính" in ios_guide_txt
@@ -746,7 +796,7 @@ def check_install_prompts(browser):
     )
     page_crios = ctx_crios.new_page()
     goto(page_crios, "/", 500)
-    page_crios.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_crios.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page_crios.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page_crios.wait_for_timeout(400)
     crios_txt = page_crios.inner_text("main")
@@ -775,11 +825,13 @@ def check_install_prompts(browser):
         inapp_guide_txt = page_inapp.inner_text("main")
         android_sec_txt = page_inapp.locator("section[aria-labelledby='in-app-android-heading']").inner_text()
         R.ok(
-            f"IT-2-AC3/AC7 mở thẳng `/install-app/` trong {label}: hướng dẫn bấm ••• / ⋮ -> 'Mở bằng trình duyệt', nút 'Chép link', ghi riêng iPhone và Android (mục Android khớp nút 'Cài app Cá Về' / menu ⋮)",
+            f"IT-2-AC3/AC7/LD-6-AC2 mở thẳng `/install-app/` trong {label}: hướng dẫn bấm ••• / ⋮ -> 'Mở bằng trình duyệt', nút 'Chép link', ghi riêng iPhone và Android (mục Android nhắc nút 'Cài đặt' trên thanh đầu trang / 'Cài app Cá Về' / menu ⋮)",
             "Mở bằng trình duyệt" in inapp_guide_txt
             and "Trên iPhone" in inapp_guide_txt
             and "Trên Android" in inapp_guide_txt
             and "Bấm “Cài app Cá Về”" in android_sec_txt
+            and "nút “Cài đặt”" in android_sec_txt
+            and "nút “Cài”" not in android_sec_txt
             and "Bấm “Cài” trên đầu trang" not in android_sec_txt
             and page_inapp.get_by_role("button", name="Chép link").locator("visible=true").count() == 1
             and no_hscroll(page_inapp, 360),
@@ -806,7 +858,7 @@ def check_install_prompts(browser):
     page_ff = ctx_ff.new_page()
     goto(page_ff, "/", 500)
     ff_bar_ok = "Cài app Cá Về để lần sau đặt nhanh" in install_bar_text(page_ff)
-    page_ff.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_ff.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page_ff.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page_ff.wait_for_timeout(400)
     ff_txt = page_ff.inner_text("main")
@@ -1142,7 +1194,7 @@ def check_install_reserve_and_back(browser):
     )
     ctx_x.close()
 
-    # 4. LD-2-AC1: Từ `/shop/` bấm "Cài" sang `/install-app/`, bấm nút quay lại -> về `/shop/`; áp cho các header phụ khác
+    # 4. LD-2-AC1: Từ `/shop/` bấm "Cài đặt" sang `/install-app/`, bấm nút quay lại -> về `/shop/`; áp cho các header phụ khác
     ctx_back = browser.new_context(
         viewport={"width": 360, "height": 780},
         user_agent=UA_IOS_SAFARI,
@@ -1151,7 +1203,7 @@ def check_install_reserve_and_back(browser):
     )
     page_back = ctx_back.new_page()
     goto(page_back, "/shop/", 500)
-    page_back.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+    page_back.get_by_role("button", name="Cài đặt", exact=True).locator("visible=true").first.click()
     page_back.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
     page_back.wait_for_timeout(300)
     page_back.get_by_role("button", name="Quay lại").locator("visible=true").first.click()
@@ -1169,7 +1221,7 @@ def check_install_reserve_and_back(browser):
     page_back.wait_for_timeout(300)
     back_to_blog = page_back.url.rstrip("/").endswith("/blog")
     R.ok(
-        "LD-2-AC1 từ `/shop/` bấm 'Cài' sang `/install-app/` rồi bấm 'Quay lại' -> về `/shop/`; từ `/blog/` sang `/shop/cart/` bấm 'Quay lại' -> về `/blog/`",
+        "LD-2-AC1 từ `/shop/` bấm 'Cài đặt' sang `/install-app/` rồi bấm 'Quay lại' -> về `/shop/`; từ `/blog/` sang `/shop/cart/` bấm 'Quay lại' -> về `/blog/`",
         back_to_shop and back_to_blog,
         (back_to_shop, back_to_blog, page_back.url),
     )

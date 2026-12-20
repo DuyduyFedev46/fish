@@ -21,6 +21,7 @@ import {
   type InstallPromptStorageState,
 } from "./installStorage";
 import {
+  INSTALL_PROMPT_BUTTON_LABEL,
   normalizePathname,
   shouldShow,
   type InstallPromptContext,
@@ -203,7 +204,7 @@ export default function InstallPrompt({
                 disabled={installing}
                 onClick={handleInstallClick}
               >
-                Cài
+                {INSTALL_PROMPT_BUTTON_LABEL}
               </Button>
               <IconButton
                 label="Đóng gợi ý cài app"
