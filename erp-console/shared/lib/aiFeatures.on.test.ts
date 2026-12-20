@@ -14,7 +14,7 @@ vi.mock("@/features/ai/api", () => ({ getAiStatus }));
 
 vi.mock("@/features/auth/components/AuthProvider", () => ({ useAuth: () => ({ me: { ai_features_enabled: true } }) }));
 import { AI_FEATURES_ENABLED } from "@/shared/lib/features";
-import { menuItems, visibleNav, PERM, type Viewer } from "@/shared/lib/nav";
+import { canView, menuItems, visibleNav, PERM, type Viewer } from "@/shared/lib/nav";
 import { ROLE } from "@/shared/lib/roles";
 import { AiDocBlockGate } from "@/features/ai/components/AiDocBlockGate";
 import { AiBlockFrame } from "@/shared/ui/detail/AiBlockFrame";
@@ -32,10 +32,13 @@ beforeEach(() => {
 describe("cờ AI bật", () => {
   it("cờ đọc đúng từ env", () => expect(AI_FEATURES_ENABLED).toBe(true));
 
-  it("Chủ thấy đủ 4 mục AI; menu trái có Chính sách AI và Báo cáo AI", () => {
+  it("Chủ vẫn mở được đủ 4 trang AI khi gõ địa chỉ; menu gọn EM-1 tạm ẩn các mục AI", () => {
     const keys = visibleNav(OWNER).map((n) => n.key);
-    for (const k of ["ai-policy", "ai-report", "ai-settings", "ai-actions"]) expect(keys).toContain(k);
-    expect(menuItems(OWNER).map((n) => n.href)).toEqual(expect.arrayContaining(["/ai/policy/", "/ai/report/"]));
+    for (const k of ["ai-policy", "ai-report", "ai-settings", "ai-actions"] as const) {
+      expect(canView(OWNER, k)).toBe(true);
+      expect(keys).not.toContain(k);
+    }
+    expect(menuItems(OWNER).some((n) => n.href.startsWith("/ai/"))).toBe(false);
   });
 
   it("AiDocBlockGate hỏi status (cổng ai_enabled giữ nguyên)", () => {

@@ -560,16 +560,46 @@ export const ACCOUNT_HREF = "/account/";
 export const ACCOUNT_LABEL = "Tài khoản của tôi";
 
 /**
+ * EM-1 (Duy chốt 20/12/2026): thu gọn menu ERP cho giai đoạn mới mở Shop — chỉ hiện các mục phục vụ bán hàng,
+ * nhập lô/kho đang bán và quản trị nhân sự, phân quyền. Không xoá trang: `canView()` vẫn xét quyền thật trên `NAV`
+ * nên gõ thẳng địa chỉ trang tạm ẩn vẫn mở được như cũ (EM-1-AC4).
+ *
+ * Cách bật lại một mục trên menu trái, menu đáy, ô tìm nhanh (⌘K) và mục "Mục bạn thấy trên menu" ở Tài khoản:
+ * thêm `key` của mục đó (xem `ViewKey` / bảng `NAV`) vào `ACTIVE_NAV_KEYS` bên dưới.
+ */
+export const ACTIVE_NAV_KEYS: ReadonlySet<ViewKey> = new Set<ViewKey>([
+  "overview",
+  // Khu Bán hàng (gồm cả mục con để tô sáng mục cha khi đang mở tab/màn con)
+  "orders",
+  "payments",
+  "refunds",
+  "customers",
+  "confirmation",
+  "call-scripts",
+  "deliveries",
+  "delivery-lookup",
+  "my-deliveries",
+  // Khu Hàng hoá & kho (giữ Mua hàng để nhập lô tại cảng, Kho & lô, Danh mục & giá, Mã giảm giá)
+  "purchasing",
+  "inventory",
+  "catalog",
+  "vouchers",
+  // Khu Quản trị
+  "staff",
+  "permissions",
+]);
+
+/**
  * Ghi chú S7 bảng quyền: "Đơn & tiền" chỉ ghi `sales.view_salesorder`. NV giao có quyền đó (để xem
  * đơn của phiếu mình, S5) nhưng S7-AC2 yêu cầu menu của giao1 CHỈ có "Việc giao của tôi" → ẩn
  * "Đơn & tiền" với người chỉ thuộc delivery_staff. Đã ghi lệch này ở 03-dev-notes.md.
  */
 export function visibleNav(me: Me | null): NavItem[] {
   if (!me || me.home === "no-role") return [];
-  return NAV.filter((n) => n.visible(me));
+  return NAV.filter((n) => ACTIVE_NAV_KEYS.has(n.key) && n.visible(me));
 }
 
-/** Các mục có dòng ở menu trái / menu đáy: có quyền, không phải mục con, chưa bị cờ `soon`. */
+/** Các mục có dòng ở menu trái / menu đáy: có quyền, nằm trong `ACTIVE_NAV_KEYS`, không phải mục con, chưa bị cờ `soon`. */
 export function menuItems(me: Me | null): NavItem[] {
   return visibleNav(me).filter((n) => n.menu !== false && !n.soon);
 }
@@ -603,7 +633,9 @@ export function homePath(me: Me): string {
   if (me.home === "no-role") return "/no-role/";
   if (me.home === "my-deliveries") return "/my-deliveries/";
   if (me.home === HOME_CONFIRMATION_QUEUE) return "/confirmation/";
-  const first = menuItems(me)[0];
+  // EM-1-AC6: tìm trang đầu trên toàn bảng NAV theo quyền thật (không lọc ACTIVE_NAV_KEYS) để vai có trang đầu
+  // đang tạm ẩn khỏi menu vẫn vào đúng trang đầu như cũ, không rơi về /no-role/ gây vòng lặp với NoRoleScreen.
+  const first = NAV.find((n) => n.menu !== false && !n.soon && n.visible(me));
   return canView(me, "overview") ? "/overview/" : first ? first.href : "/no-role/";
 }
 
