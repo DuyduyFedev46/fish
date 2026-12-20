@@ -1,4 +1,4 @@
-# Kịch bản và lời thoại video hướng dẫn Shop — lô V1 (S1 bản thay thế, S2, S3, S5)
+# Kịch bản và lời thoại video hướng dẫn Shop — lô V1 (S1 bản thay thế, S2, S3, S4, S5)
 
 ```mermaid
 flowchart TD
@@ -6,20 +6,23 @@ flowchart TD
   B --> C["Thêm món từng nửa ký, kiểm giỏ và áp mã giảm giá"]
   C --> D["Điền người nhận, địa chỉ, đồng ý chính sách rồi mở mã QR"]
   D --> E["Tra cứu tiến độ đơn hoặc thanh toán tiếp trong giờ giữ hàng"]
+  A --> H["Bấm Cài đặt xem hướng dẫn cài app trên iPhone và Android"]
   A --> F["Xem chính sách minh bạch, Góc bếp và nhắn Zalo hỗ trợ"]
   E --> G{"Duy xem bộ video sáng 21/12"}
+  H --> G
   F --> G
 ```
 
 > Lô V1 · 2026-12-20 · Khung quay: điện thoại `390×844` (xuất dọc `1080×1920`), xưng **"mình / bạn"**, công khai (`internal=False`), mỗi câu lời thoại **≤ 20 từ**, 100% dữ liệu giả (không đọc tên/SĐT cá nhân thành tiếng, không lộ giá vốn).
 
-## Tổng quan 4 phần của lô V1
+## Tổng quan 5 phần của lô V1
 
 | Mã | Tên phần | Tệp kịch bản | Số bước | Thời lượng mục tiêu | Luật nghiệp vụ & an toàn được giải thích trong lời thoại |
 |---|---|---|---|---|---|
 | **S1** | Xem hàng và tìm món *(bản lời thoại thay thế)* | *(Không ghi đè `s1_browse.py` của V0)* | 16 | ~2' | Mua theo lô cấp đông tại cảng, lô hạn sớm bán trước (FEFO); giá theo kg/combo; bán từ `0,5 kg` bước `0,5 kg`; tồn kho chỉ 3 mức (**Còn hàng / Sắp hết / Hết hàng**); tìm không dấu |
 | **S2** | Đặt hàng và thanh toán | `scripts/guide_video/sessions/s2_checkout.py` | 24 | ~3' | Bước `0,5 kg`; hàng trong giỏ chưa giữ chỗ, bấm Đặt hàng mới chốt lô FEFO và giữ hàng `30 phút`; giá đã gồm giao hàng tại Phan Thiết; mỗi đơn 1 mã giảm giá; địa chỉ mới/cũ tìm không dấu; nhớ người nhận chỉ lưu trên máy khách; ô đồng ý quyền riêng tư không tick sẵn; quét mã QR tự xác nhận đơn |
 | **S3** | Tra cứu đơn | `scripts/guide_video/sessions/s3_lookup.py` | 18 | ~1'30 | Tra bằng mã đơn + đủ SĐT qua POST (SĐT không lên URL); trang đơn công khai ẩn toàn bộ tên, SĐT, địa chỉ người nhận; thanh toán tiếp đơn còn hạn giữ hàng mà không tạo đơn trùng; quá `30 phút` đơn tự huỷ |
+| **S4** | Cài app Cá Về lên điện thoại | `scripts/guide_video/sessions/s4_install_app.py` | 17 | ~2' | Thanh gợi ý đầu trang nút **Cài đặt** (đóng `X` ẩn 7 ngày, chỉ lưu ngày đóng trên trình duyệt); màn `/install-app/` có 2 thẻ **iPhone (Safari)** và **Android (Chrome)** tự mở đúng máy (`main 020e2f8`, LD-6/LD-7) |
 | **S5** | Chính sách, Góc bếp, liên hệ | `scripts/guide_video/sessions/s5_policies_kitchen.py` | 18 | ~1'30 | Chân trang pháp lý hộ kinh doanh minh bạch; hoàn tiền qua chuyển khoản và không bao giờ hỏi OTP/mật khẩu; giá đã gồm giao hàng Phan Thiết; quyền riêng tư và lưu trên trình duyệt; thẻ món trong bài Góc bếp lấy giá trực tiếp từ cửa hàng; liên hệ hotline/Zalo kèm mã đơn `SO` |
 
 ---
@@ -102,6 +105,32 @@ flowchart TD
 | 16 | `wait_for(text="Cần thanh toán")` | — | *(chờ tải màn thanh toán đơn giữ chỗ, không lời)* | — |
 | 17 | `highlight(text="Chuyển khoản ngân hàng (quét mã QR)")` | Có | Trong ba mươi phút giữ hàng, bạn thanh toán tiếp bất cứ lúc nào. Quá hạn đơn sẽ tự huỷ. | BR-BH-03/04: giữ hàng `30 phút`, quá hạn tự huỷ nhả kho |
 | 18 | `click(role=("button", "Thanh toán"))` | Có | Bấm Thanh toán để quay lại trang mã QR và hoàn tất chuyển khoản cho đơn. | Mở lại cổng thanh toán cho đơn cũ |
+
+---
+
+## S4 — Cài app Cá Về lên điện thoại (`scripts/guide_video/sessions/s4_install_app.py`)
+
+> Theo `main 020e2f8` (`LD-6`, `LD-7`): quay khung điện thoại `390×844` kèm User-Agent iPhone Safari và `NEXT_PUBLIC_PWA_MODE=staging` (hoặc `production`) để hiện thanh gợi ý đầu trang có nút **Cài đặt** và màn `/install-app/` có đủ 2 thẻ **iPhone (Safari)** và **Android (Chrome)**.
+
+| Bước | Thao tác & bộ chọn | Zoom | Lời thoại (`say`, ≤ 20 từ/câu) | Giải thích nghiệp vụ |
+|---:|---|:---:|---|---|
+| 1 | `goto("/")` | — | Chào bạn, mình cùng xem cách cài biểu tượng Cá Về lên màn hình chính điện thoại nhé. | Mở trang chủ trên điện thoại |
+| 2 | `wait_for(css="[data-testid='install-prompt']")` | — | *(chờ thanh gợi ý cài app, không lời)* | — |
+| 3 | `highlight(css="[data-testid='install-prompt']")` | Có | Khi mở Shop trên điện thoại, đầu trang có sẵn thanh gợi ý cài app rất gọn. | IT-1: hiện từ lần đầu, không che nội dung |
+| 4 | `highlight(role=("button", "Đóng gợi ý cài app"))` | Có | Nếu chưa cần cài ngay, bạn bấm dấu đóng để ẩn thanh này trong bảy ngày. | IT-1-AC2: ẩn 7 ngày trên máy, không gửi PII |
+| 5 | `click(css="[data-testid='install-prompt'] button:has-text('Cài đặt')")` | Có | Muốn cài đặt, bạn bấm nút Cài đặt màu xanh để mở trang hướng dẫn chi tiết. | LD-6: nhãn nút ngắn gọn `Cài đặt` |
+| 6 | `wait_for(css="[data-testid='install-app-screen']")` | — | *(chờ tải trang hướng dẫn `/install-app/`, không lời)* | — |
+| 7 | `highlight(css="[data-testid='install-guide-tabs'] [role='tablist']")` | Có | Trang hướng dẫn có hai thẻ riêng cho iPhone Safari và Android Chrome, tự mở đúng máy bạn. | LD-7-AC1: 2 thẻ luôn chuyển qua lại được |
+| 8 | `highlight(css="[data-testid='ios-install-guide'] > li:nth-child(1)")` | Có | Trên iPhone dùng Safari, bước một là bấm nút Chia sẻ có hình mũi tên hướng lên. | IT-2: bước 1 Safari iPhone |
+| 9 | `highlight(css="[data-testid='ios-install-guide'] > li:nth-child(2)")` | Có | Bước hai, bạn kéo danh sách lên rồi chọn dòng Thêm vào màn hình chính. | IT-2: bước 2 Safari iPhone |
+| 10 | `highlight(css="[data-testid='ios-install-guide'] > li:nth-child(3)")` | Có | Bước ba, bấm chữ Thêm ở góc trên phải để biểu tượng Cá Về hiện ra ngoài màn hình. | IT-2: bước 3 Safari iPhone |
+| 11 | `highlight(css="[data-testid='ios-chrome-note']")` | Có | Nếu dùng Chrome trên iPhone, nút Chia sẻ nằm ngay góc trên phải của thanh địa chỉ. | Hỗ trợ cả Chrome trên iOS |
+| 12 | `click(role=("tab", "Android (Chrome)"))` | Có | Nếu dùng điện thoại Android, bạn bấm sang thẻ Android Chrome để xem ba bước tương ứng. | LD-7-AC2: chuyển sang thẻ Android |
+| 13 | `highlight(css="[data-testid='android-install-guide'] > li:nth-child(1)")` | Có | Bước một trên Android là bấm biểu tượng ba chấm dọc ở góc trên phải trình duyệt. | Bước 1 menu `⋮` Chrome Android |
+| 14 | `highlight(css="[data-testid='android-install-guide'] > li:nth-child(2)")` | Có | Bước hai, bạn chọn mục Cài đặt ứng dụng hoặc Thêm vào màn hình chính. | Bước 2 tuỳ phiên bản trình duyệt |
+| 15 | `highlight(css="[data-testid='android-install-guide'] > li:nth-child(3)")` | Có | Bước ba, bấm xác nhận Cài đặt là máy tự thêm biểu tượng Cá Về mà không tốn bộ nhớ. | Bước 3 xác nhận cài PWA |
+| 16 | `highlight(css="[data-testid='android-topbar-note']")` | Có | Trên Chrome Android hỗ trợ cài nhanh, bấm Cài đặt ở đầu trang sẽ bật hộp cài ngay. | Hỗ trợ hộp cài gốc `beforeinstallprompt` |
+| 17 | `click(role=("link", "Về trang chủ"))` | Có | Xem xong, mình bấm Về trang chủ để tiếp tục chọn mua hải sản như bình thường nhé. | Quay lại `/` mua hàng |
 
 ---
 
