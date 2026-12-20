@@ -7,6 +7,7 @@ import IconButton from "@/components/ui/IconButton";
 import { PWA_ENABLED } from "@/features/pwa/config";
 import { hasLaunchedAsApp, isStandalone } from "@/features/pwa/displayMode";
 import { detectPlatform, type BrowserPlatform } from "./browserDetect";
+import { focusMainContent } from "./focusMain";
 import {
   hasDeferredInstallPrompt,
   subscribeInstallEvent,
@@ -38,13 +39,6 @@ export const INSTALL_APP_HREF = "/install-app/";
 export interface InstallPromptProps {
   /** default: hiện ở trang cho phép · order_paid: trang đơn đã thanh toán · off: ẩn. */
   context?: InstallPromptContext;
-}
-
-function focusMainContent(): void {
-  if (typeof document === "undefined") return;
-  window.requestAnimationFrame(() => {
-    document.getElementById("main-content")?.focus();
-  });
 }
 
 /**

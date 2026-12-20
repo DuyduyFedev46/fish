@@ -47,11 +47,13 @@ const reserveScriptJs = transpile("features/install-prompt/reserveScript.ts")
   .replace(/["']\.\/installStorage["']/g, `"${installStorageUrl}"`)
   .replace(/["']\.\/promptRules["']/g, `"${promptRulesUrl}"`);
 const reserveScriptUrl = toDataUrl(reserveScriptJs);
+const focusMainUrl = toDataUrl(transpile("features/install-prompt/focusMain.ts"));
 
 const detect = await import(browserDetectUrl);
 const rules = await import(promptRulesUrl);
 const storage = await import(installStorageUrl);
 const reserve = await import(reserveScriptUrl);
+const focusMain = await import(focusMainUrl);
 
 let total = 0;
 let failed = 0;
@@ -619,6 +621,55 @@ eq(
   }),
   false
 );
+
+// ---------------- 6. Chuyển tiêu điểm về #main-content không làm cuộn trang (LD-1-AC3 / B1) ----------------
+{
+  const focusCalls = [];
+  const scheduled = [];
+  const fakeDoc = {
+    getElementById(id) {
+      return id === "main-content"
+        ? {
+            focus(opts) {
+              focusCalls.push(opts);
+            },
+          }
+        : null;
+    },
+  };
+  focusMain.focusMainContent(fakeDoc, (cb) => scheduled.push(cb));
+  eq("LD-1-AC3 focusMainContent xếp lịch qua requestAnimationFrame", scheduled.length, 1);
+  eq("LD-1-AC3 chưa chạy callback trước khung hình kế tiếp", focusCalls.length, 0);
+  scheduled[0]();
+  eq("LD-1-AC3 gọi focus({ preventScroll: true }) trên #main-content để không cuộn trang", focusCalls, [
+    { preventScroll: true },
+  ]);
+
+  let legacyFocused = 0;
+  const legacyDoc = {
+    getElementById(id) {
+      return id === "main-content"
+        ? {
+            focus(opts) {
+              if (opts !== undefined) throw new TypeError("FocusOptions unsupported");
+              legacyFocused += 1;
+            },
+          }
+        : null;
+    },
+  };
+  focusMain.focusMainContent(legacyDoc, (cb) => cb());
+  eq("LD-1-AC3 trình duyệt cũ không hỗ trợ FocusOptions vẫn chuyển tiêu điểm an toàn", legacyFocused, 1);
+
+  let noThrowMissing = true;
+  try {
+    focusMain.focusMainContent(null, (cb) => cb());
+    focusMain.focusMainContent({ getElementById: () => null }, (cb) => cb());
+  } catch {
+    noThrowMissing = false;
+  }
+  eq("LD-1-AC3 thiếu document hoặc #main-content không văng lỗi", noThrowMissing, true);
+}
 
 console.log(`test-install-prompt: ${total - failed}/${total} đạt`);
 process.exit(failed ? 1 : 0);

@@ -26,6 +26,7 @@ flowchart TD
   - Khai báo biến chiều cao `--h-install-bar: calc(var(--h-btn-md) + 2 * var(--space-1) + 1px)` (53 px = 44 px vùng bấm + 2×4 px đệm dọc + 1 px viền dưới) và quy tắc `html[data-install-prompt="reserve"] [data-install-slot]:empty` chừa sẵn đúng chiều cao + màu nền `--surface-tint` + viền `--accent-border`.
   - Khi `InstallPrompt` render `<aside>` bên trong `[data-install-slot]`, bộ chọn `:empty` tự ngừng khớp ngay trong cùng lượt cập nhật DOM nên không bao giờ nhân đôi chiều cao.
   - Dùng `useLayoutEffect` trên trình duyệt để đồng bộ/gỡ `data-install-prompt` ngay trước khi vẽ khung hình khi `InstallPrompt` quyết định không hiện, khi khách bấm nút đóng `X`, khi khách cài xong (`accepted` / `appinstalled`), hoặc khi chuyển trang phía client sang `/shop/cart/`, `/shop/checkout/`, `/install-app/`.
+  - Sửa B1 (QA vòng 1, `LD-1-AC3`): tách `focusMainContent()` sang `frontend/features/install-prompt/focusMain.ts` gọi `focus({ preventScroll: true })` (có dự phòng `focus()`) để bấm `X` vẫn chuyển tiêu điểm về `#main-content` mà không làm trang cuộn xuống 125 px; nâng `test-install-prompt.mjs` lên 217/217 đạt.
 
 ### LD-2 — Nút quay lại ở header phụ (`useGoBack`) không phụ thuộc `document.referrer`
 - **`frontend/components/ShopHeader.tsx`, `frontend/components/ShopFrame.tsx`**:

@@ -1123,8 +1123,10 @@ def check_install_reserve_and_back(browser):
         "() => { const el = document.querySelector('[data-install-slot]'); return el ? el.getBoundingClientRect().height : 0; }"
     )
     top_after_x = page_x.evaluate(VISIBLE_HEADER_TOP_JS)
+    scroll_y_after_x = page_x.evaluate("() => Math.round(window.scrollY)")
+    focused_after_x = page_x.evaluate("() => document.activeElement ? document.activeElement.id : ''")
     R.ok(
-        "LD-1-AC2/AC3 chuyển client sang `/shop/cart/` gỡ chỗ chừa; quay lại `/` bấm X thì thanh và chỗ chừa biến mất ngay (đầu header = 0)",
+        "LD-1-AC2/AC3 chuyển client sang `/shop/cart/` gỡ chỗ chừa; quay lại `/` bấm X thì thanh và chỗ chừa biến mất ngay, không cuộn trang (đầu header = 0, scrollY = 0, tiêu điểm ở #main-content)",
         top_with_bar is not None
         and top_with_bar >= 50
         and attr_on_cart is None
@@ -1133,8 +1135,10 @@ def check_install_reserve_and_back(browser):
         and attr_after_x is None
         and slot_h_after_x == 0
         and top_after_x is not None
-        and abs(top_after_x) <= 1,
-        (top_with_bar, attr_on_cart, top_on_cart, attr_after_x, slot_h_after_x, top_after_x),
+        and abs(top_after_x) <= 1
+        and scroll_y_after_x == 0
+        and focused_after_x == "main-content",
+        (top_with_bar, attr_on_cart, top_on_cart, attr_after_x, slot_h_after_x, top_after_x, scroll_y_after_x, focused_after_x),
     )
     ctx_x.close()
 
