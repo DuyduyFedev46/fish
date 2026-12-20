@@ -24,6 +24,9 @@ class ItemGroup(models.Model):
     # SHOP-2-01: đường dẫn lọc `/shop/?group=<slug>`. Bỏ trống thì `save()` tự sinh từ tên (không
     # đổi khi đổi tên, để link khách đã lưu không chết).
     slug = models.SlugField("Đường dẫn", max_length=80, unique=True, blank=True)
+    # CR-1 (BR-DM-34/35/36): thứ tự hiển thị và câu mô tả ngắn của mục trên Shop.
+    sort_order = models.PositiveIntegerField("Thứ tự hiển thị", default=0)
+    description = models.CharField("Mô tả trên Shop", max_length=200, blank=True, default="")
 
     class Meta:
         verbose_name = "Nhóm hàng"
@@ -51,6 +54,10 @@ class Item(models.Model):
         SIMPLE = "SIMPLE", "Mặt hàng thường"
         BUNDLE = "BUNDLE", "Combo"
 
+    class SaleStatus(models.TextChoices):
+        ON_SALE = "ON_SALE", "Đang bán"
+        COMING_SOON = "COMING_SOON", "Sắp có"
+
     code = models.CharField("Mã hàng", max_length=40, unique=True)
     name = models.CharField("Tên hàng", max_length=200)
     item_group = models.ForeignKey(
@@ -71,6 +78,16 @@ class Item(models.Model):
     spec = models.CharField("Quy cách", max_length=500, blank=True, default="")
     storage = models.CharField("Bảo quản", max_length=500, blank=True, default="")
     origin = models.CharField("Nguồn hàng", max_length=500, blank=True, default="")
+    # CR-10, CR-11 (BR-DM-43, L8): trạng thái mở bán, đơn vị hiển thị cho combo và hồ sơ tự công bố sản phẩm.
+    sale_status = models.CharField(
+        "Trạng thái bán",
+        max_length=12,
+        choices=SaleStatus.choices,
+        default=SaleStatus.ON_SALE,
+    )
+    display_unit = models.CharField("Đơn vị hiển thị", max_length=10, blank=True, default="")
+    self_declaration_no = models.CharField("Số bản tự công bố", max_length=60, blank=True, default="")
+    self_declaration_date = models.DateField("Ngày bản tự công bố", null=True, blank=True)
 
     class Meta:
         verbose_name = "Mặt hàng"

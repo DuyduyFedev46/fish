@@ -427,6 +427,10 @@ SHOP_CANCEL_POLICY_URL = os.getenv("SHOP_CANCEL_POLICY_URL", "/pages/?slug=doi-t
 SHOP_RETURN_REPORT_HOURS = os.getenv("SHOP_RETURN_REPORT_HOURS", "")  # rỗng -> API trả null (E3)
 # Mã giảm giá (BR-DM-21) — lô 3b dùng.
 VOUCHER_MAX_PERCENT = Decimal(os.getenv("VOUCHER_MAX_PERCENT", "50"))
+# Kỳ giá khuyến mãi & trần tổng giảm đơn hàng (02b §2.2 bước 9, BR-DM-38/39/40).
+PROMOTION_COMPARE_AT_DAYS = int(os.getenv("PROMOTION_COMPARE_AT_DAYS", "7"))
+PROMOTION_WARN_DISCOUNT_PERCENT = int(os.getenv("PROMOTION_WARN_DISCOUNT_PERCENT", "50"))
+ORDER_MAX_TOTAL_DISCOUNT_PERCENT = int(os.getenv("ORDER_MAX_TOTAL_DISCOUNT_PERCENT", "50"))
 # Thông tin người bán hiển thị ở site-info (BR-ND-18) — mkt-brand đọc ở lô 5.
 SELLER_ZALO = os.getenv("SELLER_ZALO", "")
 SELLER_FACEBOOK = os.getenv("SELLER_FACEBOOK", "")  # FB-01: link hoặc chữ giữ chỗ, FE tự lọc
