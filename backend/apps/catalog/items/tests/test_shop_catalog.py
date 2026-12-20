@@ -196,8 +196,8 @@ class CatalogShapeTests(ShopCatalogBase):
         self.assertEqual(
             body["groups"],
             [
-                {"slug": "muc", "name": "Mực", "item_count": 2},
-                {"slug": "tom", "name": "Tôm", "item_count": 1},
+                {"slug": "muc", "name": "Mực", "parent_slug": None, "sort_order": 0, "description": "", "item_count": 2},
+                {"slug": "tom", "name": "Tôm", "parent_slug": None, "sort_order": 0, "description": "", "item_count": 1},
             ],
         )
         row = next(i for i in body["items"] if i["item_code"] == "MUC-ONG")
@@ -209,7 +209,7 @@ class CatalogShapeTests(ShopCatalogBase):
         self.assertEqual(row["price"], "278000")
         self.assertEqual(row["unit"], "kg")
         self.assertEqual((row["min_qty"], row["qty_step"]), ("1", "0.5"))
-        self.assertEqual(row["group"], {"slug": "muc", "name": "Mực"})
+        self.assertEqual(row["group"], {"slug": "muc", "name": "Mực", "parent_slug": None})
         self.assertEqual(row["short_note"], "")
         self.assertIsNone(row["image"])
         self.assertEqual(row["stock_level"], "low")
@@ -229,7 +229,10 @@ class CatalogShapeTests(ShopCatalogBase):
         self.item("ONLY-OFF", group=empty_group, active=False)
         body = self.catalog()
         self.assertEqual([i["item_code"] for i in body["items"]], ["SHOWN"])
-        self.assertEqual(body["groups"], [{"slug": "muc", "name": "Mực", "item_count": 1}])
+        self.assertEqual(
+            body["groups"],
+            [{"slug": "muc", "name": "Mực", "parent_slug": None, "sort_order": 0, "description": "", "item_count": 1}],
+        )
 
     def test_empty_catalog(self):
         self.assertEqual(self.catalog(), {"groups": [], "items": []})

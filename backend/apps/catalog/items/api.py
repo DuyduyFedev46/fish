@@ -1,5 +1,6 @@
 """API nội bộ — nhóm hàng, mặt hàng, công thức combo (P-01). CRUD theo perm model (Tầng 1)."""
-from django.db.models import Count
+from django.db.models import Case, Count, IntegerField, Value, When
+from django.db.models.functions import Coalesce
 from rest_framework import viewsets
 
 from apps.ai.declare import AiMeta
@@ -11,20 +12,48 @@ from apps.common.audit import record_audit
 from .filters import apply_item_filters
 from .serializers import BundleLineSerializer, ItemGroupSerializer, ItemSerializer, can_view_item_price
 
+_GROUP_AUDIT_FIELDS = (
+    ("name", "name"),
+    ("slug", "slug"),
+    ("parent", "parent_id"),
+    ("sort_order", "sort_order"),
+    ("description", "description"),
+)
+
 
 class ItemGroupViewSet(viewsets.ModelViewSet):
-    # R14: `parent_name` cần `parent`; `item_count` đếm bằng một truy vấn (không N+1).
-    queryset = ItemGroup.objects.select_related("parent").annotate(item_count=Count("items"))
+    # R14 & CR-1 (02b §3.5): `parent_name` cần `parent`; hai `Count` dùng `distinct=True`; sắp theo cây 2 cấp.
+    queryset = (
+        ItemGroup.objects.select_related("parent")
+        .annotate(
+            item_count=Count("items", distinct=True),
+            child_count=Count("children", distinct=True),
+            root_sort=Coalesce("parent__sort_order", "sort_order"),
+            root_name=Coalesce("parent__name", "name"),
+            root_id=Coalesce("parent_id", "id"),
+            is_child=Case(
+                When(parent__isnull=True, then=Value(0)),
+                default=Value(1),
+                output_field=IntegerField(),
+            ),
+        )
+        .order_by("root_sort", "root_name", "root_id", "is_child", "sort_order", "name", "id")
+    )
     serializer_class = ItemGroupSerializer
     permission_classes = [BusinessModelPermissions]
 
     def perform_update(self, serializer):
-        """SHOP-2b-02 AC1: đổi slug thì ghi AuditLog trước → sau (BR-PQ-04). Slug là mã đường dẫn, không phải dữ liệu cá nhân."""
-        old_slug = serializer.instance.slug
+        """CR-1-AC12, SHOP-2b-02 AC1 (02b §3.5, BR-PQ-04): ghi AuditLog trước → sau cho trường nhóm đã đổi."""
+        instance = serializer.instance
+        before = {audit_key: getattr(instance, attr) for audit_key, attr in _GROUP_AUDIT_FIELDS}
         group = serializer.save()
-        if group.slug != old_slug:
-            record_audit("update_itemgroup", actor=self.request.user, obj=group,
-                         changes={"slug": {"from": old_slug, "to": group.slug}})
+        changes = {}
+        for audit_key, attr in _GROUP_AUDIT_FIELDS:
+            after_val = getattr(group, attr)
+            if after_val != before[audit_key]:
+                changes[audit_key] = {"from": before[audit_key], "to": after_val}
+        if changes:
+            record_audit("update_itemgroup", actor=self.request.user, obj=group, changes=changes)
 
 
 class ItemViewSet(viewsets.ModelViewSet):

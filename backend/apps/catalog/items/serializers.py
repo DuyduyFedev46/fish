@@ -7,13 +7,14 @@ Serializer nhóm hàng, mặt hàng, công thức combo (không có field giá v
 import re
 
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 
 from apps.catalog.images.serializers import serialize_item_image
 from apps.catalog.models import BundleLine, Item, ItemGroup
 from apps.catalog.pricing.services import CURRENT_PRICES_ATTR, current_item_price
 from apps.common.slugs import SLUG_MAX_LENGTH, slugify_vi, unique_slug
 
-from .public_text import PUBLIC_TEXT_LIMITS, public_text_error
+from .public_text import PUBLIC_TEXT_LIMITS, public_claim_error, public_text_error
 
 VIEW_ITEM_PRICE_PERM = "catalog.view_itemprice"
 
@@ -28,17 +29,100 @@ def can_view_item_price(request) -> bool:
 
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_STRICT_INT_PATTERN = re.compile(r"^[+-]?\d+$")
+
+GROUP_DUPLICATE_NAME_MESSAGE = "Tên nhóm đã có."
+GROUP_HOT_DEAL_MESSAGE = "Hot deal tự gom món đang giảm giá, không cần tạo nhóm."
+GROUP_MAX_DEPTH_MESSAGE = "Danh mục Shop chỉ có hai cấp."
+GROUP_CYCLE_MESSAGE = "Không thể chọn nhóm này hoặc nhóm con của nó làm nhóm cha. Hãy chọn nhóm cha khác."
+GROUP_DESCRIPTION_MAX_LENGTH = 200
+GROUP_DESCRIPTION_MAX_MESSAGE = f"Mô tả tối đa {GROUP_DESCRIPTION_MAX_LENGTH} ký tự."
+GROUP_SORT_ORDER_MAX = 9999
+GROUP_SORT_ORDER_MIN_MESSAGE = "Thứ tự phải là số nguyên từ 0 trở lên."
+GROUP_SORT_ORDER_MAX_MESSAGE = f"Thứ tự tối đa là {GROUP_SORT_ORDER_MAX}."
+
+
+class GroupSortOrderField(serializers.Field):
+    """CR-1-AC11, 02b §3.5: số nguyên 0…9999, mặc định 0; chặn số âm, số lẻ, chữ, bool."""
+
+    default_error_messages = {
+        "invalid": GROUP_SORT_ORDER_MIN_MESSAGE,
+        "null": GROUP_SORT_ORDER_MIN_MESSAGE,
+        "max_value": GROUP_SORT_ORDER_MAX_MESSAGE,
+    }
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail("invalid")
+        if isinstance(data, int):
+            value = data
+        elif isinstance(data, str):
+            text = data.strip()
+            if len(text) > 20 or not _STRICT_INT_PATTERN.match(text):
+                self.fail("invalid")
+            value = int(text)
+        else:
+            self.fail("invalid")
+        if value < 0:
+            self.fail("invalid")
+        if value > GROUP_SORT_ORDER_MAX:
+            self.fail("max_value")
+        return value
+
+    def to_representation(self, value):
+        return int(value)
 
 
 class ItemGroupSerializer(serializers.ModelSerializer):
+    name = serializers.CharField(
+        max_length=120,
+        validators=[UniqueValidator(queryset=ItemGroup.objects.all(), message=GROUP_DUPLICATE_NAME_MESSAGE)],
+    )
     # SHOP-2b-02: bỏ trống khi tạo thì tự sinh từ tên; khi sửa không được để trống.
     slug = serializers.CharField(required=False, allow_blank=True, max_length=SLUG_MAX_LENGTH, trim_whitespace=True)
     parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
+    sort_order = GroupSortOrderField(required=False, default=0)
+    description = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=GROUP_DESCRIPTION_MAX_LENGTH,
+        error_messages={"max_length": GROUP_DESCRIPTION_MAX_MESSAGE},
+    )
+    child_count = serializers.SerializerMethodField()
     item_count = serializers.SerializerMethodField()
 
     class Meta:
         model = ItemGroup
-        fields = ["id", "name", "slug", "parent", "parent_name", "item_count"]
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "parent",
+            "parent_name",
+            "sort_order",
+            "description",
+            "child_count",
+            "item_count",
+        ]
+
+    def validate_name(self, value):
+        """CR-1-AC9, AC10 (02b §3.5): chặn tên trùng mục ảo Hot deal; kiểm chữ công khai và L9 khi tạo/đổi tên."""
+        normalized = " ".join((value or "").split())
+        if normalized.casefold() == "hot deal":
+            raise serializers.ValidationError(GROUP_HOT_DEAL_MESSAGE)
+        if self.instance is None or value != self.instance.name:
+            error = public_text_error(value) or public_claim_error(value)
+            if error:
+                raise serializers.ValidationError(error)
+        return value
+
+    def validate_description(self, value):
+        """CR-1-AC10 (02b §3.5, BR-DM-36, 25): kiểm chữ công khai và cụm chữ cấm L9."""
+        error = public_text_error(value) or public_claim_error(value)
+        if error:
+            raise serializers.ValidationError(error)
+        return value
 
     def validate_slug(self, value):
         value = (value or "").strip()
@@ -61,18 +145,26 @@ class ItemGroupSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def validate_parent(self, parent):
-        """N13-3: nhóm không được chọn chính nó hoặc nhóm con/cháu của nó làm nhóm cha (chống vòng)."""
-        if parent is None or self.instance is None:
-            return parent
-        seen, node = set(), parent
-        while node is not None and node.pk not in seen:
-            if node.pk == self.instance.pk:
-                raise serializers.ValidationError(
-                    "Không thể chọn nhóm này hoặc nhóm con của nó làm nhóm cha. Hãy chọn nhóm cha khác."
-                )
-            seen.add(node.pk)
-            node = node.parent
+        """N13-3 (kiểm vòng trước) + CR-1-AC5/AC6 (danh mục Shop tối đa hai cấp, 02b §3.5)."""
+        if parent is None:
+            return None
+        if self.instance is not None:
+            seen, node = set(), parent
+            while node is not None and node.pk not in seen:
+                if node.pk == self.instance.pk:
+                    raise serializers.ValidationError(GROUP_CYCLE_MESSAGE)
+                seen.add(node.pk)
+                node = node.parent
+            if self.instance.children.exists():
+                raise serializers.ValidationError(GROUP_MAX_DEPTH_MESSAGE)
+        if parent.parent_id is not None:
+            raise serializers.ValidationError(GROUP_MAX_DEPTH_MESSAGE)
         return parent
+
+    def get_child_count(self, obj) -> int:
+        """Số nhóm con trực tiếp. View danh sách đã annotate; bản ghi vừa tạo thì đếm."""
+        annotated = getattr(obj, "child_count", None)
+        return annotated if annotated is not None else obj.children.count()
 
     def get_item_count(self, obj) -> int:
         """Số mặt hàng thuộc nhóm (kể cả đang ẩn). View danh sách đã annotate; bản ghi vừa tạo thì đếm."""
