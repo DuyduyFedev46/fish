@@ -1,6 +1,6 @@
 // API module catalog — A2 (ảnh mặt hàng) + Lô 13 (ED-30, ED-31) theo contract BE R14.
 //   GET   /api/catalog/items/?item_group=&is_active=&item_type=&has_image=&page=
-//   GET   /api/catalog/items/{id}/   POST /items/   PATCH /items/{id}/        (PATCH: chỉ Chủ — catalog.change_item)
+//   GET   /api/catalog/items/{id}/   POST /items/   PATCH /items/{id}/        (PATCH: chỉ Chủ — catalog.change_item; gồm sale_status, display_unit, self_declaration_*)
 //   POST  /api/catalog/items/{id}/image/                                     (multipart, A2)
 //   POST  /api/catalog/bundle-lines/                                         (công thức combo, mỗi dòng một lần)
 //   GET   /api/catalog/item-prices/?item=<id>    POST /item-prices/          (đặt giá mới; BE tự đóng giá cũ)

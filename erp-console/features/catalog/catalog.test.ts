@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { itemListQuery, pricingRuleQuery } from "./api";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { todayInVietnam } from "@/shared/lib/format";
+import { Chip } from "@/shared/ui/Chip";
+import { createItem, itemListQuery, pricingRuleQuery, updateItem } from "./api";
 import {
   addDays,
   discountNumber,
   draftOfGroup,
+  draftOfSaleStatus,
   eligibleParentGroups,
   emptyGroupDraft,
   emptyItemDraft,
@@ -18,6 +23,7 @@ import {
   hasGroupErrors,
   hasItemErrors,
   isGroupParentLocked,
+  ITEM_SALE_STATUS,
   itemInputOf,
   lineInputOf,
   moneyDigits,
@@ -29,12 +35,17 @@ import {
   parseQtyKg,
   priceCell,
   priceInfo,
+  priceUnit,
+  publicClaimError,
   ruleCondition,
   ruleDiscountText,
   ruleInputOf,
+  saleStatusModalBannerError,
+  saleStatusPatchOf,
   shelfLifeText,
   sortGroupsAsTree,
   tomorrowOf,
+  validateDisplayUnit,
   validateGroupDescription,
   validateGroupDraft,
   validateGroupName,
@@ -43,11 +54,15 @@ import {
   validateItem,
   validatePrice,
   validateRule,
+  validateSaleStatusDraft,
+  validateSelfDeclarationDate,
+  validateSelfDeclarationNo,
 } from "./catalogModel";
 import { ApiError } from "@/shared/lib/http";
 import { mockCatalogApi } from "./mock";
+import { mockPromotionApi } from "./promotions/mock";
 import { catalogAbility, CATALOG_PERM } from "./permissions";
-import { EMPTY_ITEM_PARAMS, type ItemGroup } from "./types";
+import { EMPTY_ITEM_PARAMS, type CatalogItem, type ItemGroup } from "./types";
 
 const token = (username: string) => `mock-token-${username}-${Date.now() + 60_000}`;
 const call = (username: string, method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT", path: string, body?: unknown) =>
@@ -716,6 +731,390 @@ describe("CR-1 & CR-3: cây danh mục Shop 2 cấp, thứ tự, mô tả và c�
       }
       const after = (call("loc", "GET", GROUPS).body as Page<ItemGroup>).results;
       expect(after).toEqual(before);
+    });
+  });
+});
+
+describe("CR-10 & CR-11 (lô D-ERP): đơn vị hiển thị combo ('hũ'), trạng thái bán 'Sắp có' và hồ sơ tự công bố", () => {
+  type Page<T> = { count: number; next: string | null; results: T[] };
+  const ITEMS = "/api/catalog/items/";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("CR-10-AC1, AC2: priceUnit, priceCell và priceInfo hiện 'hũ' khi combo đặt display_unit, mặc định 'combo', mặt hàng thường luôn 'kg'", () => {
+    const current_price = { rate: "180000.00", valid_from: "2026-12-01", valid_upto: null };
+    expect(priceUnit("BUNDLE", "hũ")).toBe("hũ");
+    expect(priceUnit("BUNDLE", "  ")).toBe("combo");
+    expect(priceUnit("SIMPLE", "hũ")).toBe("kg");
+    expect(priceCell({ item_type: "BUNDLE", display_unit: "hũ", current_price })).toMatch(/180\.000.*\/hũ$/);
+    expect(priceInfo({ item_type: "BUNDLE", display_unit: "hũ", current_price })).toMatch(/180\.000.* \/ hũ$/);
+    expect(priceCell({ item_type: "BUNDLE", display_unit: "", current_price })).toMatch(/\/combo$/);
+    expect(priceInfo({ item_type: "SIMPLE", display_unit: "hũ", current_price })).toMatch(/ \/ kg$/);
+  });
+
+  it("CR-10-AC1, AC6: form mặt hàng hỗ trợ displayUnit, saleStatus, bản tự công bố và chặn display_unit / ngày / chữ cấm sai quy tắc", () => {
+    const bundleDraft = {
+      ...emptyItemDraft("BUNDLE"),
+      code: "HU-CA-HOI-TEST",
+      name: "Hũ cá hồi ngâm tương 500 g",
+      itemGroup: "4",
+      displayUnit: "  hũ  ",
+      saleStatus: "COMING_SOON" as const,
+      selfDeclarationNo: "BỎ QUA KHI SẮP CÓ",
+      selfDeclarationDate: "2026-12-20",
+      lines: [{ key: 1, component: "1", qty: "0,5" }],
+    };
+    expect(hasItemErrors(validateItem(bundleDraft))).toBe(false);
+    expect(itemInputOf(bundleDraft)).toMatchObject({
+      code: "HU-CA-HOI-TEST",
+      item_type: "BUNDLE",
+      display_unit: "hũ",
+      sale_status: "COMING_SOON",
+      self_declaration_no: "",
+      self_declaration_date: null,
+    });
+
+    // Khi ON_SALE: số và ngày bản tự công bố đi vào thân gửi
+    const onSaleDraft = {
+      ...bundleDraft,
+      saleStatus: "ON_SALE" as const,
+      selfDeclarationNo: "  02/CAVE/2026  ",
+      selfDeclarationDate: "2026-12-20",
+    };
+    expect(hasItemErrors(validateItem(onSaleDraft))).toBe(false);
+    expect(itemInputOf(onSaleDraft)).toMatchObject({
+      sale_status: "ON_SALE",
+      self_declaration_no: "02/CAVE/2026",
+      self_declaration_date: "2026-12-20",
+    });
+
+    // Rỗng -> lưu "" (mặc định combo)
+    const emptyUnit = { ...bundleDraft, displayUnit: "   " };
+    expect(hasItemErrors(validateItem(emptyUnit))).toBe(false);
+    expect(itemInputOf(emptyUnit)).toMatchObject({ display_unit: "" });
+
+    // > 10 ký tự, có số, có SĐT, ký tự đặc biệt, hoặc SIMPLE có display_unit -> lỗi đúng câu 02b §7.2
+    for (const badUnit of ["hũ thuỷ tinh", "hũ 500g", "0900000000", "hũ-nhỏ"]) {
+      expect(validateDisplayUnit(badUnit, "BUNDLE")).toBe("Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo.");
+      expect(validateItem({ ...bundleDraft, displayUnit: badUnit }).displayUnit).toBe(
+        "Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo.",
+      );
+    }
+    expect(validateDisplayUnit("hũ", "SIMPLE")).toBe("Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo.");
+
+    // Kiểm số bản tự công bố > 60 ký tự và ngày không tồn tại trên lịch
+    expect(validateSelfDeclarationNo("x".repeat(60))).toBeNull();
+    expect(validateSelfDeclarationNo("x".repeat(61))).toBe("Số bản tự công bố tối đa 60 ký tự.");
+    expect(validateSelfDeclarationDate("")).toBeNull();
+    expect(validateSelfDeclarationDate("2026-12-20")).toBeNull();
+    expect(validateSelfDeclarationDate("2026-02-31")).toBe("Ngày bản tự công bố không hợp lệ.");
+    expect(validateSelfDeclarationDate("20/12/2026")).toBe("Ngày bản tự công bố không hợp lệ.");
+
+    // Chữ công dụng trên form khi Sắp có bị chặn ngay trên form
+    const badClaimDraft = { ...bundleDraft, spec: "Quy trình ĐẠT CHUẨN quốc tế" };
+    expect(validateItem(badClaimDraft).spec).toBe('Không dùng chữ "đạt chuẩn" trên Shop.');
+  });
+
+  it("CR-11-AC6: saleStatusPatchOf chỉ gửi trường đã đổi và saleStatusModalBannerError gộp lỗi trường ngoài hộp", () => {
+    const soonItem: Pick<CatalogItem, "sale_status" | "self_declaration_no" | "self_declaration_date"> = {
+      sale_status: "COMING_SOON",
+      self_declaration_no: "",
+      self_declaration_date: null,
+    };
+    const initial = draftOfSaleStatus(soonItem);
+    expect(saleStatusPatchOf(soonItem, initial)).toEqual({});
+
+    const openingDraft = {
+      saleStatus: "ON_SALE" as const,
+      selfDeclarationNo: " 03/CAVE/2026 ",
+      selfDeclarationDate: "2026-12-21",
+    };
+    expect(validateSaleStatusDraft(openingDraft)).toEqual({});
+    expect(saleStatusPatchOf(soonItem, openingDraft)).toEqual({
+      sale_status: "ON_SALE",
+      self_declaration_no: "03/CAVE/2026",
+      self_declaration_date: "2026-12-21",
+    });
+
+    // Lỗi trực tiếp trên ô của modal không nhân đôi lên banner; lỗi trường khác (vd description) được gộp lên banner
+    expect(
+      saleStatusModalBannerError("Dữ liệu chưa hợp lệ.", {
+        sale_status: "Đặt giá niêm yết trước khi mở bán.",
+      }),
+    ).toBeNull();
+    expect(
+      saleStatusModalBannerError("Dữ liệu chưa hợp lệ.", {
+        description: 'Không dùng chữ "sạch" trên Shop.',
+      }),
+    ).toBe('Không dùng chữ "sạch" trên Shop.');
+  });
+
+  it("CR-10-AC1, AC6 (mock API): tạo/sửa combo với display_unit='hũ', rỗng về '', chặn SIMPLE hoặc > 10 chữ / có số", () => {
+    const created = call("loc", "POST", ITEMS, {
+      code: "HU-GHE-500",
+      name: "Hũ ghẹ ngâm tương 500 g",
+      item_group: 4,
+      item_type: "BUNDLE",
+      stock_uom: "Kg",
+      shelf_life_in_days: 5,
+      has_batch_no: false,
+      has_expiry_date: false,
+      is_active: true,
+      description: "",
+      display_unit: "hũ",
+      sale_status: "COMING_SOON",
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      code: "HU-GHE-500",
+      display_unit: "hũ",
+      sale_status: "COMING_SOON",
+      self_declaration_no: "",
+      self_declaration_date: null,
+    });
+    const createdId = (created.body as { id: number }).id;
+
+    // Rỗng -> lưu ""
+    const cleared = call("loc", "PATCH", `${ITEMS}${createdId}/`, { display_unit: "   " });
+    expect(cleared.status).toBe(200);
+    expect((cleared.body as { display_unit: string }).display_unit).toBe("");
+
+    // Đặt lại "hũ"
+    const resetJar = call("loc", "PATCH", `${ITEMS}${createdId}/`, { display_unit: "hũ" });
+    expect(resetJar.status).toBe(200);
+    expect((resetJar.body as { display_unit: string }).display_unit).toBe("hũ");
+
+    // Combo khác vẫn giữ "" (mặc định combo)
+    const otherCombo = call("loc", "GET", `${ITEMS}6/`);
+    expect((otherCombo.body as { display_unit: string }).display_unit).toBe("");
+
+    // Ngoài đường thuận: > 10 ký tự, có số, SĐT, đặt cho món SIMPLE
+    for (const bad of ["đơn vị dài quá", "hũ 500", "0900000123", "hũ/lọ"]) {
+      const res = call("loc", "PATCH", `${ITEMS}${createdId}/`, { display_unit: bad });
+      expect(res.status).toBe(400);
+      expect((res.body as Record<string, string[]>).display_unit).toEqual([
+        "Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo.",
+      ]);
+    }
+    const simpleBad = call("loc", "PATCH", `${ITEMS}1/`, { display_unit: "hũ" });
+    expect(simpleBad.status).toBe(400);
+    expect((simpleBad.body as Record<string, string[]>).display_unit).toEqual([
+      "Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo.",
+    ]);
+  });
+
+  it("CR-11-AC6, AC7 & CR-5-AC22: chặn khuyến mãi trên món Sắp có; chặn mở bán khi chưa có giá niêm yết; có giá thì mở bán kèm hồ sơ tự công bố", () => {
+    const soonRes = call("loc", "POST", ITEMS, {
+      code: "HU-BAO-NGU",
+      name: "Hũ bào ngư ngâm tương",
+      item_group: 4,
+      item_type: "BUNDLE",
+      stock_uom: "Kg",
+      shelf_life_in_days: 7,
+      has_batch_no: false,
+      has_expiry_date: false,
+      is_active: true,
+      description: "",
+      display_unit: "hũ",
+      sale_status: "COMING_SOON",
+    });
+    expect(soonRes.status).toBe(201);
+    const id = (soonRes.body as { id: number }).id;
+
+    // CR-5-AC22: món Sắp có chưa được đặt khuyến mãi
+    const today = todayInVietnam();
+    const promoBlocked = mockPromotionApi({
+      method: "POST",
+      path: "/api/catalog/item-promotions/",
+      body: { item: id, sale_price: "150000", start_date: today, end_date: today },
+      token: token("loc"),
+    });
+    expect(promoBlocked.status).toBe(400);
+    expect((promoBlocked.body as Record<string, string[]>).item).toEqual([
+      "Món chưa mở bán, chưa đặt được khuyến mãi.",
+    ]);
+
+    // CR-11-AC7: chưa có giá niêm yết hiệu lực -> 400
+    const blocked = call("loc", "PATCH", `${ITEMS}${id}/`, { sale_status: "ON_SALE" });
+    expect(blocked.status).toBe(400);
+    expect((blocked.body as Record<string, string[]>).sale_status).toEqual([
+      "Đặt giá niêm yết trước khi mở bán.",
+    ]);
+
+    // Đặt giá niêm yết hiệu lực từ hôm nay
+    const priced = call("loc", "POST", "/api/catalog/item-prices/", {
+      price_list: 1,
+      item: id,
+      rate: "250000.00",
+      valid_from: today,
+      valid_upto: null,
+    });
+    expect(priced.status).toBe(201);
+
+    // Kiểm lỗi ngày tự công bố sai định dạng trước khi lưu đúng
+    const badDate = call("loc", "PATCH", `${ITEMS}${id}/`, {
+      sale_status: "ON_SALE",
+      self_declaration_date: "2026-02-30",
+    });
+    expect(badDate.status).toBe(400);
+    expect((badDate.body as Record<string, string[]>).self_declaration_date).toEqual([
+      "Ngày bản tự công bố không hợp lệ.",
+    ]);
+
+    // CR-11-AC6: Chủ đổi Sắp có -> Đang bán kèm số và ngày bản tự công bố
+    const opened = call("loc", "PATCH", `${ITEMS}${id}/`, {
+      sale_status: "ON_SALE",
+      self_declaration_no: "05/CAVE/2026",
+      self_declaration_date: "2026-12-20",
+    });
+    expect(opened.status).toBe(200);
+    expect(opened.body).toMatchObject({
+      id,
+      sale_status: "ON_SALE",
+      display_unit: "hũ",
+      self_declaration_no: "05/CAVE/2026",
+      self_declaration_date: "2026-12-20",
+    });
+
+    const timeline = call("loc", "GET", `/api/guidance/item/${id}/`);
+    expect(timeline.status).toBe(200);
+    const labels = ((timeline.body as { timeline: { label: string }[] }).timeline ?? []).map((t) => t.label).join(" | ");
+    expect(labels).toContain("Sắp có");
+    expect(labels).toContain("Đang bán");
+  });
+
+  it("CR-11-AC8 & L9 (02b §8 R7): chặn chữ công dụng/sức khoẻ trên món 'Sắp có' (kể cả khi chuyển trạng thái sau) và chữ cấm L9", () => {
+    expect(publicClaimError("Tôm bóc vỏ, đóng bọc hút chân không.", true)).toBeNull();
+    expect(publicClaimError("Món ăn rất bổ dưỡng", false)).toBeNull();
+    expect(publicClaimError("Món ăn rất bổ dưỡng", true)).toBe('Không dùng chữ "bổ" trên Shop.');
+
+    // Tạo món Sắp có chứa chữ công dụng -> 400
+    const badCreate = call("loc", "POST", ITEMS, {
+      code: "HU-SACH-1",
+      name: "Hũ tôm ngâm tương",
+      item_group: 4,
+      item_type: "BUNDLE",
+      stock_uom: "Kg",
+      shelf_life_in_days: 5,
+      is_active: true,
+      description: "Nguyên liệu SẠCH tự nhiên",
+      sale_status: "COMING_SOON",
+    });
+    expect(badCreate.status).toBe(400);
+    expect((badCreate.body as Record<string, string[]>).description).toEqual(['Không dùng chữ "sạch" trên Shop.']);
+
+    // Món Đang bán có chữ "tốt cho sức khỏe" (hợp lệ khi Đang bán), sau đó PATCH sang COMING_SOON -> 400 theo giá trị cuối
+    const onSale = call("loc", "POST", ITEMS, {
+      code: "HU-BO-DUONG",
+      name: "Hũ sò điệp ngâm tương",
+      item_group: 4,
+      item_type: "BUNDLE",
+      stock_uom: "Kg",
+      shelf_life_in_days: 5,
+      is_active: true,
+      description: "Món ăn tốt cho sức khỏe gia đình",
+      sale_status: "ON_SALE",
+    });
+    expect(onSale.status).toBe(201);
+    const onSaleId = (onSale.body as { id: number }).id;
+
+    const badSwitch = call("loc", "PATCH", `${ITEMS}${onSaleId}/`, { sale_status: "COMING_SOON" });
+    expect(badSwitch.status).toBe(400);
+    expect((badSwitch.body as Record<string, string[]>).description).toEqual([
+      'Không dùng chữ "tốt cho sức khoẻ" trên Shop.',
+    ]);
+
+    // Chữ cấm L9 ("xả kho", "giá gốc", "cận hạn"...) bị chặn cả khi ON_SALE
+    const badL9 = call("loc", "PATCH", `${ITEMS}${onSaleId}/`, { short_note: "Hàng cận hạn ưu đãi" });
+    expect(badL9.status).toBe(400);
+    expect((badL9.body as Record<string, string[]>).short_note).toEqual(['Không dùng chữ "cận hạn" trên Shop.']);
+  });
+
+  it("CR-10-AC8, CR-11-AC9, AC11: các vai ngoài Chủ bị 403 khi PATCH display_unit / sale_status; không rò khoá giá vốn", () => {
+    const rows = (call("loc", "GET", ITEMS).body as Page<Record<string, unknown>>).results;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row).toHaveProperty("sale_status");
+      expect(row).toHaveProperty("display_unit");
+      expect(row).toHaveProperty("self_declaration_no");
+      expect(row).toHaveProperty("self_declaration_date");
+      expect(row).not.toHaveProperty("purchase_rate");
+      expect(row).not.toHaveProperty("landed_unit_cost");
+      expect(row).not.toHaveProperty("below_cost_warning");
+    }
+
+    for (const user of ["ql1", "kho1", "giao1", "cs2", "nogroup1"] as const) {
+      expect(call(user, "PATCH", `${ITEMS}6/`, { display_unit: "hũ" }).status).toBe(403);
+      expect(call(user, "PATCH", `${ITEMS}6/`, { sale_status: "COMING_SOON" }).status).toBe(403);
+      expect(call(user, "PATCH", `${ITEMS}6/`, { self_declaration_no: "99/X" }).status).toBe(403);
+    }
+  });
+
+  it("Chip ITEM_SALE_STATUS và các hàm API gửi đúng wire JSON khi gọi backend thật (NEXT_PUBLIC_USE_MOCK=0)", async () => {
+    expect(renderToStaticMarkup(createElement(Chip, { table: ITEM_SALE_STATUS, value: "ON_SALE" }))).toBe(
+      '<span class="stat-chip good">Đang bán</span>',
+    );
+    expect(renderToStaticMarkup(createElement(Chip, { table: ITEM_SALE_STATUS, value: "COMING_SOON" }))).toBe(
+      '<span class="stat-chip warn">Sắp có</span>',
+    );
+
+    const sent: { method: string; url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        sent.push({
+          method: init?.method ?? "GET",
+          url: String(input),
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+        });
+        return new Response(JSON.stringify({ id: 99 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    await createItem({
+      code: "HU-CA-HOI",
+      name: "Hũ cá hồi ngâm tương 500 g",
+      item_group: 4,
+      item_type: "BUNDLE",
+      stock_uom: "Kg",
+      shelf_life_in_days: 5,
+      has_batch_no: false,
+      has_expiry_date: false,
+      is_active: true,
+      description: "",
+      sale_status: "COMING_SOON",
+      display_unit: "hũ",
+      self_declaration_no: "",
+      self_declaration_date: null,
+    });
+    await updateItem(99, {
+      sale_status: "ON_SALE",
+      display_unit: "hũ",
+      self_declaration_no: "06/CAVE/2026",
+      self_declaration_date: "2026-12-21",
+    });
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0].method).toBe("POST");
+    expect(sent[0].url).toContain("/api/catalog/items/");
+    expect(sent[0].body).toMatchObject({
+      sale_status: "COMING_SOON",
+      display_unit: "hũ",
+      self_declaration_no: "",
+      self_declaration_date: null,
+    });
+    expect(sent[1].method).toBe("PATCH");
+    expect(sent[1].url).toContain("/api/catalog/items/99/");
+    expect(sent[1].body).toEqual({
+      sale_status: "ON_SALE",
+      display_unit: "hũ",
+      self_declaration_no: "06/CAVE/2026",
+      self_declaration_date: "2026-12-21",
     });
   });
 });
