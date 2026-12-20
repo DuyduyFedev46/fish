@@ -69,6 +69,14 @@
   color: var(--ink-2);
 }
 
+.promoEnd {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
 .note {
   min-height: 18px;
   margin: 0;

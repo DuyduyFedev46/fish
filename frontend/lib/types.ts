@@ -42,7 +42,18 @@ export type CatalogItem = {
   name: string;
   item_type: ItemType;
   unit: SaleUnit;
+  /** Giá bán hôm nay (đã tính khuyến mãi nếu có kỳ hiệu lực, CR-7). */
   price: Money;
+  /** Giá gạch khi đủ 7 ngày giá niêm yết không đổi trước đợt giảm; ngược lại `null` (L4, CR-7). */
+  compare_at_price: Money | null;
+  /** Phần trăm giảm làm tròn xuống nguyên % khi có `compare_at_price`; ngược lại `null` (L5, CR-7). */
+  discount_percent: number | null;
+  /** Có kỳ khuyến mãi hiệu lực hôm nay (chỉ từ `ItemPromotion`, không suy từ lô/tồn, CR-7-AC13). */
+  is_hot_deal: boolean;
+  /** Thứ tự 1…n trong mục Hot deal do máy chủ xếp sẵn; `null` khi không thuộc Hot deal. */
+  hot_deal_rank: number | null;
+  /** Hạn kết thúc kỳ khuyến mãi (ISO UTC có `Z`, tương ứng 23:59:59 ngày kết thúc giờ VN); `null` khi không có kỳ. */
+  promotion_ends_at: string | null;
   stock_level: StockLevel;
   min_qty: string;
   qty_step: string;
@@ -53,6 +64,8 @@ export type CatalogItem = {
 
 export type CatalogResponse = {
   groups: CatalogGroup[];
+  /** Số món đang bán có `is_hot_deal = true` (CR-7-AC1, AC12). */
+  hot_deal_count: number;
   items: CatalogItem[];
 };
 
@@ -78,6 +91,8 @@ export type CreateOrderItemInput = {
   item_code: string;
   /** Chuỗi tối giản: "1", "1.5"; combo luôn nguyên (BR-BH-22). */
   qty: string;
+  /** Giá bán trên một đơn vị khách thấy trong giỏ lúc bấm Đặt hàng (CR-8, 02b §3.2). */
+  expected_rate?: Money;
 };
 
 /** Kiểu địa chỉ (STA-02): mới = tỉnh → phường/xã; cũ = tỉnh → quận/huyện → phường/xã. */
@@ -182,6 +197,21 @@ export type CreateOrderResponse = {
 /** Một dòng lỗi tồn kho: `out` hết hẳn, `short` còn nhưng không đủ số khách đặt. Không có số kg (BR-BH-24). */
 export type OutOfStockLine = { item_code: string; stock_level: "out" | "short" };
 export type InvalidQtyLine = { item_code: string; min_qty: string; qty_step: string };
+
+/** Một dòng lệch giá khi đặt hàng (`400 PRICE_CHANGED`, CR-8, 02b §3.2). Chỉ có mã hàng và giá bán công khai. */
+export type PriceChangedReason = "PROMOTION_ENDED" | "PRICE_UPDATED";
+export type PriceChangedLine = {
+  item_code: string;
+  old_price: Money;
+  new_price: Money;
+  reason: PriceChangedReason;
+};
+export type PriceChangedErrorData = {
+  code: "PRICE_CHANGED";
+  detail: string;
+  lines: PriceChangedLine[];
+  new_total: Money;
+};
 
 /** `state` do máy chủ tính (bảng E6, 02b §3.4.2). FE chỉ ánh xạ sang màn (features/checkout/orderState.ts). */
 export type OrderState =
@@ -289,6 +319,10 @@ export type VoucherCheckResult = {
   /** Tổng hiển thị = số này, FE không tự tính giảm. */
   total_after: Money;
   terms: VoucherTerms | null;
+  /** Đã cắt mức giảm của mã theo trần tổng giảm 50% giá niêm yết của đơn (CR-9, 02b §3.4). */
+  cap_applied: boolean;
+  /** Câu giải thích do máy chủ dựng sẵn khi `cap_applied = true`; ngược lại `null`. */
+  cap_note: string | null;
 };
 
 export class ApiError extends Error {

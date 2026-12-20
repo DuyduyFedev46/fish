@@ -150,9 +150,10 @@ export async function getCatalogItem(itemCode: string): Promise<CatalogItemDetai
 // `getSiteInfo` nằm ở features/site/api.ts (một nguồn duy nhất, SR-23 F10).
 
 /**
- * Tạo đơn (02b §3.3). Gửi lại cùng `client_request_id` thì máy chủ trả đơn đã có (HTTP 200), không giữ chỗ thêm.
+ * Tạo đơn (02b §3.3; CR-8 `2026-12-12-shop-category-rename/02b-tech-design.md` §3.2).
+ * Gửi lại cùng `client_request_id` thì máy chủ trả đơn đã có (HTTP 200), không giữ chỗ thêm.
  * Lỗi nghiệp vụ là `ApiError` có `code` (OUT_OF_STOCK, INVALID_QTY, VALIDATION, POLICY_CHANGED, SHOP_CLOSED,
- * VOUCHER_INVALID, throttled); lỗi mạng là lỗi không phải ApiError (fetch ném TypeError).
+ * VOUCHER_INVALID, PRICE_CHANGED, throttled); lỗi mạng là lỗi không phải ApiError (fetch ném TypeError).
  * Không log `payload` (có tên, SĐT, địa chỉ khách).
  */
 export async function createOrder(payload: CreateOrderPayload): Promise<CreateOrderResponse> {

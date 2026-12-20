@@ -286,6 +286,14 @@
   padding-bottom: var(--space-3);
 }
 
+.hotDealIntro {
+  margin: calc(var(--space-1) * -1) 0 var(--space-3);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 .blockTitle {
   display: inline-flex;
   align-items: center;
@@ -610,6 +618,13 @@
     color: var(--ink-2);
     font-size: 15px;
     font-weight: 500;
+  }
+  .tileOldPrice {
+    margin-left: var(--space-1);
+    color: var(--ink-3);
+    font-size: 14px;
+    font-weight: 400;
+    text-decoration: line-through;
   }
   .tileCta {
     margin-top: var(--space-2);

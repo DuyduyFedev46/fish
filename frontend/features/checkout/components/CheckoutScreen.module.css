@@ -190,6 +190,122 @@
   white-space: nowrap;
 }
 
+.summaryOldPrice {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* CR-8-AC1: trên điện thoại (< 768px) CartSummary ẩn danh sách dòng để gọn thanh đáy; khi đơn có món giá gạch, hiện thẻ tóm tắt món gọn ở đầu cột form. */
+.mobilePromoSummary {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs, none);
+}
+
+.mobilePromoList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mobilePromoItem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.mobilePromoItem + .mobilePromoItem {
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--border-subtle, var(--border));
+}
+
+.mobilePromoName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.mobilePromoUnit {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.mobilePromoAmount {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (min-width: 768px) {
+  .mobilePromoSummary {
+    display: none;
+  }
+}
+
+/* CR-8-AC2, AC11: nội dung hộp thoại báo giá đổi (`PRICE_CHANGED`). */
+.priceChangedBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  text-align: left;
+}
+
+.priceChangedList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.priceChangedItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle, var(--border));
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-2);
+}
+
+.priceChangedReason {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.priceChangedAmounts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.priceChangedAmounts strong {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
 /* RC-1, LD-5-AC2: banner báo đã điền sẵn thông tin người nhận lần trước + nút xoá ngay trên máy (vùng chạm >= 44px).
  * Theo bề rộng thực tế của khung banner (container query, kèm fallback media query):
  * - Khung hẹp (< 380px: điện thoại 360/390px và cột trái 2 cột ở 768..959px): xếp hai dòng gọn, ẩn dấu chấm giữa để không treo cuối dòng.

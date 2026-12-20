@@ -11,7 +11,17 @@ import { getSiteInfo } from "@/features/site/api";
 import { fetchPublicEntries } from "@/features/content/api";
 import type { PublicEntryListItem } from "@/features/content/types";
 import { itemHref, toCardItem } from "@/features/catalog/cardItem";
-import { groupRepresentativeImage, matchesGroup, topLevelGroups } from "@/features/catalog/catalogView";
+import {
+  HOT_DEAL_HREF,
+  HOT_DEAL_INTRO,
+  HOT_DEAL_LABEL,
+  HOT_DEAL_NAV_KEY,
+  filterAndSort,
+  groupRepresentativeImage,
+  hotDealRepresentativeImage,
+  matchesGroup,
+  topLevelGroups,
+} from "@/features/catalog/catalogView";
 import { groupIconOf } from "@/features/catalog/groupIcon";
 import ShopFrame from "@/components/ShopFrame";
 import CategoryTile from "@/components/catalog/CategoryTile";
@@ -102,11 +112,14 @@ export default function HomeScreen() {
 
   const view = useMemo(() => {
     const items = catalog?.items ?? [];
+    const hotDealCount = catalog?.hot_deal_count ?? 0;
+    const hotDeals = filterAndSort(items, { q: "", group: "", deal: "hot", sort: "default" }).slice(0, RAIL_LIMIT);
+    const hotDealImage = hotDealRepresentativeImage(items);
     const topGroups = topLevelGroups(catalog?.groups ?? []);
     const simple = items.filter((i) => i.item_type === "SIMPLE" && i.stock_level !== "out").slice(0, RAIL_LIMIT);
     const combos = outLast(items.filter((i) => matchesGroup(i, "combo"))).slice(0, COMBO_LIMIT);
     const featuredCombo = combos.find((c) => c.stock_level !== "out") ?? combos[0];
-    return { items, topGroups, simple, combos, featuredCombo };
+    return { items, hotDealCount, hotDeals, hotDealImage, topGroups, simple, combos, featuredCombo };
   }, [catalog]);
 
   const busy = state === "loading";
@@ -125,6 +138,15 @@ export default function HomeScreen() {
                   <span className={s.tileTitle}>{view.featuredCombo.name}</span>
                   <span className={cx(s.tilePrice, "num")}>
                     {formatPriceVnd(view.featuredCombo.price)} <span className={s.tileUnit}>/ combo</span>
+                    {view.featuredCombo.compare_at_price ? (
+                      <>
+                        {" "}
+                        <del className={s.tileOldPrice}>
+                          <span className="visually-hidden">Giá cũ </span>
+                          {formatPriceVnd(view.featuredCombo.compare_at_price)}
+                        </del>
+                      </>
+                    ) : null}
                   </span>
                   <span className={s.tileCta}>Xem chi tiết combo →</span>
                 </span>
@@ -163,6 +185,16 @@ export default function HomeScreen() {
                   </div>
                 ) : (
                   <nav aria-label="Danh mục" className={s.catGrid}>
+                    {view.hotDealCount > 0 ? (
+                      <CategoryTile
+                        key={HOT_DEAL_NAV_KEY}
+                        label={HOT_DEAL_LABEL}
+                        href={HOT_DEAL_HREF}
+                        icon="combo"
+                        image={view.hotDealImage}
+                        itemCount={view.hotDealCount}
+                      />
+                    ) : null}
                     {view.topGroups.map((g) => (
                       <CategoryTile
                         key={g.slug}
@@ -187,6 +219,27 @@ export default function HomeScreen() {
               </section>
 
               <HomeCommitments items={commitments} />
+
+              {!busy && view.hotDealCount > 0 && view.hotDeals.length > 0 ? (
+                <section className={s.block} aria-labelledby="home-hot-deal">
+                  <div className={s.blockHead}>
+                    <h2 id="home-hot-deal" className={s.blockTitle}>{HOT_DEAL_LABEL}</h2>
+                    <Link href={HOT_DEAL_HREF} className={s.more}>Xem tất cả</Link>
+                  </div>
+                  <p className={s.hotDealIntro}>{HOT_DEAL_INTRO}</p>
+                  <div className={s.rail}>
+                    {view.hotDeals.map((it) => (
+                      <ProductCard
+                        key={it.item_code}
+                        item={toCardItem(it)}
+                        variant="rail"
+                        href={itemHref(it.item_code)}
+                        hotline={hotline}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
 
               <section className={s.block} aria-labelledby="home-in-stock">
                 <div className={s.blockHead}>

@@ -7,7 +7,13 @@ import { getCatalog } from "@/lib/api";
 import { pickHotline, zaloNumberOf, zaloUrlOf } from "@/lib/phone";
 import { getFooterLinks, getSiteInfo } from "@/features/site/api";
 import type { FooterLinkItem, SiteInfoResponse } from "@/features/site/types";
-import { childGroupsOf, topLevelGroups } from "@/features/catalog/catalogView";
+import {
+  HOT_DEAL_HREF,
+  HOT_DEAL_LABEL,
+  HOT_DEAL_NAV_KEY,
+  childGroupsOf,
+  topLevelGroups,
+} from "@/features/catalog/catalogView";
 import { fallbackStripText, stripTextOf } from "@/features/home/homeBlocks";
 import { loadHomeBanner } from "@/features/home/homeContent";
 import InstallPrompt from "@/features/install-prompt/InstallPrompt";
@@ -95,8 +101,13 @@ export default function ShopFrame({
         .then((c) => {
           if (!active) return;
           const top = topLevelGroups(c.groups);
-          setGroups(
-            top.map((g) => {
+          const hotDealNav: NavGroup[] =
+            (c.hot_deal_count ?? 0) > 0
+              ? [{ slug: HOT_DEAL_NAV_KEY, label: HOT_DEAL_LABEL, href: HOT_DEAL_HREF }]
+              : [];
+          setGroups([
+            ...hotDealNav,
+            ...top.map((g) => {
               const children = childGroupsOf(c.groups, g.slug).map((child) => ({
                 slug: child.slug,
                 label: child.name,
@@ -108,8 +119,8 @@ export default function ShopFrame({
                 href: groupHref(g.slug),
                 ...(children.length > 0 ? { children } : {}),
               };
-            })
-          );
+            }),
+          ]);
         })
         .catch(() => {})
         .finally(() => active && setGroupsLoading(false));

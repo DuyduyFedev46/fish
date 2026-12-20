@@ -22,7 +22,7 @@ import {
 import { formatPriceVnd } from "@/lib/format";
 import { parseQtyRule, qtyToApiString, formatQty } from "@/lib/quantity";
 import { contactTarget } from "@/components/shopLinks";
-import type { AddressUnitSuggestion, CreateOrderPayload, OutOfStockLine } from "@/lib/types";
+import type { AddressUnitSuggestion, CatalogResponse, CreateOrderPayload, OutOfStockLine } from "@/lib/types";
 import { getPrivacyPolicy, getSiteInfo } from "@/features/site/api";
 import type { PrivacyPolicyResponse, SiteInfoResponse } from "@/features/site/types";
 import { pickHotline } from "@/lib/phone";
@@ -39,11 +39,18 @@ import FormErrorSummary from "@/components/ui/FormErrorSummary";
 import Skeleton from "@/components/ui/Skeleton";
 import TextField from "@/components/ui/TextField";
 import { useToast } from "@/components/ui/Toast";
+import { cx } from "@/components/ui/cx";
 import { focusSoon } from "@/components/ui/focusSoon";
 import { useVoucher } from "@/features/cart/useVoucher";
 import { clearVoucherCode, readVoucherCode } from "@/features/cart/voucherStorage";
 import { hasDistinctDiscountedTotal, minOrderOf, pendingVoucherText, voucherCodeToSend, voucherMessage } from "@/features/cart/voucherView";
 import { cartFingerprint, clearRequestId, getRequestId, renewRequestId } from "../requestId";
+import {
+  applyPriceChangedToCart,
+  buildOrderItemsWithExpectedRate,
+  parsePriceChangedError,
+  type ParsedPriceChanged,
+} from "../priceChanged";
 import { saveLookupToken } from "../lookupToken";
 import { goToMockGateway, redirectToGateway } from "../gateway";
 import { orderUrl } from "../afterCreate";
@@ -180,6 +187,20 @@ function CheckoutForm() {
   const [policyOpen, setPolicyOpen] = useState(false);
   // B8: mã hết hiệu lực đúng lúc đặt. Hỏi khách, không tự đặt với giá khác giá họ đã thấy.
   const [voucherGone, setVoucherGone] = useState<{ code: string; fullPrice: string; discountedPrice: string | null } | null>(null);
+  // CR-8: giá bán vừa đổi giữa lúc xem giỏ và bấm Đặt hàng (`400 PRICE_CHANGED`).
+  const [priceChanged, setPriceChanged] = useState<ParsedPriceChanged | null>(null);
+  const [compareAtByCode, setCompareAtByCode] = useState<Record<string, string>>({});
+
+  const syncCatalogSnapshot = useCallback((c: CatalogResponse) => {
+    minQtyRef.current = new Map(c.items.map((i) => [i.item_code, parseQtyRule(i.min_qty, i.qty_step, i.unit).minQty]));
+    const nextCompare: Record<string, string> = {};
+    for (const it of c.items) {
+      if (it.compare_at_price && Number(it.compare_at_price) > Number(it.price)) {
+        nextCompare[it.item_code] = it.compare_at_price;
+      }
+    }
+    setCompareAtByCode(nextCompare);
+  }, []);
 
   const hotline = useMemo(
     () => pickHotline(siteInfo?.seller?.phone, siteInfo?.confirmation_policy?.hotline),
@@ -217,7 +238,7 @@ function CheckoutForm() {
     getCatalog()
       .then((c) => {
         if (!active || placedRef.current) return;
-        minQtyRef.current = new Map(c.items.map((i) => [i.item_code, parseQtyRule(i.min_qty, i.qty_step, i.unit).minQty]));
+        syncCatalogSnapshot(c);
         const live = new Map(c.items.map((i) => [i.item_code, i.stock_level]));
         if (cart.lines.some((l) => (live.get(l.item_code) ?? "out") === "out")) router.replace("/shop/cart/");
       })
@@ -242,14 +263,31 @@ function CheckoutForm() {
   const itemCount = cart.lines.length;
   const summaryLines = useMemo(
     () =>
-      cart.lines.map((l) => ({
-        name: l.name,
-        qtyText: `${formatQty(l.qty)} ${l.unit}`,
-        unitText: `${formatQty(l.qty)} ${l.unit} × ${formatPriceVnd(l.price)}`,
-        amount: String(Math.round(l.qty * (Number(l.price) || 0))),
-      })),
-    [cart.lines]
+      cart.lines.map((l) => {
+        const compareAt = compareAtByCode[l.item_code];
+        const showCompare = Boolean(compareAt && Number(compareAt) > Number(l.price));
+        return {
+          itemCode: l.item_code,
+          name: l.name,
+          qtyText: `${formatQty(l.qty)} ${l.unit}`,
+          hasCompare: showCompare,
+          unitText: showCompare ? (
+            <>
+              {formatQty(l.qty)} {l.unit} × {formatPriceVnd(l.price)} / {l.unit}{" "}
+              <del className={s.summaryOldPrice}>
+                <span className="visually-hidden">Giá cũ </span>
+                {formatPriceVnd(compareAt)}
+              </del>
+            </>
+          ) : (
+            `${formatQty(l.qty)} ${l.unit} × ${formatPriceVnd(l.price)}`
+          ),
+          amount: String(Math.round(l.qty * (Number(l.price) || 0))),
+        };
+      }),
+    [cart.lines, compareAtByCode]
   );
+  const hasPromoSummaryLine = useMemo(() => summaryLines.some((l) => l.hasCompare), [summaryLines]);
 
   const setFieldError = useCallback((field: FormField, message: string | undefined) => {
     setErrors((prev) => {
@@ -478,18 +516,19 @@ function CheckoutForm() {
   }
 
   /**
-   * Gửi đơn. `lines` dùng khi vừa sửa giỏ ở C3 (state giỏ chưa kịp cập nhật). `withoutVoucher` là "Đặt hàng không dùng mã"
-   * (B8): bỏ mã và dùng `client_request_id` mới.
+   * Gửi đơn. `lines` dùng khi vừa sửa giỏ ở C3 hoặc sau `PRICE_CHANGED` (state giỏ chưa kịp cập nhật).
+   * `withoutVoucher` là "Đặt hàng không dùng mã" (B8); `renewId` sinh `client_request_id` mới khi đặt tiếp với giá mới (CR-8).
    */
   const send = useCallback(
-    async (opts?: { lines?: typeof cart.lines; withoutVoucher?: boolean }) => {
+    async (opts?: { lines?: typeof cart.lines; withoutVoucher?: boolean; renewId?: boolean; afterPriceChanged?: boolean }) => {
       if (submittingRef.current) return; // chống bấm đúp
       const lines = opts?.lines ?? cart.lines;
       if (lines.length === 0) return;
-      const items = lines.map((l) => ({ item_code: l.item_code, qty: qtyToApiString(l.qty) }));
+      const items = buildOrderItemsWithExpectedRate(lines);
       const fingerprint = cartFingerprint(items);
       const payload: CreateOrderPayload = {
-        client_request_id: opts?.withoutVoucher ? renewRequestId(fingerprint) : getRequestId(fingerprint),
+        client_request_id:
+          opts?.withoutVoucher || opts?.renewId ? renewRequestId(fingerprint) : getRequestId(fingerprint),
         customer: { name: name.trim(), phone: normalizeVnPhone(phone) },
         delivery_address_parts: {
           scheme: selection.scheme,
@@ -545,6 +584,7 @@ function CheckoutForm() {
         }
       } catch (err) {
         if (opts?.withoutVoucher) setVoucherGone(null);
+        if (opts?.afterPriceChanged) setPriceChanged(null);
         handleSendError(err, lines);
       } finally {
         if (!openingRef.current) {
@@ -565,6 +605,20 @@ function CheckoutForm() {
       return;
     }
     const code = err.code ?? "";
+    const parsedPriceChanged = parsePriceChangedError(err, lines);
+    if (parsedPriceChanged) {
+      cart.updateEntries((prev) => applyPriceChangedToCart(prev, parsedPriceChanged.lines));
+      setPriceChanged(parsedPriceChanged);
+      getCatalog({ fresh: true })
+        .then((c) => {
+          if (mountedRef.current && !placedRef.current) syncCatalogSnapshot(c);
+        })
+        .catch(() => {});
+      if (voucher.code) {
+        void voucher.retry();
+      }
+      return;
+    }
     if (code === "VOUCHER_INVALID") {
       // Mã hết hiệu lực giữa lúc điền form (B8): hỏi khách. Mã bị bỏ khỏi giỏ để lần sau không gửi lại.
       // Chưa có quote máy chủ ở bước đặt hàng thì discountedPrice = null để không gạch trùng số tổng (GUI-02).
@@ -729,6 +783,13 @@ function CheckoutForm() {
     void send({ lines: next });
   }
 
+  function confirmPriceChangedAndRetry() {
+    if (!priceChanged) return;
+    const nextLines = applyPriceChangedToCart(cart.lines, priceChanged.lines);
+    cart.updateEntries((prev) => applyPriceChangedToCart(prev, priceChanged.lines));
+    void send({ lines: nextLines, renewId: true, afterPriceChanged: true });
+  }
+
   const ready = cart.ready && consentRequired !== null;
 
   if (shopClosed) {
@@ -767,6 +828,21 @@ function CheckoutForm() {
 
         <div className={s.layout}>
           <div className={s.formCol}>
+            {hasPromoSummaryLine ? (
+              <section aria-label="Món đang đặt" className={s.mobilePromoSummary}>
+                <ul className={s.mobilePromoList}>
+                  {summaryLines.map((l) => (
+                    <li key={l.itemCode} className={s.mobilePromoItem}>
+                      <span className={s.mobilePromoName}>
+                        {l.name}
+                        <span className={cx(s.mobilePromoUnit, "num")}>{l.unitText}</span>
+                      </span>
+                      <span className={cx(s.mobilePromoAmount, "num")}>{formatPriceVnd(l.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             {banner ? (
               <div className={s.block}>
                 <Banner tone="crit" live="assertive">
@@ -983,6 +1059,75 @@ function CheckoutForm() {
           router.push("/shop/cart/");
         }}
       />
+
+      {/* CR-8: giá bán vừa đổi giữa lúc xem giỏ và bấm Đặt hàng (`400 PRICE_CHANGED`). Giữ nguyên form đã điền. */}
+      <Dialog
+        open={priceChanged !== null}
+        onClose={() => {
+          setPriceChanged(null);
+          focusSoon(document.querySelector<HTMLElement>('button[form="checkout-form"]'));
+        }}
+        title="Giá món vừa thay đổi"
+        kind="alert"
+        size="md"
+        icon={{ name: "warning", tone: "warn" }}
+        busy={submitting}
+        closeLabel="Đóng thông báo đổi giá"
+        actions={
+          <>
+            <Button
+              size="lg"
+              fullWidth
+              loading={submitting}
+              loadingText="Đang đặt…"
+              onClick={confirmPriceChangedAndRetry}
+            >
+              Đặt tiếp với giá mới
+            </Button>
+            <Button
+              variant="secondary"
+              size="lg"
+              fullWidth
+              data-autofocus
+              disabled={submitting}
+              onClick={() => {
+                setPriceChanged(null);
+                router.push("/shop/cart/");
+              }}
+            >
+              Quay lại giỏ
+            </Button>
+          </>
+        }
+      >
+        {priceChanged ? (
+          <div className={s.priceChangedBody}>
+            <ul className={s.priceChangedList} aria-label="Các món vừa đổi giá">
+              {priceChanged.lines.map((line) => (
+                <li key={line.itemCode} className={s.priceChangedItem}>
+                  <p className={s.priceChangedReason}>{line.message}</p>
+                  <p className={s.priceChangedAmounts}>
+                    <span>Đơn giá mới</span>
+                    <span className="num">
+                      <del className={s.goneOld}>
+                        <span className="visually-hidden">Giá cũ </span>
+                        {formatPriceVnd(line.oldPrice)}
+                      </del>{" "}
+                      <strong>{formatPriceVnd(line.newPrice)}</strong> / {line.unit}
+                    </span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <p className={s.goneTotal}>
+              <span>Tổng tiền hàng</span>
+              <span className="num">
+                <strong>{formatPriceVnd(priceChanged.newTotal)}</strong>
+              </span>
+            </p>
+          </div>
+        ) : null}
+      </Dialog>
 
       {/* B8 (C6): mã giảm giá không còn dùng được lúc đặt. Mặc định tiêu điểm ở "Quay lại giỏ" (hành động an toàn). */}
       <Dialog

@@ -18,11 +18,13 @@ import Breadcrumb from "@/components/ui/Breadcrumb";
 import EmptyState from "@/components/ui/EmptyState";
 import ErrorState from "@/components/ui/ErrorState";
 import Skeleton from "@/components/ui/Skeleton";
+import { cx } from "@/components/ui/cx";
 import { CART_HREF, groupHref } from "@/components/shopLinks";
 import { formatQty } from "@/lib/quantity";
 import { useCartActions } from "@/features/cart/useCartActions";
 import { getPolicySummaries, type PolicySummaries } from "@/features/content/policySummary";
 import { toCardItem } from "../cardItem";
+import { promotionDetailNote, promotionEndsLabel } from "../catalogView";
 import { groupIconOf } from "../groupIcon";
 import s from "./ItemDetailScreen.module.css";
 
@@ -125,6 +127,8 @@ export default function ItemDetailScreen() {
     );
   } else {
     const card = toCardItem(item);
+    const promoEnds = item.is_hot_deal ? promotionEndsLabel(item.promotion_ends_at) : null;
+    const promoDetail = promotionDetailNote(item);
     const infoRows = [
       { label: "Quy cách", value: item.spec },
       { label: "Bảo quản", value: item.storage },
@@ -154,7 +158,22 @@ export default function ItemDetailScreen() {
             {item.group.name} · Mã {item.item_code}
           </p>
           <h1 className={s.name}>{item.name}</h1>
-          <PriceTag amount={item.price} unit={item.unit} size="detail" tone={out ? "muted" : "accent"} />
+          <PriceTag
+            amount={item.price}
+            unit={item.unit}
+            size="detail"
+            tone={out ? "muted" : "accent"}
+            previousAmount={item.compare_at_price ?? undefined}
+            previousKind="compare"
+            discountPercent={item.discount_percent}
+            hotDealBadge={Boolean(item.is_hot_deal && !item.compare_at_price)}
+          />
+          {promoEnds || promoDetail ? (
+            <div className={s.promoBox}>
+              {promoEnds ? <p className={cx(s.promoDeadline, "num")}>{promoEnds}</p> : null}
+              {promoDetail ? <p className={cx(s.promoExplain, "num")}>{promoDetail}</p> : null}
+            </div>
+          ) : null}
           <div>
             <StockBadge level={item.stock_level} placement="inline" size="md" />
           </div>

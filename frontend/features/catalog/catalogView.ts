@@ -1,8 +1,20 @@
 import type { CatalogItem, ItemImage } from "@/lib/types";
+import { formatDate, formatPriceVnd, formatTime } from "@/lib/format";
 import { foldVietnamese } from "@/lib/text";
 import type { SortValue } from "@/components/catalog/SortControl";
 
-export type CatalogFilter = { q: string; group: string; type?: string; sort: SortValue };
+export const HOT_DEAL_PARAM = "hot";
+export const HOT_DEAL_NAV_KEY = "__hot_deal__";
+export const HOT_DEAL_LABEL = "Hot deal";
+export const HOT_DEAL_HREF = "/shop/?deal=hot";
+export const HOT_DEAL_INTRO =
+  "Hot deal hôm nay: món đang giảm giá, giá áp dụng tới giờ ghi trên từng món. Số lượng có hạn.";
+
+export type CatalogFilter = { q: string; group: string; type?: string; deal?: string; sort: SortValue };
+
+export function isHotDealQuery(deal: string | null | undefined): boolean {
+  return deal === HOT_DEAL_PARAM;
+}
 
 /** Món hết luôn xuống cuối, giữ thứ tự cũ trong từng nhóm (sắp xếp ổn định, BR-BH-23). */
 export function rankItems<T extends { stock_level: string }>(items: T[]): T[] {
@@ -37,20 +49,21 @@ export function activeRootGroupSlug(
   groups: { slug: string; parent_slug?: string | null }[],
   currentSlug: string
 ): string {
-  if (!currentSlug) return "";
+  if (!currentSlug || currentSlug === HOT_DEAL_NAV_KEY) return "";
   const found = groups.find((g) => g.slug === currentSlug);
   if (!found) return "";
   return found.parent_slug || found.slug;
 }
 
 /**
- * Chuẩn hoá tham số lọc trên URL `/shop/` (CR-4-AC2, CR-4-AC3):
+ * Chuẩn hoá tham số lọc trên URL `/shop/` (CR-4-AC2, CR-4-AC3, CR-7):
  * - `?type=combo` (link cũ): khi catalog có mục `combo` thì chuyển hướng sang `?group=combo` (giữ `q`, `sort`);
  *   khi không có mục `combo` thì không chuyển hướng và không lọc theo loại `BUNDLE`.
+ * - `?deal=hot` (khi không lọc theo `group`): trả `currentSlug = "__hot_deal__"`; giá trị `deal` khác bị bỏ qua.
  */
 export function resolveCatalogQuery(
   groups: { slug: string }[] | null | undefined,
-  query: { q: string; group: string; type: string; sort: SortValue }
+  query: { q: string; group: string; type: string; deal?: string; sort: SortValue }
 ): { currentSlug: string; redirectHref: string | null } {
   if (query.type === "combo" && !query.group) {
     if (!groups) return { currentSlug: "combo", redirectHref: null };
@@ -63,21 +76,98 @@ export function resolveCatalogQuery(
     }
     return { currentSlug: "combo", redirectHref: null };
   }
+  if (!query.group && isHotDealQuery(query.deal)) {
+    return { currentSlug: HOT_DEAL_NAV_KEY, redirectHref: null };
+  }
   return { currentSlug: query.group, redirectHref: null };
 }
 
-/** Lọc theo từ khoá (bỏ dấu) và nhóm (cha gồm cả con; CR-4: không lọc theo loại BUNDLE); sắp xếp theo giá; món hết luôn ở cuối. */
+function compareHotDealRank(
+  a: Pick<CatalogItem, "hot_deal_rank" | "name">,
+  b: Pick<CatalogItem, "hot_deal_rank" | "name">
+): number {
+  const ra = typeof a.hot_deal_rank === "number" ? a.hot_deal_rank : Number.MAX_SAFE_INTEGER;
+  const rb = typeof b.hot_deal_rank === "number" ? b.hot_deal_rank : Number.MAX_SAFE_INTEGER;
+  return ra - rb || a.name.localeCompare(b.name, "vi");
+}
+
+/**
+ * Lọc theo từ khoá (bỏ dấu), nhóm (cha gồm cả con; CR-4: không lọc theo loại BUNDLE) hoặc mục ảo Hot deal (`?deal=hot`);
+ * sắp xếp theo `hot_deal_rank` (khi ở Hot deal mặc định) hoặc theo giá; món hết luôn ở cuối (CR-7-AC2, AC11).
+ */
 export function filterAndSort(items: CatalogItem[], f: CatalogFilter): CatalogItem[] {
   const q = foldVietnamese(f.q.trim());
   const groupSlug = f.group || (f.type === "combo" ? "combo" : "");
+  const hotDealOnly = !groupSlug && isHotDealQuery(f.deal);
   let list = items.filter((i) => {
+    if (hotDealOnly && !i.is_hot_deal) return false;
     if (groupSlug && !matchesGroup(i, groupSlug)) return false;
     if (q && !foldVietnamese(i.name).includes(q)) return false;
     return true;
   });
-  if (f.sort === "price_asc") list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
-  if (f.sort === "price_desc") list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+  if (f.sort === "price_asc") {
+    list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
+  } else if (f.sort === "price_desc") {
+    list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+  } else if (hotDealOnly) {
+    list = [...list].sort(compareHotDealRank);
+  }
   return rankItems(list);
+}
+
+/** Đổi ISO UTC của `promotion_ends_at` sang `"23:59 21/12"` theo giờ Việt Nam (`lib/format.ts`). */
+export function formatPromotionDeadline(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const time = formatTime(iso);
+  const date = formatDate(iso);
+  if (time === "—" || date === "—") return null;
+  return `${time} ${date.slice(0, 5)}`;
+}
+
+/** Dòng hạn khuyến mãi trên thẻ và trang món: `"Đến 23:59 21/12"` (CR-7-AC2, AC4). */
+export function promotionEndsLabel(iso: string | null | undefined): string | null {
+  const deadline = formatPromotionDeadline(iso);
+  return deadline ? `Đến ${deadline}` : null;
+}
+
+/**
+ * Câu giải thích giá cũ trên trang chi tiết món (CR-7-AC3, 05-phap-ly §1.4):
+ * chỉ trả khi món đang là Hot deal VÀ có `compare_at_price` hợp lệ (CR-7-AC4 không có giá gạch thì trả `null`).
+ */
+export function promotionDetailNote(
+  item: Pick<CatalogItem, "is_hot_deal" | "compare_at_price" | "promotion_ends_at">
+): string | null {
+  if (!item.is_hot_deal || !item.compare_at_price) return null;
+  const deadline = formatPromotionDeadline(item.promotion_ends_at);
+  const oldPrice = formatPriceVnd(item.compare_at_price);
+  if (!deadline || oldPrice === "—") return null;
+  return `Giá Hot deal áp dụng tới ${deadline}. Giá cũ ${oldPrice} là giá bán ngay trước đợt giảm.`;
+}
+
+/** Ảnh đại diện cho ô Hot deal: lấy từ món Hot deal đầu tiên có ảnh (ưu tiên còn hàng); không có thì `null` (02b §6.1). */
+export function hotDealRepresentativeImage(items: CatalogItem[]): ItemImage | null {
+  const hotItems = rankItems(items.filter((i) => i.is_hot_deal).sort(compareHotDealRank));
+  const matched = hotItems.find((i) => {
+    if (!i.image) return false;
+    const u = i.image.urls;
+    return Boolean(u && (u.thumb || u.card || u.detail));
+  });
+  return matched?.image ?? null;
+}
+
+/** Danh sách chip gợi ý ở trang danh mục trống: Hot deal (khi `hotDealCount > 0`) rồi các mục cấp 1 (CR-7-AC10, 02b §6.1). */
+export function emptyCatalogSuggestions(
+  rootGroups: { slug: string; name: string }[],
+  hotDealCount: number
+): { key: string; label: string; href: string }[] {
+  const list: { key: string; label: string; href: string }[] = [];
+  if (hotDealCount > 0) {
+    list.push({ key: HOT_DEAL_NAV_KEY, label: HOT_DEAL_LABEL, href: HOT_DEAL_HREF });
+  }
+  for (const g of rootGroups) {
+    list.push({ key: g.slug, label: g.name, href: `/shop/?group=${encodeURIComponent(g.slug)}` });
+  }
+  return list;
 }
 
 /** Câu luật mua dựng từ min_qty/qty_step của catalog (không hard-code). */

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Test cho features/cart/reconcile.ts (so giỏ với catalog: đổi giá, món hết, số lượng lẻ). Cùng kiểu test-quantity.mjs.
 //   node scripts/test-cart-reconcile.mjs
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -13,15 +13,29 @@ const tr = (f) =>
   }).outputText;
 const b64 = (js) => `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
 const quantityUrl = b64(tr("lib/quantity.ts"));
+const formatUrl = b64(tr("lib/format.ts"));
+const typesUrl = b64(tr("lib/types.ts"));
 const mod = await import(b64(tr("features/cart/reconcile.ts").replace('"@/lib/quantity"', `"${quantityUrl}"`)));
 const textUrl = b64(tr("lib/text.ts"));
 const view = await import(
   b64(
     tr("features/catalog/catalogView.ts")
       .replace('"@/lib/text"', `"${textUrl}"`)
+      .replace('"@/lib/format"', `"${formatUrl}"`)
   )
 );
 const text = await import(textUrl);
+const typesMod = await import(typesUrl);
+const priceChangedMod = existsSync(`${root}/features/checkout/priceChanged.ts`)
+  ? await import(
+      b64(
+        tr("features/checkout/priceChanged.ts")
+          .replace('"@/lib/types"', `"${typesUrl}"`)
+          .replace('"@/lib/format"', `"${formatUrl}"`)
+          .replace('"@/lib/quantity"', `"${quantityUrl}"`)
+      )
+    )
+  : {};
 
 let n = 0;
 let fail = 0;
@@ -103,6 +117,107 @@ eq("món lạ giữ mã", r.lines[0].entry.item_code, "KHONG-CO");
 eq("món lạ coi như hết", r.lines[0].status, "out");
 r = mod.reconcileCart([entry("KHONG-CO", "1000", 1)], null);
 eq("chưa có danh mục giữ tên cũ", r.lines[0].entry.name, "KHONG-CO");
+
+// ---- CR-8: giá gạch khuyến mãi (compareAtUnitPrice) tách biệt với dòng đổi giá (price-changed) ----
+r = mod.reconcileCart(
+  [entry("CA-THU", "150000", 2)],
+  [{ ...item("CA-THU", "150000", "in"), compare_at_price: "200000" }]
+);
+eq("CR-8-AC1 món khuyến mãi khớp giá giỏ: status vẫn là ok", r.lines[0].status, "ok");
+eq("CR-8-AC1 món khuyến mãi khớp giá giỏ: priceChangedCount = 0", r.priceChangedCount, 0);
+eq("CR-8-AC1 món khuyến mãi có compareAtUnitPrice = 200000", r.lines[0].compareAtUnitPrice, "200000");
+eq("CR-8-AC1 món khuyến mãi không gán previousUnitPrice", r.lines[0].previousUnitPrice, undefined);
+eq("CR-8-AC1 tạm tính theo giá khuyến mãi 2 * 150000", r.subtotal, 300000);
+
+r = mod.reconcileCart(
+  [entry("TOM-SU-1", "170000", 1)],
+  [{ ...item("TOM-SU-1", "170000", "in"), compare_at_price: null }]
+);
+eq("CR-7-AC4 món khuyến mãi không đủ 7 ngày giá cũ: compareAtUnitPrice undefined", r.lines[0].compareAtUnitPrice, undefined);
+
+r = mod.reconcileCart(
+  [entry("CA-THU", "150000", 2)],
+  [{ ...item("CA-THU", "140000", "in"), compare_at_price: "200000" }]
+);
+eq("CR-8 dòng price-changed giữ nguyên hành vi cũ: status price-changed", r.lines[0].status, "price-changed");
+eq("CR-8 dòng price-changed giữ previousUnitPrice là giá lúc thêm vào giỏ", r.lines[0].previousUnitPrice, "150000");
+eq("CR-8 dòng price-changed không trộn compareAtUnitPrice", r.lines[0].compareAtUnitPrice, undefined);
+eq("CR-8 dòng price-changed đếm priceChangedCount = 1", r.priceChangedCount, 1);
+
+// ---- CR-8: features/checkout/priceChanged.ts (expected_rate + xử lý lỗi 400 PRICE_CHANGED) ----
+eq(
+  "CR-8 buildOrderItemsWithExpectedRate gửi expected_rate nguyên đồng",
+  typeof priceChangedMod.buildOrderItemsWithExpectedRate === "function"
+    ? priceChangedMod.buildOrderItemsWithExpectedRate([
+        { item_code: "CA-THU", qty: 2, price: "150000" },
+        { item_code: "MUC-ONG", qty: 1.5, price: "235000.00" },
+      ])
+    : null,
+  [
+    { item_code: "CA-THU", qty: "2", expected_rate: "150000" },
+    { item_code: "MUC-ONG", qty: "1.5", expected_rate: "235000" },
+  ]
+);
+
+const endedErr = new typesMod.ApiError("Giá một số món vừa đổi.", 400, "PRICE_CHANGED", {
+  code: "PRICE_CHANGED",
+  detail: "Giá một số món vừa đổi.",
+  lines: [{ item_code: "CA-THU", old_price: "150000", new_price: "200000", reason: "PROMOTION_ENDED" }],
+  new_total: "400000",
+});
+const parsedEnded =
+  typeof priceChangedMod.parsePriceChangedError === "function"
+    ? priceChangedMod.parsePriceChangedError(endedErr, [
+        { item_code: "CA-THU", name: "Cá thu", unit: "kg", price: "150000", qty: 2 },
+      ])
+    : null;
+eq(
+  "CR-8-AC2 parsePriceChangedError dựng đúng câu PROMOTION_ENDED",
+  parsedEnded && parsedEnded.lines[0] ? parsedEnded.lines[0].message : null,
+  "Giá món Cá thu đã đổi vì Hot deal kết thúc lúc 23:59."
+);
+eq("CR-8-AC2 parsePriceChangedError trả newTotal", parsedEnded ? parsedEnded.newTotal : null, "400000");
+
+const updatedErr = new typesMod.ApiError("Giá một số món vừa đổi.", 400, "PRICE_CHANGED", {
+  code: "PRICE_CHANGED",
+  detail: "Giá một số món vừa đổi.",
+  lines: [{ item_code: "CA-THU", old_price: "150000", new_price: "140000", reason: "PRICE_UPDATED" }],
+  new_total: "280000",
+});
+const parsedUpdated =
+  typeof priceChangedMod.parsePriceChangedError === "function"
+    ? priceChangedMod.parsePriceChangedError(updatedErr, [
+        { item_code: "CA-THU", name: "Cá thu", unit: "kg", price: "150000", qty: 2 },
+      ])
+    : null;
+eq(
+  "CR-8-AC4 parsePriceChangedError dựng câu PRICE_UPDATED có giá mới",
+  Boolean(parsedUpdated && parsedUpdated.lines[0].message.includes("Cá thu") && parsedUpdated.lines[0].message.includes("140.000đ")),
+  true
+);
+eq(
+  "CR-8 parsePriceChangedError trả null cho lỗi khác PRICE_CHANGED",
+  typeof priceChangedMod.parsePriceChangedError === "function"
+    ? priceChangedMod.parsePriceChangedError(new typesMod.ApiError("Hết hàng", 400, "OUT_OF_STOCK", {}), [])
+    : undefined,
+  null
+);
+eq(
+  "CR-8 applyPriceChangedToCart cập nhật giá mới trong giỏ, giữ món khác",
+  typeof priceChangedMod.applyPriceChangedToCart === "function" && parsedEnded
+    ? priceChangedMod.applyPriceChangedToCart(
+        [
+          entry("CA-THU", "150000", 2),
+          entry("MUC-ONG", "235000", 1),
+        ],
+        parsedEnded.lines
+      )
+    : null,
+  [
+    entry("CA-THU", "200000", 2),
+    entry("MUC-ONG", "235000", 1),
+  ]
+);
 
 console.log(`test-cart-reconcile: ${n - fail}/${n} đạt, ${fail} sai`);
 process.exit(fail ? 1 : 0);
