@@ -2,20 +2,25 @@
 Dữ liệu giả bổ sung cho e2e Shop (chạy bằng `manage.py shell < frontend/e2e/shop_seed.py`, sau `seed_demo` và `seed_qa`).
 Do run_shop_e2e.py gọi, không chạy tay trên DB thật. Idempotent. SHOP-7-01, CR-2, CR-4.
 
-Dựng cây danh mục 2 cấp (02c lô A-SHOP):
+Dựng cây danh mục 2 cấp (02c lô A-SHOP) và 2 kỳ khuyến mãi Hot deal (02c lô C-SHOP, phương án B điều phối duyệt):
 - Tươi sống (thứ tự 1, có mô tả mục) › Combo (1), Cá (2), Hải sản (3)
 - Cấp đông (thứ tự 2): CA-HOI-NU
-- Ngâm tương (thứ tự 3): rỗng ở lô A (CR-2-AC5; lô D thêm hũ mẫu)
+- Ngâm tương (thứ tự 3): rỗng ở lô A/C (CR-2-AC5; lô D thêm hũ mẫu)
 - Nhóm cũ (Tôm, Mực và bạch tuộc, Ghẹ): để rỗng cho ca link cũ `/shop/?group=tom` (CR-2-AC6).
+- Kỳ khuyến mãi Hot deal:
+  + `GHE-XANH`: giá niêm yết 310.000 giữ nguyên ≥ 7 ngày, khuyến mãi 248.000 (−20%, có giá gạch).
+  + `TOM-SU-1`: đổi giá niêm yết 4 ngày trước (400.000 → 420.000), khuyến mãi 357.000 (không giá gạch, CR-7-AC4; hết hàng nên xếp cuối, CR-7-AC11).
+  + `CA-THU` giữ nguyên giá niêm yết 165.000 trong seed chung để không ảnh hưởng các suite khác; ca khuyến mãi `CA-THU` tạo kỳ riêng trong từng bài test.
 Tồn: CA-THU, CA-HOI-NU, GHE-XANH, BACH-TUOC còn nhiều; MUC-ONG sắp hết (2 kg); TOM-SU-1 hết;
 2 combo (COMBO-BEP-NHA còn nhiều, COMBO-TOM-MUC hết vì tôm sú hết). Chỉ dùng dữ liệu giả.
 """
 from datetime import timedelta
 from decimal import Decimal as D
 
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from apps.catalog.models import Item, ItemGroup, ItemPrice, PriceList
+from apps.catalog.models import Item, ItemGroup, ItemPrice, ItemPromotion, PriceList
 from apps.catalog.models.items import BundleLine
 from apps.inventory.models import Batch
 
@@ -111,4 +116,116 @@ Item.objects.filter(code="CA-THU").update(
     origin="Cảng cá Phan Thiết",
 )
 Item.objects.filter(code="MUC-ONG").update(short_note="Mực ống làm sạch")
+
+# ---- Lô C-SHOP (CR-7, phương án B): 2 kỳ khuyến mãi Hot deal trên GHE-XANH (đủ 7 ngày giá cũ) và TOM-SU-1 (đổi giá 4 ngày trước) ----
+owner_user = (
+    get_user_model().objects.filter(username="qa_owner").first()
+    or get_user_model().objects.filter(is_superuser=True).first()
+)
+
+# CA-THU không có kỳ khuyến mãi trong seed chung (kết thúc sớm nếu lần chạy trước còn sót).
+ItemPromotion.objects.filter(
+    item__code="CA-THU",
+    ended_at__isnull=True,
+    cancelled_at__isnull=True,
+).update(
+    ended_at=timezone.now(),
+    end_reason=ItemPromotion.EndReason.OTHER,
+    end_reason_note="Dọn kỳ thử trong seed",
+)
+
+# GHE-XANH: giá niêm yết 310.000 hiệu lực từ today - 30 ngày (không đổi ≥ 7 ngày) -> có giá gạch 310.000, −20%.
+crab_item = Item.objects.get(code="GHE-XANH")
+crab_prices = list(ItemPrice.objects.filter(price_list=price_list, item=crab_item).order_by("valid_from", "id"))
+if not crab_prices:
+    ItemPrice.objects.create(
+        price_list=price_list,
+        item=crab_item,
+        rate=D("310000"),
+        valid_from=today - timedelta(days=30),
+        valid_upto=None,
+    )
+else:
+    primary_crab = crab_prices[0]
+    primary_crab.rate = D("310000")
+    primary_crab.valid_from = today - timedelta(days=30)
+    primary_crab.valid_upto = None
+    primary_crab.save()
+
+# TOM-SU-1: đổi giá niêm yết 4 ngày trước (400.000 từ today-30..today-5, 420.000 từ today-4) -> không đủ 7 ngày giá cũ (CR-7-AC4).
+shrimp_item = Item.objects.get(code="TOM-SU-1")
+shrimp_old_start = today - timedelta(days=30)
+shrimp_old_end = today - timedelta(days=5)
+shrimp_new_start = today - timedelta(days=4)
+existing_shrimp_prices = list(ItemPrice.objects.filter(price_list=price_list, item=shrimp_item).order_by("valid_from", "id"))
+if len(existing_shrimp_prices) == 1:
+    first_price = existing_shrimp_prices[0]
+    first_price.rate = D("400000")
+    first_price.valid_from = shrimp_old_start
+    first_price.valid_upto = shrimp_old_end
+    first_price.save()
+    ItemPrice.objects.create(
+        price_list=price_list,
+        item=shrimp_item,
+        rate=D("420000"),
+        valid_from=shrimp_new_start,
+        valid_upto=None,
+    )
+elif len(existing_shrimp_prices) >= 2:
+    first_price, second_price = existing_shrimp_prices[0], existing_shrimp_prices[-1]
+    first_price.rate = D("400000")
+    first_price.valid_from = shrimp_old_start
+    first_price.valid_upto = shrimp_old_end
+    first_price.save()
+    second_price.rate = D("420000")
+    second_price.valid_from = shrimp_new_start
+    second_price.valid_upto = None
+    second_price.save()
+else:
+    ItemPrice.objects.create(
+        price_list=price_list,
+        item=shrimp_item,
+        rate=D("400000"),
+        valid_from=shrimp_old_start,
+        valid_upto=shrimp_old_end,
+    )
+    ItemPrice.objects.create(
+        price_list=price_list,
+        item=shrimp_item,
+        rate=D("420000"),
+        valid_from=shrimp_new_start,
+        valid_upto=None,
+    )
+
+
+def ensure_seed_promotion(target_item, *, sale_price, end_days_ahead):
+    active_promo = (
+        ItemPromotion.objects.filter(
+            item=target_item,
+            cancelled_at__isnull=True,
+            ended_at__isnull=True,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        .order_by("-start_date", "-id")
+        .first()
+    )
+    if active_promo is not None:
+        active_promo.sale_price = D(sale_price)
+        active_promo.start_date = today
+        active_promo.end_date = today + timedelta(days=end_days_ahead)
+        active_promo.save(update_fields=["sale_price", "start_date", "end_date"])
+        return active_promo
+    return ItemPromotion.objects.create(
+        item=target_item,
+        sale_price=D(sale_price),
+        start_date=today,
+        end_date=today + timedelta(days=end_days_ahead),
+        created_by=owner_user,
+    )
+
+
+ensure_seed_promotion(crab_item, sale_price="248000", end_days_ahead=2)
+ensure_seed_promotion(shrimp_item, sale_price="357000", end_days_ahead=1)
+
 print("shop_seed ok:", {i.code: i.item_group.slug for i in Item.objects.filter(is_active=True)})

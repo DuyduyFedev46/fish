@@ -85,5 +85,37 @@ eq("B8 chưa có quote (null) -> ẩn số gạch", m.hasDistinctDiscountedTotal
 eq("B8 trùng số -> ẩn số gạch", m.hasDistinctDiscountedTotal("165000", "165000"), false);
 eq("B8 chuỗi rỗng -> ẩn số gạch", m.hasDistinctDiscountedTotal("", "165000"), false);
 
+// ---- CR-9: câu báo trần tổng giảm 50% giá niêm yết (cap_applied, cap_note) ----
+eq(
+  "CR-9-AC1 chưa đụng trần tổng -> capNoteOf trả null",
+  typeof m.capNoteOf === "function" ? m.capNoteOf({ cap_applied: false, cap_note: null }) : undefined,
+  null
+);
+eq(
+  "CR-9-AC2 mã bị cắt còn 100.000đ -> capNoteOf trả đúng cap_note",
+  typeof m.capNoteOf === "function"
+    ? m.capNoteOf({
+        cap_applied: true,
+        cap_note: "Mã giảm còn 100.000đ vì tổng giảm của đơn tối đa 50% giá niêm yết.",
+      })
+    : null,
+  "Mã giảm còn 100.000đ vì tổng giảm của đơn tối đa 50% giá niêm yết."
+);
+eq(
+  "CR-9-AC3 khuyến mãi đã > 50%, mã bị cắt về 0đ -> capNoteOf vẫn trả cap_note 0đ",
+  typeof m.capNoteOf === "function"
+    ? m.capNoteOf({
+        cap_applied: true,
+        cap_note: "Mã giảm còn 0đ vì tổng giảm của đơn tối đa 50% giá niêm yết.",
+      })
+    : null,
+  "Mã giảm còn 0đ vì tổng giảm của đơn tối đa 50% giá niêm yết."
+);
+eq(
+  "CR-9 phản hồi cũ chưa có khoá cap_applied -> capNoteOf trả null",
+  typeof m.capNoteOf === "function" ? m.capNoteOf(null) : undefined,
+  null
+);
+
 console.log(`${n - fail}/${n} ca đạt`);
 process.exit(fail ? 1 : 0);

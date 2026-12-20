@@ -33,7 +33,7 @@ export interface CartSummaryProps {
   /** Nhãn dòng tổng. Mặc định "Tổng tiền hàng"; thanh toán ghi "Cần thanh toán". */
   totalLabel?: string;
   /** Danh sách món rút gọn, chỉ hiện từ máy tính (bước đặt hàng và thanh toán). */
-  lines?: { name: string; qtyText: string; amount: Money; /** "1 kg × 278.000đ" dưới tên món (máy tính). */ unitText?: string }[];
+  lines?: { name: string; qtyText: string; amount: Money; /** "1 kg × 278.000đ" dưới tên món (máy tính). */ unitText?: ReactNode }[];
   /** Dòng cảnh báo `role="alert"` ngay trên nút (vd. "Bỏ món đã hết để đặt hàng."). */
   notice?: { id: string; text: string };
   cta: {

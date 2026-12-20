@@ -26,10 +26,16 @@ import { cx } from "@/components/ui/cx";
 import { useCartActions } from "@/features/cart/useCartActions";
 import { itemHref, toCardItem } from "../cardItem";
 import {
+  HOT_DEAL_INTRO,
+  HOT_DEAL_LABEL,
+  HOT_DEAL_NAV_KEY,
+  HOT_DEAL_PARAM,
   activeRootGroupSlug,
   childGroupsOf,
+  emptyCatalogSuggestions,
   filterAndSort,
   groupImageMap,
+  hotDealRepresentativeImage,
   resolveCatalogQuery,
   rulesText,
   topLevelGroups,
@@ -47,6 +53,7 @@ export default function CatalogScreen() {
   const q = params.get("q") ?? "";
   const group = params.get("group") ?? "";
   const type = params.get("type") === "combo" ? "combo" : "";
+  const deal = params.get("deal") ?? "";
   const sortParam = params.get("sort") as SortValue | null;
   const sort: SortValue = sortParam && SORTS.includes(sortParam) ? sortParam : "default";
   const focusSearch = params.get("focus") === "search";
@@ -95,9 +102,10 @@ export default function CatalogScreen() {
   }
 
   const allGroups = useMemo(() => catalog?.groups ?? [], [catalog?.groups]);
+  const hotDealCount = catalog?.hot_deal_count ?? 0;
   const { currentSlug, redirectHref } = useMemo(
-    () => resolveCatalogQuery(state === "ready" ? allGroups : null, { q, group, type, sort }),
-    [state, allGroups, q, group, type, sort]
+    () => resolveCatalogQuery(state === "ready" ? allGroups : null, { q, group, type, deal, sort }),
+    [state, allGroups, q, group, type, deal, sort]
   );
 
   // CR-4-AC2: link cũ `/shop/?type=combo` chuyển về `/shop/?group=combo` khi có mục `combo`.
@@ -106,11 +114,23 @@ export default function CatalogScreen() {
   }, [redirectHref, router]);
 
   const items = useMemo(() => catalog?.items ?? [], [catalog?.items]);
-  const currentGroup = useMemo(() => allGroups.find((g) => g.slug === currentSlug), [allGroups, currentSlug]);
-  const unknownGroup = Boolean(currentSlug) && !currentGroup && state === "ready";
+  const isHotDeal = currentSlug === HOT_DEAL_NAV_KEY;
+  const currentGroup = useMemo(
+    () => (isHotDeal ? undefined : allGroups.find((g) => g.slug === currentSlug)),
+    [allGroups, currentSlug, isHotDeal]
+  );
+  const unknownGroup = Boolean(currentSlug) && !isHotDeal && !currentGroup && state === "ready";
   const visible = useMemo(
-    () => (unknownGroup ? [] : filterAndSort(items, { q, group: currentSlug, sort })),
-    [items, q, currentSlug, sort, unknownGroup]
+    () =>
+      unknownGroup
+        ? []
+        : filterAndSort(items, {
+            q,
+            group: isHotDeal ? "" : currentSlug,
+            deal: isHotDeal ? HOT_DEAL_PARAM : "",
+            sort,
+          }),
+    [items, q, currentSlug, isHotDeal, sort, unknownGroup]
   );
 
   const topGroups = useMemo(() => topLevelGroups(allGroups), [allGroups]);
@@ -124,12 +144,20 @@ export default function CatalogScreen() {
 
   const heading = q
     ? `Kết quả cho “${q}”`
-    : currentGroup
-      ? currentGroup.name
-      : unknownGroup
-        ? "Không tìm thấy nhóm hàng"
-        : "Tất cả hải sản";
-  const groupDescription = !q ? (currentGroup?.description?.trim() ?? "") : "";
+    : isHotDeal
+      ? HOT_DEAL_LABEL
+      : currentGroup
+        ? currentGroup.name
+        : unknownGroup
+          ? "Không tìm thấy nhóm hàng"
+          : "Tất cả hải sản";
+  const groupDescription = !q
+    ? isHotDeal
+      ? visible.length > 0
+        ? HOT_DEAL_INTRO
+        : ""
+      : (currentGroup?.description?.trim() ?? "")
+    : "";
 
   const hrefWith = (next: Record<string, string>) => {
     const sp = new URLSearchParams();
@@ -138,17 +166,34 @@ export default function CatalogScreen() {
     const qs = sp.toString();
     return qs ? `/shop/?${qs}` : "/shop/";
   };
-  const groupLink = (slug: string) => hrefWith({ group: slug });
+  const groupLink = (slug: string) => hrefWith({ group: slug, deal: "" });
+  const hotDealLink = hrefWith({ group: "", deal: HOT_DEAL_PARAM });
 
   function changeSort(v: SortValue) {
-    router.replace(hrefWith({ group: currentSlug, sort: v === "default" ? "" : v }));
+    router.replace(
+      hrefWith(
+        isHotDeal
+          ? { group: "", deal: HOT_DEAL_PARAM, sort: v === "default" ? "" : v }
+          : { group: currentSlug, deal: "", sort: v === "default" ? "" : v }
+      )
+    );
   }
 
-  const groupChips = useMemo(() => [{ slug: "", name: "Tất cả" }, ...topGroups], [topGroups]);
-  const groupImages = useMemo(
-    () => groupImageMap(items, groupChips.map((g) => g.slug)),
-    [items, groupChips]
+  const groupChips = useMemo(
+    () => [
+      { key: "all", slug: "", label: "Tất cả", isHot: false },
+      ...(hotDealCount > 0
+        ? [{ key: HOT_DEAL_NAV_KEY, slug: HOT_DEAL_NAV_KEY, label: HOT_DEAL_LABEL, isHot: true }]
+        : []),
+      ...topGroups.map((g) => ({ key: g.slug, slug: g.slug, label: g.name, isHot: false })),
+    ],
+    [topGroups, hotDealCount]
   );
+  const groupImages = useMemo(
+    () => groupImageMap(items, ["", ...topGroups.map((g) => g.slug)]),
+    [items, topGroups]
+  );
+  const hotDealImage = useMemo(() => hotDealRepresentativeImage(items), [items]);
   const busy = state === "loading";
   const miniLines = cart.lines.map((l) => {
     const it = items.find((i) => i.item_code === l.item_code);
@@ -164,14 +209,20 @@ export default function CatalogScreen() {
 
   const crumbs = [
     { label: "Trang chủ", href: "/" },
-    { label: "Hàng đang có", href: currentGroup || q ? "/shop/" : undefined },
+    { label: "Hàng đang có", href: currentGroup || isHotDeal || q ? "/shop/" : undefined },
     ...(parentGroup ? [{ label: parentGroup.name, href: groupLink(parentGroup.slug) }] : []),
-    ...(currentGroup ? [{ label: currentGroup.name }] : q ? [{ label: `Tìm “${q}”` }] : []),
+    ...(isHotDeal
+      ? [{ label: HOT_DEAL_LABEL }]
+      : currentGroup
+        ? [{ label: currentGroup.name }]
+        : q
+          ? [{ label: `Tìm “${q}”` }]
+          : []),
   ];
 
-  // CR-2-AC6 & CR-4-AC3: trang trống chỉ gợi ý các mục cấp 1 hiện có và nút liên hệ.
+  // CR-2-AC6, CR-4-AC3, CR-7-AC10: trang trống gợi ý Hot deal (nếu có) + các mục cấp 1 hiện có và nút liên hệ.
   const emptyAction = {
-    suggestions: topGroups.map((g) => ({ label: g.name, href: groupHref(g.slug) })),
+    suggestions: emptyCatalogSuggestions(topGroups, hotDealCount).map(({ label, href }) => ({ label, href })),
     contactHref: contactTarget(hotline),
   };
 
@@ -188,13 +239,13 @@ export default function CatalogScreen() {
           ) : (
             groupChips.map((g) => (
               <CatalogCategoryChip
-                key={g.slug || "all"}
-                label={g.name}
-                href={groupLink(g.slug)}
-                icon={groupIconOf(g.slug || "combo")}
-                image={groupImages[g.slug] ?? null}
-                selected={g.slug ? g.slug === rootSlug : currentSlug === ""}
-                isCurrentPage={(g.slug || "") === currentSlug}
+                key={g.key}
+                label={g.label}
+                href={g.isHot ? hotDealLink : groupLink(g.slug)}
+                icon={g.isHot ? "combo" : groupIconOf(g.slug || "combo")}
+                image={g.isHot ? hotDealImage : (groupImages[g.slug] ?? null)}
+                selected={g.isHot ? isHotDeal : g.slug ? g.slug === rootSlug : currentSlug === ""}
+                isCurrentPage={g.isHot ? isHotDeal : (g.slug || "") === currentSlug}
               />
             ))
           )}
@@ -225,6 +276,16 @@ export default function CatalogScreen() {
                   rulesText={rulesText(items)}
                   groups={[
                     { slug: "all", label: "Tất cả hải sản", count: items.length, href: groupLink("") },
+                    ...(hotDealCount > 0
+                      ? [
+                          {
+                            slug: HOT_DEAL_NAV_KEY,
+                            label: HOT_DEAL_LABEL,
+                            count: hotDealCount,
+                            href: hotDealLink,
+                          },
+                        ]
+                      : []),
                     ...topGroups.map((g) => ({
                       slug: g.slug,
                       label: g.name,
@@ -275,7 +336,15 @@ export default function CatalogScreen() {
               ) : visible.length === 0 ? (
                 <EmptyState
                   icon="search"
-                  title={q ? `Không tìm thấy “${q}”` : unknownGroup ? "Không tìm thấy nhóm hàng này" : "Nhóm này chưa có món"}
+                  title={
+                    q
+                      ? `Không tìm thấy “${q}”`
+                      : isHotDeal
+                        ? "Hiện chưa có món Hot deal"
+                        : unknownGroup
+                          ? "Không tìm thấy nhóm hàng này"
+                          : "Nhóm này chưa có món"
+                  }
                   description="Thử từ khoá khác hoặc xem các nhóm hàng bên dưới"
                   {...emptyAction}
                 />

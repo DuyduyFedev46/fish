@@ -133,3 +133,15 @@ export function pendingVoucherText(code: string | null, hasQuote: boolean, hasEr
 export function hasDistinctDiscountedTotal(discountedPrice: string | null | undefined, fullPrice: string): discountedPrice is string {
   return Boolean(discountedPrice && discountedPrice !== fullPrice);
 }
+
+/**
+ * Câu báo cắt mức giảm theo trần tổng 50% giá niêm yết của đơn (CR-9-AC2, AC3; 02b §3.4).
+ * Chỉ hiện nguyên văn `cap_note` từ máy chủ khi `cap_applied === true` (kể cả khi mức giảm bị cắt về 0đ).
+ */
+export function capNoteOf(
+  quote: { cap_applied?: boolean; cap_note?: string | null } | null | undefined
+): string | null {
+  if (!quote || !quote.cap_applied) return null;
+  const note = typeof quote.cap_note === "string" ? quote.cap_note.trim() : "";
+  return note || null;
+}

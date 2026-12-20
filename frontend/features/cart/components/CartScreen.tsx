@@ -29,7 +29,7 @@ import { groupIconOf } from "@/features/catalog/groupIcon";
 import { qtyFixesToPersist, reconcileCart } from "../reconcile";
 import { DELIVERY_ETA_TEXT } from "../deliveryEta";
 import { useVoucher } from "../useVoucher";
-import { describeTermsFull, minOrderOf } from "../voucherView";
+import { capNoteOf, describeTermsFull, minOrderOf } from "../voucherView";
 import s from "./CartScreen.module.css";
 
 const NOTICE_ID = "cart-out-notice";
@@ -218,9 +218,18 @@ export default function CartScreen() {
     </>
   );
   const voucherTerms = quote?.terms ?? null;
-  const voucherNote = voucherTerms ? (
-    <p className={s.voucherTerms}>{describeTermsFull(voucherTerms)}</p>
-  ) : undefined;
+  const voucherCapNote = capNoteOf(quote);
+  const voucherNote =
+    voucherCapNote || voucherTerms ? (
+      <div className={s.voucherNoteGroup}>
+        {voucherCapNote ? (
+          <p className={s.voucherCapNote} data-testid="voucher-cap-note">
+            {voucherCapNote}
+          </p>
+        ) : null}
+        {voucherTerms ? <p className={s.voucherTerms}>{describeTermsFull(voucherTerms)}</p> : null}
+      </div>
+    ) : undefined;
   let main;
   if (!ready || (loadState === "loading" && cart.lines.length > 0)) {
     main = (
@@ -317,6 +326,7 @@ export default function CartScreen() {
                     qty: l.qty,
                     unitPrice: l.unitPrice,
                     previousUnitPrice: l.previousUnitPrice,
+                    compareAtUnitPrice: l.compareAtUnitPrice,
                     image: it?.image,
                     group: groupIconOf(it?.group.slug ?? "", l.entry.unit === "combo" ? "BUNDLE" : "SIMPLE"),
                     minQty: l.rule.minQty,

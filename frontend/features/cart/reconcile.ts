@@ -11,6 +11,7 @@ export type ReconcileEntry = { item_code: string; name: string; unit: "kg" | "co
 export type ReconcileItem = {
   item_code: string;
   price: string;
+  compare_at_price?: string | null;
   stock_level: "in" | "low" | "out";
   min_qty: string;
   qty_step: string;
@@ -25,7 +26,10 @@ export type ReconciledLine = {
   status: "ok" | "price-changed" | "out";
   /** Giá hiện hành (giá lúc thêm nếu chưa có catalog). */
   unitPrice: string;
+  /** Giá cũ lúc thêm vào giỏ khi `status === "price-changed"`. */
   previousUnitPrice?: string;
+  /** Giá gạch niêm yết của món đang khuyến mãi khi `status === "ok"` (CR-8-AC1). */
+  compareAtUnitPrice?: string;
   rule: QtyRule;
 };
 
@@ -59,6 +63,7 @@ export function reconcileCart(entries: ReconcileEntry[], catalog: ReconcileItem[
     let status: ReconciledLine["status"] = "ok";
     let unitPrice = entry.price;
     let previousUnitPrice: string | undefined;
+    let compareAtUnitPrice: string | undefined;
     let shown = entry;
     if (catalog) {
       if (!item || item.stock_level === "out") {
@@ -69,13 +74,15 @@ export function reconcileCart(entries: ReconcileEntry[], catalog: ReconcileItem[
         if (Number(item.price) !== Number(entry.price)) {
           status = "price-changed";
           previousUnitPrice = entry.price;
+        } else if (item.compare_at_price && Number(item.compare_at_price) > Number(item.price)) {
+          compareAtUnitPrice = item.compare_at_price;
         }
       }
     }
     if (status === "out") outCount += 1;
     else subtotal += Math.round((Number(unitPrice) || 0) * qty);
     if (status === "price-changed") priceChangedCount += 1;
-    return { entry: shown, qty, qtyAdjusted, status, unitPrice, previousUnitPrice, rule };
+    return { entry: shown, qty, qtyAdjusted, status, unitPrice, previousUnitPrice, compareAtUnitPrice, rule };
   });
 
   return { lines, adjustedCount, outCount, priceChangedCount, subtotal };

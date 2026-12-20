@@ -25,6 +25,8 @@ export interface CartLineProps {
     qty: number;
     unitPrice: Money;
     previousUnitPrice?: Money;
+    /** Giá gạch niêm yết của món đang khuyến mãi khi `status === "ok"` (CR-8-AC1). */
+    compareAtUnitPrice?: Money;
     image?: ItemImage | null;
     group: GroupIcon;
     minQty: number;
@@ -122,7 +124,12 @@ export default function CartLine({
           amount={line.unitPrice}
           unit={line.unit}
           size="meta"
-          previousAmount={status === "price-changed" ? line.previousUnitPrice : undefined}
+          previousAmount={
+            status === "price-changed"
+              ? line.previousUnitPrice
+              : line.compareAtUnitPrice
+          }
+          previousKind={status === "price-changed" ? "changed" : line.compareAtUnitPrice ? "compare" : "changed"}
         />
         {status === "price-changed" ? <span className={s.tag}>Giá đã cập nhật</span> : null}
       </div>

@@ -14,8 +14,15 @@ const tr = (f) =>
   }).outputText;
 const b64 = (js) => `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
 const textUrl = b64(tr("lib/text.ts"));
+const formatUrl = b64(tr("lib/format.ts"));
 const text = await import(textUrl);
-const view = await import(b64(tr("features/catalog/catalogView.ts").replace('"@/lib/text"', `"${textUrl}"`)));
+const view = await import(
+  b64(
+    tr("features/catalog/catalogView.ts")
+      .replace('"@/lib/text"', `"${textUrl}"`)
+      .replace('"@/lib/format"', `"${formatUrl}"`)
+  )
+);
 const recent = await import(b64(tr("features/catalog/recentSearches.ts").replace('"@/lib/text"', `"${textUrl}"`)));
 const icons = await import(b64(tr("features/catalog/groupIcon.ts")));
 const links = await import(b64(tr("components/shopLinks.ts")));
@@ -205,6 +212,144 @@ eq(
       )
     : null,
   { currentSlug: "combo", redirectHref: null }
+);
+
+// ---- CR-7: mục ảo Hot deal (?deal=hot), xếp theo hot_deal_rank, hạn giờ VN, câu giải thích giá cũ ----
+const promoItems = [
+  {
+    ...item("GHE-XANH", "Ghẹ xanh", "240000", "in"),
+    compare_at_price: "300000",
+    discount_percent: 20,
+    is_hot_deal: true,
+    hot_deal_rank: 2,
+    promotion_ends_at: "2026-12-23T16:59:59Z",
+    group: { slug: "hai-san", name: "Hải sản", parent_slug: "tuoi-song" }, // naming: allow - slug dữ liệu mẫu CR-7
+    image: null,
+  },
+  {
+    ...item("CA-THU", "Cá thu", "150000", "in"),
+    compare_at_price: "200000",
+    discount_percent: 25,
+    is_hot_deal: true,
+    hot_deal_rank: 1,
+    promotion_ends_at: "2026-12-21T16:59:59Z",
+    group: { slug: "ca", name: "Cá", parent_slug: "tuoi-song" }, // naming: allow - slug dữ liệu mẫu CR-7
+    image: img2,
+  },
+  {
+    ...item("TOM-SU-1", "Tôm sú loại 1", "170000", "out"),
+    compare_at_price: null,
+    discount_percent: null,
+    is_hot_deal: true,
+    hot_deal_rank: 3,
+    promotion_ends_at: "2026-12-22T16:59:59Z",
+    group: { slug: "hai-san", name: "Hải sản", parent_slug: "tuoi-song" }, // naming: allow - slug dữ liệu mẫu CR-7
+    image: img1,
+  },
+  {
+    ...item("CA-HOI-NU", "Cá hồi Na Uy", "390000", "in"),
+    compare_at_price: null,
+    discount_percent: null,
+    is_hot_deal: false,
+    hot_deal_rank: null,
+    promotion_ends_at: null,
+    group: { slug: "cap-dong", name: "Cấp đông", parent_slug: null },
+    image: imgJar,
+  },
+];
+
+const fp = (o) =>
+  view.filterAndSort(promoItems, { q: "", group: "", type: "", deal: "", sort: "default", ...o }).map((i) => i.item_code);
+
+eq(
+  "CR-7-AC2/AC11 deal=hot chỉ lấy món is_hot_deal, xếp theo hot_deal_rank tăng dần và món hết xuống cuối",
+  fp({ deal: "hot" }),
+  ["CA-THU", "GHE-XANH", "TOM-SU-1"]
+);
+eq(
+  "CR-7-AC2 deal=hot kèm sort=price_desc vẫn giữ món hết ở cuối",
+  fp({ deal: "hot", sort: "price_desc" }),
+  ["GHE-XANH", "CA-THU", "TOM-SU-1"]
+);
+eq(
+  "CR-7 deal lạ khác hot bị bỏ qua, trả đủ danh mục",
+  fp({ deal: "flash" }),
+  ["GHE-XANH", "CA-THU", "CA-HOI-NU", "TOM-SU-1"]
+);
+eq(
+  "CR-7 isHotDealQuery nhận đúng hot",
+  typeof view.isHotDealQuery === "function"
+    ? [view.isHotDealQuery("hot"), view.isHotDealQuery("flash"), view.isHotDealQuery(""), view.isHotDealQuery(null)]
+    : null,
+  [true, false, false, false]
+);
+eq(
+  "CR-7 resolveCatalogQuery deal=hot khi không có group -> currentSlug là __hot_deal__",
+  typeof view.resolveCatalogQuery === "function"
+    ? view.resolveCatalogQuery(treeGroups, { q: "", group: "", type: "", deal: "hot", sort: "default" })
+    : null,
+  { currentSlug: "__hot_deal__", redirectHref: null }
+);
+eq(
+  "CR-7 resolveCatalogQuery deal lạ -> currentSlug rỗng",
+  typeof view.resolveCatalogQuery === "function"
+    ? view.resolveCatalogQuery(treeGroups, { q: "", group: "", type: "", deal: "other", sort: "default" })
+    : null,
+  { currentSlug: "", redirectHref: null }
+);
+eq(
+  "CR-7 hotDealRepresentativeImage lấy ảnh món Hot deal còn hàng, không mượn món thường",
+  typeof view.hotDealRepresentativeImage === "function" ? view.hotDealRepresentativeImage(promoItems) : undefined,
+  img2
+);
+eq(
+  "CR-7 hotDealRepresentativeImage chỉ có món Hot deal hết hàng có ảnh -> lấy ảnh đó",
+  typeof view.hotDealRepresentativeImage === "function"
+    ? view.hotDealRepresentativeImage([promoItems[0], promoItems[2], promoItems[3]])
+    : undefined,
+  img1
+);
+eq(
+  "CR-7 hotDealRepresentativeImage không có món Hot deal nào có ảnh -> null",
+  typeof view.hotDealRepresentativeImage === "function"
+    ? view.hotDealRepresentativeImage([promoItems[0], promoItems[3]])
+    : undefined,
+  null
+);
+eq(
+  "CR-7-AC2/AC4 promotionEndsLabel đổi UTC sang giờ VN đúng mẫu 'Đến 23:59 21/12'",
+  typeof view.promotionEndsLabel === "function"
+    ? [view.promotionEndsLabel("2026-12-21T16:59:59Z"), view.promotionEndsLabel(null), view.promotionEndsLabel("")]
+    : null,
+  ["Đến 23:59 21/12", null, null]
+);
+eq(
+  "CR-7-AC3 promotionDetailNote chỉ trả câu giải thích khi là Hot deal và có compare_at_price",
+  typeof view.promotionDetailNote === "function"
+    ? [
+        view.promotionDetailNote(promoItems[1]),
+        view.promotionDetailNote(promoItems[2]),
+        view.promotionDetailNote(promoItems[3]),
+      ]
+    : null,
+  [
+    "Giá Hot deal áp dụng tới 23:59 21/12. Giá cũ 200.000đ là giá bán ngay trước đợt giảm.",
+    null,
+    null,
+  ]
+);
+eq(
+  "CR-7-AC10 emptyCatalogSuggestions có Hot deal đứng đầu khi hotDealCount > 0, ẩn khi = 0",
+  typeof view.emptyCatalogSuggestions === "function"
+    ? [
+        view.emptyCatalogSuggestions(view.topLevelGroups(treeGroups), 2).map((s) => s.label),
+        view.emptyCatalogSuggestions(view.topLevelGroups(treeGroups), 0).map((s) => s.label),
+      ]
+    : null,
+  [
+    ["Hot deal", "Tươi sống", "Cấp đông", "Ngâm tương"],
+    ["Tươi sống", "Cấp đông", "Ngâm tương"],
+  ]
 );
 
 console.log(`test-catalog-view: ${n - fail}/${n} đạt, ${fail} sai`);

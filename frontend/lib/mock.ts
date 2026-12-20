@@ -31,6 +31,7 @@ import {
   type OrderState,
   type OutOfStockLine,
   type PaymentCheckoutSession,
+  type PriceChangedLine,
   type SaleUnit,
   type StockLevel,
   type VoucherCheckInput,
@@ -97,6 +98,14 @@ type MockSeedItem = {
   item_type: "SIMPLE" | "BUNDLE";
   group: MockSeedGroup;
   price: number;
+  /** Giá niêm yết gốc để tính trần tổng giảm 50% (CR-9, chỉ dùng nội bộ trong mock, không ra wire khi không có giá gạch). */
+  list_price?: number;
+  /** Giá gạch khi đủ 7 ngày giá cũ không đổi trước đợt giảm (L4, CR-7). */
+  compare_at_price?: number | null;
+  is_hot_deal?: boolean;
+  hot_deal_rank?: number | null;
+  /** Số ngày còn chạy tính từ hôm nay giờ VN (`0` = hết hạn 23:59:59 hôm nay). */
+  promotion_days_ahead?: number;
   mock_stock: number;
   image: ItemImage | null;
   bundle_components?: BundleComponent[];
@@ -124,14 +133,28 @@ const MOCK_TEXT: Record<string, { short_note: string; spec: string; storage: str
   "TOM-SU-TUOI": { short_note: "Size 30–35 con/kg", spec: "", storage: "", origin: "", description: "" },
 };
 
+function promotionEndIsoInVietnam(daysAhead = 0): string {
+  const endTodayMs = new Date(`${todayInVietnam()}T23:59:59+07:00`).getTime();
+  return new Date(endTodayMs + daysAhead * 86_400_000).toISOString().replace(".000Z", "Z");
+}
+
 function toWireItem(seed: MockSeedItem): CatalogItem {
   const isBundle = seed.item_type === "BUNDLE";
+  const isHotDeal = Boolean(seed.is_hot_deal);
+  const compareAt =
+    isHotDeal && seed.compare_at_price && seed.compare_at_price > seed.price ? seed.compare_at_price : null;
+  const discountPercent = compareAt ? Math.floor(((compareAt - seed.price) * 100) / compareAt) : null;
   return {
     item_code: seed.item_code,
     name: seed.name,
     item_type: seed.item_type,
     unit: isBundle ? "combo" : "kg",
     price: String(seed.price),
+    compare_at_price: compareAt ? String(compareAt) : null,
+    discount_percent: discountPercent,
+    is_hot_deal: isHotDeal,
+    hot_deal_rank: isHotDeal ? (seed.hot_deal_rank ?? null) : null,
+    promotion_ends_at: isHotDeal ? promotionEndIsoInVietnam(seed.promotion_days_ahead ?? 0) : null,
     stock_level: stockLevelOf(seed.mock_stock),
     min_qty: isBundle ? "1" : "0.5",
     qty_step: isBundle ? "1" : "0.5",
@@ -194,6 +217,11 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_type: "SIMPLE",
     group: GROUP_FISH,
     price: 150000,
+    list_price: 200000,
+    compare_at_price: 200000,
+    is_hot_deal: true,
+    hot_deal_rank: 1,
+    promotion_days_ahead: 0,
     mock_stock: 60,
     image: mockImage("rgb(10 110 140)", "Ca thu"),
   },
@@ -203,6 +231,12 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_type: "SIMPLE",
     group: GROUP_SEAFOOD,
     price: 220000,
+    list_price: 250000,
+    // CR-7-AC4 (02b §6.1): món khuyến mãi nhưng đổi giá niêm yết trong 7 ngày trước -> không hiện giá gạch/%.
+    compare_at_price: null,
+    is_hot_deal: true,
+    hot_deal_rank: 2,
+    promotion_days_ahead: 1,
     // Sắp hết (dưới ngưỡng 3 kg) và ảnh hỏng: thử cả nhãn "Sắp hết" lẫn khung dự phòng.
     mock_stock: 2.7,
     image: BROKEN_IMAGE,
@@ -847,7 +881,8 @@ export async function mockGetCatalog(): Promise<CatalogResponse> {
         x.item_code.localeCompare(y.item_code)
     )
     .map(toWireItem);
-  return delay({ groups, items });
+  const hot_deal_count = items.filter((i) => i.is_hot_deal).length;
+  return delay({ groups, hot_deal_count, items });
 }
 
 export async function mockGetCatalogItem(itemCode: string): Promise<CatalogItemDetail | null> {
@@ -878,6 +913,9 @@ function voucherTerms(over: Partial<VoucherTerms>): VoucherTerms {
 const MOCK_VOUCHERS: Record<string, { terms: VoucherTerms; reason?: VoucherReason; autoDiscount?: number }> = {
   CAVE10: {
     terms: voucherTerms({ kind: "PERCENT", value: "10", max_discount: "100000", min_order_amount: "300000", customer_terms: "Áp dụng cho đơn đặt trên web." }),
+  },
+  GIAM50: {
+    terms: voucherTerms({ kind: "PERCENT", value: "50", max_discount: null, min_order_amount: "0" }),
   },
   GIAM50K: { terms: voucherTerms({}) },
   MINLON: { terms: voucherTerms({ value: "100000", min_order_amount: "2000000" }) },
@@ -925,17 +963,43 @@ function evaluateMockVoucher(rawCode: string | undefined, subtotal: number): Vou
   return { code, valid: true, reason: null, discount, auto: 0, missing: null, terms: v.terms };
 }
 
-function mockSubtotal(items: { item_code: string; qty: string }[]): number | null {
-  let sum = 0;
+const MOCK_MAX_TOTAL_DISCOUNT_PERCENT = 50;
+
+function mockCartTotals(items: { item_code: string; qty: string }[]): { saleSubtotal: number; listTotal: number } | null {
+  let saleSubtotal = 0;
+  let listTotal = 0;
   for (const line of items) {
     const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
     if (!item) return null;
-    sum += Math.round(item.price * Number(line.qty));
+    const qty = Number(line.qty);
+    const listRate = item.list_price ?? item.price;
+    saleSubtotal += Math.round(item.price * qty);
+    listTotal += Math.round(listRate * qty);
   }
-  return sum;
+  return { saleSubtotal, listTotal };
 }
 
-/** Kiểm mã giả (02b §3.8). */
+/** Trần tổng giảm của đơn không vượt 50% giá niêm yết (CR-9, 02b §3.3). Phần vượt cắt vào mã/PricingRule, không cắt khuyến mãi. */
+function capMockOrderDiscount(
+  listTotal: number,
+  saleSubtotal: number,
+  rawDiscount: number
+): { discount: number; capApplied: boolean; capNote: string | null } {
+  if (rawDiscount <= 0) return { discount: 0, capApplied: false, capNote: null };
+  const maxTotalDiscount = Math.floor((listTotal * MOCK_MAX_TOTAL_DISCOUNT_PERCENT) / 100);
+  const promoSavings = Math.max(0, listTotal - saleSubtotal);
+  const allowedExtra = Math.max(0, maxTotalDiscount - promoSavings);
+  if (rawDiscount <= allowedExtra) {
+    return { discount: rawDiscount, capApplied: false, capNote: null };
+  }
+  return {
+    discount: allowedExtra,
+    capApplied: true,
+    capNote: `Mã giảm còn ${vndText(allowedExtra)} vì tổng giảm của đơn tối đa ${MOCK_MAX_TOTAL_DISCOUNT_PERCENT}% giá niêm yết.`,
+  };
+}
+
+/** Kiểm mã giả (02b §3.4, §3.8). */
 export async function mockCheckVoucher(input: VoucherCheckInput): Promise<VoucherCheckResult> {
   const code = normalizeVoucherCode(input.code);
   if (code === "NHANH") throw new ApiError("Bạn thao tác quá nhanh. Vui lòng thử lại sau 60 giây.", 429, "throttled");
@@ -944,27 +1008,33 @@ export async function mockCheckVoucher(input: VoucherCheckInput): Promise<Vouche
     throw new TypeError("Failed to fetch");
   }
   if (!input.items?.length) throw new ApiError("Giỏ hàng đang trống.", 400, "VALIDATION", { code: "VALIDATION", fields: { items: "Giỏ hàng đang trống" } });
-  const subtotal = mockSubtotal(input.items);
-  if (subtotal === null) throw new ApiError("Có món không còn bán.", 400, "VALIDATION", { code: "VALIDATION", fields: { items: "Có món không còn bán" } });
-  const ev = evaluateMockVoucher(code === "MANGLOI" ? "GIAM50K" : code, subtotal);
-  const discount = ev.valid ? ev.discount : 0;
-  const totalAfter = subtotal - discount - (ev.reason === "BETTER_PROMO" ? ev.auto : 0);
+  const totals = mockCartTotals(input.items);
+  if (totals === null) throw new ApiError("Có món không còn bán.", 400, "VALIDATION", { code: "VALIDATION", fields: { items: "Có món không còn bán" } });
+  const { saleSubtotal, listTotal } = totals;
+  const ev = evaluateMockVoucher(code === "MANGLOI" ? "GIAM50K" : code, saleSubtotal);
   const promoApplied = ev.reason === "BETTER_PROMO";
+  const cappedVoucher = ev.valid ? capMockOrderDiscount(listTotal, saleSubtotal, ev.discount) : { discount: 0, capApplied: false, capNote: null };
+  const cappedAuto = promoApplied ? capMockOrderDiscount(listTotal, saleSubtotal, ev.auto) : { discount: ev.auto, capApplied: false, capNote: null };
+  const discount = cappedVoucher.discount;
+  const autoAmount = promoApplied ? cappedAuto.discount : ev.auto;
+  const totalAfter = saleSubtotal - discount - (promoApplied ? autoAmount : 0);
   return delay({
     code: ev.code,
     valid: ev.valid,
     reason_code: ev.reason,
-    subtotal: String(subtotal),
-    auto_discount_amount: String(ev.auto),
+    subtotal: String(saleSubtotal),
+    auto_discount_amount: String(autoAmount),
     discount_amount: String(discount),
     missing_amount: ev.missing === null ? null : String(ev.missing),
-    applied: promoApplied
-      ? { source: "promo", amount: String(ev.auto) }
+    applied: promoApplied && autoAmount > 0
+      ? { source: "promo", amount: String(autoAmount) }
       : discount > 0
         ? { source: "voucher", amount: String(discount) }
         : { source: null, amount: "0" },
     total_after: String(totalAfter),
     terms: ev.terms,
+    cap_applied: ev.valid ? cappedVoucher.capApplied : false,
+    cap_note: ev.valid ? cappedVoucher.capNote : null,
   });
 }
 
@@ -1029,7 +1099,15 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
   } else if (!payload.delivery_address?.trim() || payload.delivery_address.length > 500) {
     fields.delivery_address = "Nhập địa chỉ giao hàng hoặc chọn trên bản đồ";
   }
-  if (!payload.items?.length) fields.items = "Giỏ hàng đang trống";
+  if (!payload.items?.length) {
+    fields.items = "Giỏ hàng đang trống";
+  } else if (
+    payload.items.some(
+      (line) => line.expected_rate !== undefined && (typeof line.expected_rate !== "string" || !/^\d+$/.test(line.expected_rate))
+    )
+  ) {
+    fields.items = "Giá trong giỏ chưa hợp lệ.";
+  }
   if (payload.privacy_consent && payload.privacy_consent.accepted !== true) {
     fields.consent = "Đánh dấu đồng ý ở trên để đặt hàng.";
   }
@@ -1068,6 +1146,75 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
   }
 
   // Hết hàng (BR-BH-24): chỉ trả `out` hoặc `short`, không có số kg.
+  // Thứ tự kiểm khớp 02b §3.2: trần đơn -> VOUCHER_INVALID -> PRICE_CHANGED -> OUT_OF_STOCK -> tạo đơn.
+  const limitProbe = String(payload.delivery_address_parts?.street ?? payload.delivery_address ?? "").toUpperCase();
+  const limits: Record<string, [string, string]> = {
+    "[GIOI-HAN-DONG]": ["ORDER_LINE_TOO_LARGE", "Một món đặt quá nhiều so với mức đặt online. Bạn giảm số lượng hoặc gọi hotline để được hỗ trợ."],
+    "[GIOI-HAN-DON]": ["ORDER_TOO_LARGE", "Đơn vượt giới hạn đặt online, vui lòng gọi hotline để được hỗ trợ."],
+    "[GIOI-HAN-NHIEU-DON]": ["TOO_MANY_OPEN_ORDERS", "Bạn đang có nhiều đơn chưa hoàn tất. Hoàn tất hoặc đợi đơn cũ hết hạn rồi đặt tiếp."],
+  };
+  for (const [marker, [limitCode, limitText]] of Object.entries(limits)) {
+    if (limitProbe.includes(marker)) throw new ApiError(limitText, 400, limitCode, { code: limitCode, detail: limitText });
+  }
+
+  let saleSubtotal = 0;
+  let listTotal = 0;
+  for (const line of payload.items) {
+    const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
+    if (!item) continue;
+    const qty = Number(line.qty);
+    const listRate = item.list_price ?? item.price;
+    saleSubtotal += Math.round(item.price * qty);
+    listTotal += Math.round(listRate * qty);
+  }
+
+  // Mã giảm giá (3b + CR-9): server kiểm lại lúc đặt và áp trần tổng 50% giá niêm yết.
+  let voucher: MockOrder["voucher"] = null;
+  let voucherDiscount = 0;
+  if (payload.voucher_code) {
+    const forced = normalizeVoucherCode(payload.voucher_code) === "HETLUC";
+    const ev = forced ? evaluateMockVoucher("HETHAN", saleSubtotal) : evaluateMockVoucher(payload.voucher_code, saleSubtotal);
+    if (!ev.valid) {
+      throw new ApiError("Mã giảm giá không còn dùng được.", 400, "VOUCHER_INVALID", {
+        code: "VOUCHER_INVALID",
+        reason_code: ev.reason ?? "INVALID",
+        ...(ev.missing !== null ? { missing_amount: String(ev.missing) } : {}),
+      });
+    }
+    const capped = capMockOrderDiscount(listTotal, saleSubtotal, ev.discount);
+    voucherDiscount = capped.discount;
+    // TL-3 (02b §3.3): mã bị trần tổng cắt về 0đ thì không gắn mã vào đơn.
+    if (voucherDiscount > 0) {
+      voucher = { code: ev.code ?? "", amount: voucherDiscount };
+    }
+  }
+
+  // So giá khách thấy (`expected_rate`) với giá bán hôm nay (CR-8, 02b §3.2 bước 7, trước OUT_OF_STOCK).
+  // Món không có trong danh mục bỏ qua bước này để bước 8 báo OUT_OF_STOCK.
+  const priceChangedLines: PriceChangedLine[] = [];
+  for (const line of payload.items) {
+    if (line.expected_rate === undefined) continue;
+    const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
+    if (!item) continue;
+    const expected = Number(line.expected_rate);
+    if (expected !== item.price) {
+      priceChangedLines.push({
+        item_code: item.item_code,
+        old_price: line.expected_rate,
+        new_price: String(item.price),
+        reason: !item.is_hot_deal && expected < item.price ? "PROMOTION_ENDED" : "PRICE_UPDATED",
+      });
+    }
+  }
+  if (priceChangedLines.length > 0) {
+    throw new ApiError("Giá một số món vừa đổi.", 400, "PRICE_CHANGED", {
+      code: "PRICE_CHANGED",
+      detail: "Giá một số món vừa đổi.",
+      lines: priceChangedLines,
+      new_total: String(saleSubtotal - voucherDiscount),
+    });
+  }
+
   const short: OutOfStockLine[] = [];
   let total = 0;
   const lines: MockOrderLine[] = [];
@@ -1095,32 +1242,6 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
   }
   if (short.length > 0) {
     throw new ApiError("Một số món vừa hết hàng.", 400, "OUT_OF_STOCK", { code: "OUT_OF_STOCK", lines: short });
-  }
-
-  // Giới hạn đơn (đợt bảo mật 15/11): SOLUONGLON mô phỏng dòng quá lớn, DONLON đơn quá lớn, NHIEUDON quá nhiều đơn đang mở.
-  const limitProbe = String(payload.delivery_address_parts?.street ?? payload.delivery_address ?? "").toUpperCase();
-  const limits: Record<string, [string, string]> = {
-    "[GIOI-HAN-DONG]": ["ORDER_LINE_TOO_LARGE", "Một món đặt quá nhiều so với mức đặt online. Bạn giảm số lượng hoặc gọi hotline để được hỗ trợ."],
-    "[GIOI-HAN-DON]": ["ORDER_TOO_LARGE", "Đơn vượt giới hạn đặt online, vui lòng gọi hotline để được hỗ trợ."],
-    "[GIOI-HAN-NHIEU-DON]": ["TOO_MANY_OPEN_ORDERS", "Bạn đang có nhiều đơn chưa hoàn tất. Hoàn tất hoặc đợi đơn cũ hết hạn rồi đặt tiếp."],
-  };
-  for (const [marker, [limitCode, limitText]] of Object.entries(limits)) {
-    if (limitProbe.includes(marker)) throw new ApiError(limitText, 400, limitCode, { code: limitCode, detail: limitText });
-  }
-
-  // Mã giảm giá (3b): server kiểm lại lúc đặt. HETLUC mô phỏng mã vừa hết hiệu lực giữa lúc khách đang điền form (B8).
-  let voucher: MockOrder["voucher"] = null;
-  if (payload.voucher_code) {
-    const forced = normalizeVoucherCode(payload.voucher_code) === "HETLUC";
-    const ev = forced ? evaluateMockVoucher("HETHAN", total) : evaluateMockVoucher(payload.voucher_code, total);
-    if (!ev.valid) {
-      throw new ApiError("Mã giảm giá không còn dùng được.", 400, "VOUCHER_INVALID", {
-        code: "VOUCHER_INVALID",
-        reason_code: ev.reason ?? "INVALID",
-        ...(ev.missing !== null ? { missing_amount: String(ev.missing) } : {}),
-      });
-    }
-    voucher = { code: ev.code ?? "", amount: ev.discount };
   }
 
   const order: MockOrder = {

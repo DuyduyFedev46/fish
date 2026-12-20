@@ -76,26 +76,84 @@ def journey(browser, width):
     R.ok(f"[{tag}] trang chủ: có thẻ hàng, giá dạng 1.234đ, không số kg tồn", "Cá thu" in body and not money_ok(body)
          and not re.search(r"còn\s*[\d.,]+\s*(kg|combo)", body, re.I), body[:200])
     home_tiles = [el.inner_text().splitlines()[0].strip() for el in page.locator("nav[aria-label='Danh mục'] a:visible").all()]
-    expected_home_tiles = ["Tươi sống", "Cấp đông"] if width < 768 else ["Tươi sống", "Cấp đông", "Tất cả"]
+    expected_home_tiles = ["Hot deal", "Tươi sống", "Cấp đông"] if width < 768 else ["Hot deal", "Tươi sống", "Cấp đông", "Tất cả"]
+    hot_deal_intro = "Hot deal hôm nay: món đang giảm giá, giá áp dụng tới giờ ghi trên từng món. Số lượng có hạn."
     R.ok(
-        f"[{tag}] CR-2-AC1/CR-4-AC5 trang chủ: ô cấp 1 đúng thứ tự sort_order, nhóm cấp 2 (Combo, Cá, Hải sản) và nhóm rỗng không thành ô cấp 1",
-        home_tiles == expected_home_tiles,
-        home_tiles,
+        f"[{tag}] CR-2-AC1/CR-4-AC5/CR-7-AC1 trang chủ: ô Hot deal đứng đầu, rồi mục cấp 1 đúng thứ tự sort_order, có câu đầu mục Hot deal",
+        home_tiles == expected_home_tiles and hot_deal_intro in body,
+        (home_tiles, hot_deal_intro in body),
     )
     R.ok(f"[{tag}] trang chủ: không cuộn ngang", no_hscroll(page, width))
     snap(page, "01-home", width, SUB)
 
-    # 2. Danh mục + cây nhóm 2 cấp (CR-2, CR-4)
+    # 2. Danh mục + Hot deal + cây nhóm 2 cấp (CR-2, CR-4, CR-7)
     goto(page, "/shop/")
     R.ok(f"[{tag}] danh mục: 8 món, 3 mức tồn đủ cả ba (Còn hàng/Sắp hết/Hết hàng)",
          all(s in page.inner_text("body") for s in ("Sắp hết", "Hết hàng"))
          and page.get_by_role("button", name=re.compile(r"^Thêm (0,5|1)\s*kg")).count() >= 3)
     top_chips = [el.inner_text().strip() for el in page.locator("nav[aria-label='Danh mục'] a:visible").all()]
     R.ok(
-        f"[{tag}] CR-2-AC1 /shop/: dải mục cấp 1 đúng thứ tự ['Tất cả', 'Tươi sống', 'Cấp đông'], không có mục cấp 2 hay nhóm rỗng",
-        top_chips == ["Tất cả", "Tươi sống", "Cấp đông"],
+        f"[{tag}] CR-2-AC1/CR-7-AC1 /shop/: dải mục cấp 1 đúng thứ tự ['Tất cả', 'Hot deal', 'Tươi sống', 'Cấp đông']",
+        top_chips == ["Tất cả", "Hot deal", "Tươi sống", "Cấp đông"],
         top_chips,
     )
+
+    # CR-7-AC2, AC3, AC4, AC11, AC16: bấm "Hot deal" (/shop/?deal=hot) -> đúng 2 món khuyến mãi, Ghẹ xanh còn hàng (có giá gạch, -20%) trước Tôm sú loại 1 hết hàng (không giá gạch, không %)
+    page.locator("nav[aria-label='Danh mục']").get_by_role("link", name="Hot deal", exact=True).click()
+    page.wait_for_url(re.compile(r"/shop/\?deal=hot"))
+    page.wait_for_timeout(500)
+    hot_main = page.inner_text("main")
+    hot_cards = page.locator("ul[aria-label='Danh sách sản phẩm'] > li").all_inner_texts()
+    hot_first_dels = page.locator("ul[aria-label='Danh sách sản phẩm'] > li").nth(0).locator("del").count()
+    hot_second_dels = page.locator("ul[aria-label='Danh sách sản phẩm'] > li").nth(1).locator("del").count()
+    R.ok(
+        f"[{tag}] CR-7-AC2/AC4/AC11/AC16 /shop/?deal=hot: đúng 2 món, Ghẹ xanh (248.000đ, gạch 310.000đ, −20%) trước Tôm sú hết hàng (357.000đ, nhãn Hot deal, không gạch, không %), không cuộn ngang",
+        len(hot_cards) == 2
+        and hot_deal_intro in hot_main
+        and "Ghẹ xanh" in hot_cards[0]
+        and "248.000đ" in hot_cards[0]
+        and "310.000đ" in hot_cards[0]
+        and "−20%" in hot_cards[0]
+        and "Đến 23:59" in hot_cards[0]
+        and hot_first_dels == 1
+        and "Tôm sú loại 1" in hot_cards[1]
+        and "357.000đ" in hot_cards[1]
+        and "Hot deal" in hot_cards[1]
+        and "Đến 23:59" in hot_cards[1]
+        and "Liên hệ chúng tôi" in hot_cards[1]
+        and hot_second_dels == 0
+        and "%" not in hot_cards[1]
+        and no_hscroll(page, width),
+        (hot_cards, hot_first_dels, hot_second_dels),
+    )
+    snap(page, "01b-hot-deal", width, SUB)
+
+    # CR-7-AC3 & AC4: trang chi tiết món có giá gạch hiện câu giải thích giá cũ; món không đủ 7 ngày giá cũ không hiện giá gạch và không hiện câu giá cũ
+    goto(page, "/shop/item/?code=GHE-XANH")
+    crab_detail = page.inner_text("main")
+    R.ok(
+        f"[{tag}] CR-7-AC3 trang món GHE-XANH: cùng giá 248.000đ, gạch 310.000đ, −20% và câu giải thích giá cũ ngay trước đợt giảm",
+        "248.000đ" in crab_detail
+        and "310.000đ" in crab_detail
+        and "−20%" in crab_detail
+        and "Giá Hot deal áp dụng tới 23:59" in crab_detail
+        and "Giá cũ 310.000đ là giá bán ngay trước đợt giảm." in crab_detail
+        and no_hscroll(page, width),
+        crab_detail[:320],
+    )
+    snap(page, "01c-hot-deal-detail", width, SUB)
+    goto(page, "/shop/item/?code=TOM-SU-1")
+    shrimp_detail = page.inner_text("main")
+    R.ok(
+        f"[{tag}] CR-7-AC4 trang món TOM-SU-1 (đổi giá 4 ngày trước): giá 357.000đ, nhãn Hot deal, không gạch giá, không câu Giá cũ",
+        "357.000đ" in shrimp_detail
+        and "Hot deal" in shrimp_detail
+        and "Đến 23:59" in shrimp_detail
+        and page.locator("main del").count() == 0
+        and "Giá cũ" not in shrimp_detail,
+        shrimp_detail[:280],
+    )
+    goto(page, "/shop/")
 
     # CR-2-AC2, AC8, AC12 & CR-4-AC5: bấm mục cha "Tươi sống" -> thấy đủ món của các mục con, mô tả mục, 3 chip con, hết hàng cuối, không cuộn ngang
     page.locator("nav[aria-label='Danh mục']").get_by_role("link", name="Tươi sống", exact=True).click()
@@ -153,12 +211,12 @@ def journey(browser, width):
         page.url,
     )
 
-    # CR-2-AC6: mở link nhóm cũ đã rỗng /shop/?group=tom -> trang trống gợi ý mục cấp 1 hiện có và nút liên hệ
+    # CR-2-AC6: mở link nhóm cũ đã rỗng /shop/?group=tom -> trang trống gợi ý Hot deal + mục cấp 1 hiện có và nút liên hệ
     goto(page, "/shop/?group=tom")
     empty_suggestions = [el.inner_text().strip() for el in page.locator("ul[aria-label='Nhóm hàng gợi ý'] a").all()]
     R.ok(
-        f"[{tag}] CR-2-AC6 link nhóm cũ rỗng (/shop/?group=tom): trang trống gợi ý mục cấp 1 và Liên hệ, không lỗi trang",
-        empty_suggestions == ["Tươi sống", "Cấp đông"] and "Liên hệ" in page.inner_text("main") and no_hscroll(page, width),
+        f"[{tag}] CR-2-AC6 link nhóm cũ rỗng (/shop/?group=tom): trang trống gợi ý Hot deal + mục cấp 1 và Liên hệ, không lỗi trang",
+        empty_suggestions == ["Hot deal", "Tươi sống", "Cấp đông"] and "Liên hệ" in page.inner_text("main") and no_hscroll(page, width),
         (empty_suggestions, page.inner_text("main")[:200]),
     )
     snap(page, "02b-empty-old-group", width, SUB)
@@ -641,7 +699,7 @@ def error_branches(browser):
         R.ok(f"[{width_nq}] hộp B8 bấm 'Đặt hàng không dùng mã' → tạo đơn giá gốc thành công", order_count(phone_nq) == 1)
         ctx.close()
 
-    # --- A6 mất mạng khi tải hàng (kể cả mở thẳng mục cha CR-2-AC7), rồi Thử lại
+    # --- A6 mất mạng khi tải hàng (kể cả mở thẳng mục cha CR-2-AC7 và /shop/?deal=hot CR-7-AC17), rồi Thử lại
     ctx, page, watch = fresh_context(browser, 360)
     page.route("**/api/shop/catalog/", lambda r: r.abort("internetdisconnected"))
     goto(page, "/shop/?group=tuoi-song")
@@ -652,14 +710,29 @@ def error_branches(browser):
     page.get_by_role("button", name="Thử lại").click()
     page.wait_for_timeout(1500)
     R.ok("[360] bấm Thử lại khi có mạng → hàng mục Tươi sống hiện đủ", "Cá thu" in page.inner_text("main"))
+
+    page.route("**/api/shop/catalog/", lambda r: r.abort("internetdisconnected"))
+    goto(page, "/shop/?deal=hot")
+    hot_err = page.inner_text("main")
+    R.ok("[360] CR-7-AC17 mất mạng khi mở /shop/?deal=hot: hiện ErrorState có nút 'Thử lại'", "Thử lại" in hot_err, hot_err[:200])
+    page.unroute("**/api/shop/catalog/")
+    page.get_by_role("button", name="Thử lại").click()
+    page.wait_for_timeout(1500)
+    R.ok("[360] CR-7-AC17 bấm Thử lại ở /shop/?deal=hot → hiện lại món Hot deal", "Ghẹ xanh" in page.inner_text("main"))
     ctx.close()
 
-    # --- CR-2-AC11 & CR-4-AC1/AC3/AC4: biểu tượng slug lạ và ranh giới lọc Combo với hũ BUNDLE ở nhóm khác
+    # --- CR-2-AC11, CR-7-AC10 & CR-4-AC1/AC3/AC4: biểu tượng slug lạ, ẩn Hot deal khi hot_deal_count=0 và ranh giới lọc Combo
     base_catalog = api("GET", "/api/shop/catalog/")[1]
     cors_headers = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8"}
     cat_combo_edge = json.loads(json.dumps(base_catalog))
+    cat_combo_edge["hot_deal_count"] = 0
     for it in cat_combo_edge["items"]:
         it["image"] = None
+        it["is_hot_deal"] = False
+        it["compare_at_price"] = None
+        it["discount_percent"] = None
+        it["hot_deal_rank"] = None
+        it["promotion_ends_at"] = None
     cat_combo_edge["groups"].extend(
         [
             {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None, "sort_order": 3, "description": "", "item_count": 1},
@@ -722,6 +795,18 @@ def error_branches(browser):
         "[360] CR-2-AC11 slug tuoi-song, cap-dong, ngam-tuong và slug lạ xyz: mỗi ô đều có biểu tượng SVG, không lỗi console",
         nav_tiles.count() == 4 and nav_svgs.count() == 4 and not watch.console_errors(),
         (nav_tiles.count(), nav_svgs.count(), watch.console_errors()[:2]),
+    )
+    R.ok(
+        "[360] CR-7-AC10 khi hot_deal_count=0: trang chủ không hiện ô Hot deal",
+        "Hot deal" not in page.locator("nav[aria-label='Danh mục']").inner_text(),
+    )
+    goto(page, "/shop/?deal=hot")
+    empty_hot_text = page.inner_text("main")
+    empty_hot_sugs = [el.inner_text().strip() for el in page.locator("ul[aria-label='Nhóm hàng gợi ý'] a").all()]
+    R.ok(
+        "[360] CR-7-AC10 khi hot_deal_count=0 mở /shop/?deal=hot: trang trống gợi ý mục cấp 1 (không có Hot deal) và nút Liên hệ",
+        "Hot deal" not in empty_hot_sugs and len(empty_hot_sugs) >= 2 and "Liên hệ" in empty_hot_text,
+        (empty_hot_sugs, empty_hot_text[:240]),
     )
     goto(page, "/shop/?group=combo")
     combo_text = page.inner_text("main")
@@ -877,6 +962,171 @@ def delivery_eta_label(browser):
         ctx.close()
 
 
+def promotion_checkout_and_discount_cap(browser):
+    """CR-8 (giá gạch giỏ/checkout, PRICE_CHANGED 360+1280 giữ nguyên form, đặt tiếp với giá mới) và CR-9 (trần tổng giảm 50% giá niêm yết)."""
+    today_in_vietnam = manage_shell("from django.utils import timezone\nprint(timezone.localdate().isoformat())").strip()
+    mackerel_id = int(
+        manage_shell("from apps.catalog.models import Item\nprint(Item.objects.get(code='CA-THU').pk)").strip()
+    )
+
+    def end_mackerel_promos():
+        manage_shell(
+            "from django.utils import timezone\n"
+            "from apps.catalog.models import ItemPromotion\n"
+            "ItemPromotion.objects.filter(item__code='CA-THU', ended_at__isnull=True, cancelled_at__isnull=True)"
+            ".update(ended_at=timezone.now(), end_reason='other', end_reason_note='dọn kỳ e2e')\n"
+        )
+
+    def start_mackerel_promo(sale_price):
+        end_mackerel_promos()
+        st_p, body_p = api(
+            "POST",
+            "/api/catalog/item-promotions/",
+            {"item": mackerel_id, "sale_price": str(sale_price), "start_date": today_in_vietnam, "end_date": today_in_vietnam},
+            token=tok,
+        )
+        if st_p == 201 and isinstance(body_p, dict) and body_p.get("id"):
+            return body_p["id"]
+        promo_pk = manage_shell(
+            "from decimal import Decimal\n"
+            "from django.utils import timezone\n"
+            "from apps.catalog.models import Item, ItemPromotion\n"
+            f"p = ItemPromotion.objects.create(item=Item.objects.get(code='CA-THU'), sale_price=Decimal({str(sale_price)!r}), "
+            "start_date=timezone.localdate(), end_date=timezone.localdate())\n"
+            "print(p.pk)\n"
+        ).strip()
+        return int(promo_pk)
+
+    def end_promo_early(promo_id):
+        st_e, _ = api(
+            "POST",
+            f"/api/catalog/item-promotions/{promo_id}/end/",
+            {"end_reason": "out_of_stock", "end_reason_note": ""},
+            token=tok,
+        )
+        if st_e != 200:
+            end_mackerel_promos()
+
+    cap_voucher = f"CAP5{SUF}"
+    create_voucher(cap_voucher, kind="PERCENT", value="50", max_discount="500000", min_order_amount="0")
+
+    try:
+        # ---- CR-8-AC1, AC2, AC3, AC11 ở cả 360 và 1280 ----
+        for idx_pc, width_pc in enumerate((360, 1280)):
+            promo_id = start_mackerel_promo("120000")
+            ctx, page, watch = fresh_context(browser, width_pc)
+            add_to_cart(page, "CA-THU", 3)  # 0,5 + 3 * 0,5 = 2 kg
+            goto_cart(page)
+            cart_main = page.inner_text("main")
+            cart_del_texts = " ".join(page.locator("main del").all_inner_texts())
+            R.ok(
+                f"[{width_pc}] CR-8-AC1 giỏ hàng món khuyến mãi CA-THU: hiện 120.000đ/kg, gạch 165.000đ, tạm tính 240.000đ",
+                "120.000đ" in cart_main and "165.000đ" in cart_del_texts and "240.000đ" in cart_main,
+                (cart_main[:260], cart_del_texts),
+            )
+            page.get_by_role("button", name=re.compile("^Tiếp tục")).click()
+            page.wait_for_url(re.compile(r"/shop/checkout/"))
+            page.wait_for_load_state("networkidle")
+            page.wait_for_timeout(500)
+            checkout_del_texts = " ".join(page.locator("main del").all_inner_texts())
+            R.ok(
+                f"[{width_pc}] CR-8-AC1 trang đặt hàng hiện giá gạch 165.000đ và tổng 240.000đ",
+                "165.000đ" in checkout_del_texts and "240.000đ" in page.inner_text("main"),
+                checkout_del_texts,
+            )
+            phone_pc = f"090000008{idx_pc}"
+            fill_checkout(page, phone=phone_pc)
+            # Kết thúc sớm kỳ khuyến mãi giữa lúc khách đang ở màn đặt hàng
+            end_promo_early(promo_id)
+            before_pc = order_count(phone_pc)
+            page.get_by_role("button", name="Đặt hàng").click()
+            page.wait_for_timeout(1500)
+            dlg_pc = page.locator("[role=dialog]")
+            dlg_text = dlg_pc.inner_text() if dlg_pc.count() else ""
+            R.ok(
+                f"[{width_pc}] CR-8-AC2/AC3/AC11 PRICE_CHANGED: không tạo đơn, mở hộp báo đúng câu Hot deal kết thúc lúc 23:59, giữ nguyên form đã nhập, không cuộn ngang",
+                dlg_pc.count() == 1
+                and order_count(phone_pc) == before_pc
+                and "Giá món Cá thu đã đổi vì Hot deal kết thúc lúc 23:59." in dlg_text
+                and "165.000đ" in dlg_text
+                and "330.000đ" in dlg_text
+                and dlg_pc.get_by_role("button", name="Đặt tiếp với giá mới").count() == 1
+                and dlg_pc.get_by_role("button", name="Quay lại giỏ").count() == 1
+                and page.input_value("#f-name") == FAKE_NAME
+                and page.input_value("#f-phone") == phone_pc
+                and page.input_value("#f-addr") == FAKE_ADDRESS
+                and no_hscroll(page, width_pc),
+                dlg_text[:360],
+            )
+            snap(page, "40-cr8-price-changed", width_pc, SUB)
+            dlg_pc.get_by_role("button", name="Đặt tiếp với giá mới").click()
+            page.wait_for_url(re.compile(r"sepay"), timeout=15000)
+            m_pc = code_from_gateway_post(__import__("urllib.parse").parse.unquote_plus(page.gateway_posts[0][1] or ""))
+            order_pc = m_pc.group(1)
+            _, lk_pc = lookup_api(order_pc, phone_pc)
+            R.ok(
+                f"[{width_pc}] CR-8-AC2 bấm 'Đặt tiếp với giá mới': tạo đúng 1 đơn theo giá mới 330.000đ",
+                order_count(phone_pc) == before_pc + 1 and lk_pc["total_amount"] == "330000",
+                lk_pc.get("total_amount"),
+            )
+            ctx.close()
+
+        # ---- CR-9-AC2 & AC4: mã 50% trên 2 kg GHE-XANH (niêm yết 620.000, khuyến mãi 496.000 -> trần tổng 310.000 -> mã cắt còn 186.000đ) ----
+        ctx, page, watch = fresh_context(browser, 360)
+        add_to_cart(page, "GHE-XANH", 3)  # 2 kg
+        goto_cart(page)
+        open_code_ui(page)
+        page.locator("input[type=text]:visible").last.fill(cap_voucher)
+        page.get_by_role("button", name="Áp dụng").locator("visible=true").last.click()
+        page.wait_for_timeout(1200)
+        cap_el = page.locator("[data-testid=voucher-cap-note]:visible")
+        cap_txt = cap_el.first.inner_text().strip() if cap_el.count() else ""
+        R.ok(
+            "[360] CR-9-AC2 mã 50% vượt trần tổng 50% giá niêm yết: giỏ hiện cap_note 'Mã giảm còn 186.000đ...' và tổng 310.000đ",
+            "Mã giảm còn 186.000đ vì tổng giảm của đơn tối đa 50% giá niêm yết." in cap_txt
+            and "310.000đ" in page.inner_text("main"),
+            (cap_txt, page.inner_text("main")[:320]),
+        )
+        snap(page, "41-cr9-voucher-capped", 360, SUB)
+        page.get_by_role("button", name=re.compile("^Tiếp tục")).click()
+        page.wait_for_url(re.compile(r"/shop/checkout/"))
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(800)
+        phone_cap = "0900000085"
+        fill_checkout(page, phone=phone_cap)
+        page.get_by_role("button", name="Đặt hàng").click()
+        page.wait_for_url(re.compile(r"sepay"), timeout=15000)
+        m_cap = code_from_gateway_post(__import__("urllib.parse").parse.unquote_plus(page.gateway_posts[0][1] or ""))
+        _, lk_cap = lookup_api(m_cap.group(1), phone_cap)
+        R.ok(
+            "[360] CR-9-AC4 số tiền mã (186.000đ) và tổng đơn (310.000đ) khớp giữa giỏ, đặt hàng và đơn đã tạo",
+            lk_cap["total_amount"] == "310000" and lk_cap["discount"]["amount"] == "186000",
+            (lk_cap["total_amount"], lk_cap["discount"]),
+        )
+        ctx.close()
+
+        # ---- CR-9-AC3: khuyến mãi đã > 50% (CA-THU niêm yết 165.000, khuyến mãi 80.000) -> mã cắt về 0đ, vẫn hiện cap_note 0đ ----
+        start_mackerel_promo("80000")
+        ctx, page, watch = fresh_context(browser, 360)
+        add_to_cart(page, "CA-THU", 1)  # 1 kg
+        goto_cart(page)
+        open_code_ui(page)
+        page.locator("input[type=text]:visible").last.fill(cap_voucher)
+        page.get_by_role("button", name="Áp dụng").locator("visible=true").last.click()
+        page.wait_for_timeout(1200)
+        zero_cap_el = page.locator("[data-testid=voucher-cap-note]:visible")
+        zero_cap_txt = zero_cap_el.first.inner_text().strip() if zero_cap_el.count() else ""
+        R.ok(
+            "[360] CR-9-AC3 khuyến mãi đã > 50% giá niêm yết: mã bị cắt về 0đ, giỏ hiện cap_note 0đ và giữ giá khuyến mãi 80.000đ",
+            "Mã giảm còn 0đ vì tổng giảm của đơn tối đa 50% giá niêm yết." in zero_cap_txt
+            and "80.000đ" in page.inner_text("main"),
+            (zero_cap_txt, page.inner_text("main")[:300]),
+        )
+        ctx.close()
+    finally:
+        end_mackerel_promos()
+
+
 def main():
     create_voucher(V_MAIN)
     with sync_playwright() as p:
@@ -889,6 +1139,7 @@ def main():
         lookup_from_other_session(browser, code360, 360, wrong=True)
         lookup_from_other_session(browser, code1280, 1280)
         error_branches(browser)
+        promotion_checkout_and_discount_cap(browser)
         browser.close()
     R.finish()
 

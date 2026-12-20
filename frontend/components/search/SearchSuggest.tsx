@@ -1,7 +1,7 @@
 import { foldVietnamese, composeVietnamese } from "@/lib/text";
-import { formatPriceVnd } from "@/lib/format";
 import type { GroupIcon, ItemImage, Money, SaleUnit } from "@/lib/types";
 import ImageFrame from "../catalog/ImageFrame";
+import PriceTag from "../catalog/PriceTag";
 import Chip from "../ui/Chip";
 import { cx } from "../ui/cx";
 import s from "./SearchSuggest.module.css";
@@ -10,6 +10,9 @@ export interface SuggestItem {
   itemCode: string;
   name: string;
   price: Money;
+  compareAtPrice?: Money | null;
+  discountPercent?: number | null;
+  isHotDeal?: boolean;
   unit: SaleUnit;
   group: GroupIcon;
   image?: ItemImage | null;
@@ -95,8 +98,15 @@ export default function SearchSuggest({
                   <Highlighted text={it.name} query={query} />
                 </span>
                 <span className={cx(s.price, "num")}>
-                  {formatPriceVnd(it.price)}
-                  <span className={s.unit}> /{it.unit}</span>
+                  <PriceTag
+                    amount={it.price}
+                    unit={it.unit}
+                    size="suggest"
+                    previousAmount={it.compareAtPrice ?? undefined}
+                    previousKind="compare"
+                    discountPercent={it.discountPercent}
+                    hotDealBadge={Boolean(it.isHotDeal && !it.compareAtPrice)}
+                  />
                 </span>
               </li>
             ))}

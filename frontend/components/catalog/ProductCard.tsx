@@ -15,6 +15,14 @@ export interface ProductCardItem {
   name: string;
   unit: SaleUnit;
   price: Money;
+  /** Giá gạch niêm yết khi đủ điều kiện 7 ngày (L4, CR-7); không đủ điều kiện thì `null` hoặc vắng. */
+  compareAtPrice?: Money | null;
+  /** Phần trăm giảm nguyên dương từ API (`discount_percent`, CR-7). */
+  discountPercent?: number | null;
+  /** Có kỳ khuyến mãi hiệu lực hôm nay (CR-7). */
+  isHotDeal?: boolean;
+  /** Dòng hạn khuyến mãi đã đổi sang giờ VN (`"Đến 23:59 21/12"`). */
+  promotionEndsText?: string | null;
   /** Chỉ mức tồn, không có prop số kg (BR-BH-23). */
   stockLevel: StockLevel;
   shortNote?: string;
@@ -62,6 +70,9 @@ export default function ProductCard({
 }: ProductCardProps) {
   const out = item.stockLevel === "out";
   const titleId = `pc-${variant}-${item.itemCode}`;
+  const compareAt = item.compareAtPrice ?? undefined;
+  const hotBadgeOnly = Boolean(item.isHotDeal && !compareAt);
+  const promoEnds = item.isHotDeal && item.promotionEndsText ? item.promotionEndsText : null;
 
   const image = (
     <ImageFrame
@@ -89,7 +100,17 @@ export default function ProductCard({
               {item.name}
             </span>
             {item.shortNote ? <span className={s.note}>{item.shortNote}</span> : null}
-            <PriceTag amount={item.price} unit={item.unit} size="rail" tone={out ? "muted" : "default"} />
+            <PriceTag
+              amount={item.price}
+              unit={item.unit}
+              size="rail"
+              tone={out ? "muted" : "default"}
+              previousAmount={compareAt}
+              previousKind="compare"
+              discountPercent={item.discountPercent}
+              hotDealBadge={hotBadgeOnly}
+            />
+            {promoEnds ? <span className={cx(s.promoEnd, "num")}>{promoEnds}</span> : null}
             {item.stockLevel !== "in" ? <StockBadge level={item.stockLevel} placement="inline" /> : null}
           </span>
           <span className={s.chevron}>
@@ -112,7 +133,17 @@ export default function ProductCard({
             {item.name}
           </Link>
         </h3>
-        <PriceTag amount={item.price} unit={item.unit} size="card" tone={out ? "muted" : "default"} />
+        <PriceTag
+          amount={item.price}
+          unit={item.unit}
+          size="card"
+          tone={out ? "muted" : "default"}
+          previousAmount={compareAt}
+          previousKind="compare"
+          discountPercent={item.discountPercent}
+          hotDealBadge={hotBadgeOnly}
+        />
+        {promoEnds ? <p className={cx(s.promoEnd, "num")}>{promoEnds}</p> : null}
         <p className={s.note}>{item.shortNote ?? ""}</p>
         <AddToCart
           item={item}
@@ -138,7 +169,17 @@ export default function ProductCard({
           {item.name}
         </Link>
       </h3>
-      <PriceTag amount={item.price} unit={item.unit} size="rail" tone={out ? "muted" : "default"} />
+      <PriceTag
+        amount={item.price}
+        unit={item.unit}
+        size="rail"
+        tone={out ? "muted" : "default"}
+        previousAmount={compareAt}
+        previousKind="compare"
+        discountPercent={item.discountPercent}
+        hotDealBadge={hotBadgeOnly}
+      />
+      {promoEnds ? <p className={cx(s.promoEnd, "num")}>{promoEnds}</p> : null}
       <p className={s.note}>{item.shortNote ?? ""}</p>
       {out ? (
         <Button

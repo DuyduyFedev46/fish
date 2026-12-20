@@ -637,3 +637,110 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 
 - **Việc còn lại**: Sau khi gộp lô `0` + `A-BE` + `A-SHOP`, điều phối viên / `qa-tester` chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow` trên cổng `8000/3000/3100` (worker không chạy cổng cố định theo đúng spec).
 - **Câu hỏi 🔴**: Không có.
+
+
+## Lô C-SHOP — `fe-dev` (CR-7, CR-8, CR-9)
+
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story: **CR-7, CR-8, CR-9** (`02-stories.md`, `02b-tech-design.md`, `02c-giao-viec.md`, `05-phap-ly.md`).
+
+### 1. Những gì đã thực hiện
+
+- **Hợp đồng kiểu dữ liệu, API client & mock (`frontend/lib/{types.ts, api.ts, mock.ts}`)**:
+  - `CatalogResponse` thêm `hot_deal_count: number`; `CatalogItem` thêm đủ 5 khoá khuyến mãi công khai của lô C (`compare_at_price`, `discount_percent`, `is_hot_deal`, `hot_deal_rank`, `promotion_ends_at`). Không có bất kỳ khoá giá vốn, mã lô, tồn kg hay `below_cost_warning` nào.
+  - `CreateOrderItemInput` thêm `expected_rate?: Money`; khai báo `PriceChangedReason`, `PriceChangedLine`, `PriceChangedErrorData` cho lỗi `400 PRICE_CHANGED`; `VoucherCheckResult` thêm `cap_applied: boolean`, `cap_note: string | null`.
+  - `lib/mock.ts`: thêm 2 món khuyến mãi mẫu theo `02b` §6.1 (`CA-THU-KHUC` giá 150.000, giá gạch 200.000, `−25%`, `hot_deal_rank = 1`; `TOM-SU-TUOI` giá 220.000, `compare_at_price = null`, `discount_percent = null`, `hot_deal_rank = 2`), trả `hot_deal_count`, thêm mã mẫu `GIAM50` kèm công thức cắt trần tổng giảm 50% giá niêm yết ở `mockCheckVoucher` / `mockCreateOrder` (mã bị cắt về `0đ` không gắn vào đơn theo `TL-3`), và kiểm `items[].expected_rate` ở `mockCreateOrder` theo đúng thứ tự `02b` §3.2 (sau `VOUCHER_INVALID`, trước `OUT_OF_STOCK`).
+- **Logic thuần TDD (`frontend/features/catalog/{catalogView.ts, cardItem.ts, useSearchSuggest.ts}`, `frontend/features/cart/{reconcile.ts, voucherView.ts}`, `frontend/features/checkout/priceChanged.ts`)**:
+  - `catalogView.ts`: bổ sung `isHotDealQuery`, `HOT_DEAL_*`, lọc `?deal=hot` chỉ lấy món `is_hot_deal` và xếp theo `hot_deal_rank` tăng dần (món `stock_level === "out"` luôn cuối danh sách, giá trị `deal` lạ bị bỏ qua), `formatPromotionDeadline` / `promotionEndsLabel` (`"Đến 23:59 dd/mm"` theo giờ Việt Nam qua `lib/format.ts`), `promotionDetailNote` (chỉ trả câu giải thích giá cũ khi có `compare_at_price`), `hotDealRepresentativeImage`, `emptyCatalogSuggestions`.
+  - `reconcile.ts`: tách bạch `compareAtUnitPrice` (giá gạch niêm yết của món khuyến mãi khi `status === "ok"`) với `previousUnitPrice` (khi `status === "price-changed"`).
+  - `voucherView.ts`: bổ sung `capNoteOf(quote)` trả nguyên văn `cap_note` khi `cap_applied === true` (kể cả khi `discount_amount === "0"`).
+  - `priceChanged.ts` (mới): `buildOrderItemsWithExpectedRate`, `parsePriceChangedError` (dựng đúng câu `"Giá món {tên} đã đổi vì Hot deal kết thúc lúc 23:59."` cho `PROMOTION_ENDED` và câu giá mới cho `PRICE_UPDATED`), `applyPriceChangedToCart`.
+- **Giao diện Shop, giỏ hàng & đặt hàng (360 px + 1280 px)**:
+  - `PriceTag`, `ProductCard`, `SearchSuggest`, `ItemDetailScreen`: hỗ trợ chế độ `previousKind="compare"` (giá bán đậm đứng trước, `<del>` giá cũ + huy hiệu `−X%`, hoặc huy hiệu `"Hot deal"` không gạch/không `%` khi `compare_at_price === null`, kèm dòng `"Đến 23:59 dd/mm"`); trang chi tiết món hiện câu `"Giá Hot deal áp dụng tới 23:59 dd/mm. Giá cũ ... là giá bán ngay trước đợt giảm."` chỉ khi có `compare_at_price`.
+  - `ShopFrame`, `HomeScreen`, `CatalogScreen`: hiện mục ảo `"Hot deal"` (`/shop/?deal=hot`) đứng đầu menu máy tính, dải ô danh mục trang chủ, dải chip `/shop/` và `SideFilter` khi `hot_deal_count > 0` (ẩn hoàn toàn khi `hot_deal_count === 0`); trang chủ có thêm dải món `"Hot deal"` kèm câu đầu mục chuẩn `CR-7-AC1`; trang `/shop/?deal=hot` trống gợi ý các mục cấp 1 hiện có và nút `"Liên hệ chúng tôi"` (`CR-7-AC10`). Không đụng `DEFAULT_BANNER_TITLE` (lô E3).
+  - `CartLine`, `CartSummary`, `CartScreen`: hiện giá gạch `compare_at_price` cho dòng `status === "ok"`, giữ nguyên dòng `price-changed`; hiện `cap_note` (`data-testid="voucher-cap-note"`) trong khối mã giảm giá khi `cap_applied === true` (`CR-9-AC2, AC3`).
+  - `CheckoutScreen`: hiện giá gạch của món khuyến mãi ở cả 360 px và 1280 px (`CR-8-AC1`), gửi `items[].expected_rate` khi tạo đơn, bắt lỗi `400 PRICE_CHANGED` mở `Dialog` (`role="dialog"`, `aria-modal="true"`) liệt kê từng món đổi giá, tổng mới, nút `"Đặt tiếp với giá mới"` (cập nhật giá giỏ, sinh `client_request_id` mới bằng `renewRequestId` và gửi lại với `expected_rate` mới) và `"Quay lại giỏ"`, giữ nguyên toàn bộ dữ liệu form khách đã nhập (`CR-8-AC2..AC4, AC11`).
+- **Kiểm thử hàm thuần (TDD) & E2E**:
+  - Viết test đỏ trước trong `test-catalog-view.mjs` (+12 ca), `test-cart-reconcile.mjs` (+15 ca), `test-voucher.mjs` (+4 ca); xác nhận RED (`10 sai`, `7 sai`, `4 sai`) rồi mới hiện thực lên GREEN (`57/57`, `49/49`, `47/47`).
+  - Cập nhật `frontend/e2e/{shop_seed.py, shop_full_flow.py, shop_general_rules.py}` và kiểm tra khói thực tế trên trình duyệt Chromium (Playwright) ở 360 px + 1280 px trên cổng ngẫu nhiên `127.0.0.1:0` (không đụng cổng `8000/3000/3100`).
+
+### 2. Lệch thiết kế & giả định (đã được điều phối viên duyệt — `msg_a60ede00928d`)
+
+1. **Mở thêm 2 file trình bày giỏ hàng (`CartLine.tsx`, `CartSummary.tsx`)**:
+   - `CartLine.tsx` trước đó chỉ truyền `previousAmount` khi `status === "price-changed"`, còn `CartSummary.tsx` khai `lines[].unitText?: string`.
+   - Điều phối viên đã duyệt mở phạm vi `frontend/components/cart/CartLine.tsx` và `frontend/components/cart/CartSummary.tsx` **chỉ** để hiển thị giá gạch `compare_at_price` theo `CR-8-AC1` và `02b` §6.1; dòng `status === "price-changed"` giữ nguyên hành vi cũ, có test thuần cho cả hai trường hợp trong `frontend/scripts/test-cart-reconcile.mjs`.
+2. **Lệch so với `02c-giao-viec.md` dòng 85–86 ở `frontend/e2e/shop_seed.py` (chọn Phương án B theo duyệt của điều phối viên)**:
+   - Kết quả grep toàn bộ `frontend/e2e/` và `scripts/guide_video/sessions/`:
+     - `CA-THU` bị gán cứng giá `165.000đ` ở 4 suite khác (`frontend/e2e/shop_content_pages.py:111,131`, `frontend/e2e/shop_formats_timezones.py:66`, `frontend/e2e/shop_footer_consent.py:37`, `frontend/e2e/shop_install_app.py:632,1182`).
+     - `GHE-XANH` (`310.000`) và `TOM-SU-1` (`420.000`): **0** suite nào trong `frontend/e2e/` hay `scripts/guide_video/sessions/` gán cứng giá (`scripts/guide_video/sessions/s2_checkout.py:34` chỉ bấm thêm giỏ không kiểm giá; `frontend/e2e/shop_erp_flow.py:146-175` chỉ sửa `short_note`; `frontend/e2e/shop_design_screens.py` đọc giá động từ `CATALOG` và `order["total_amount"]`).
+   - Theo quyết định của điều phối viên: `shop_seed.py` **không** đặt kỳ khuyến mãi chung lên `CA-THU` (giữ `CA-THU` ở `165.000đ`), mà đặt 2 kỳ Hot deal lên `GHE-XANH` (`310.000 → 248.000`, đủ ≥ 7 ngày giá cũ nên có giá gạch `−20%`) và `TOM-SU-1` (đổi giá niêm yết 4 ngày trước `400.000 → 420.000`, khuyến mãi `357.000` không có giá gạch theo `CR-7-AC4`, hết hàng nên xếp cuối theo `CR-7-AC11`). Các kịch bản cần kỳ khuyến mãi trên `CA-THU` (`CR-8` kết thúc sớm → `PRICE_CHANGED`, `CR-9-AC3` khuyến mãi > 50%) tạo kỳ riêng trong `promotion_checkout_and_discount_cap` của `shop_full_flow.py` và dọn sạch trong `finally`.
+3. **Phân tách với lô D-SHOP**: Giữ `CatalogItem.price: Money` và `SaleUnit = "kg" | "combo"` ở lô C-SHOP vì các file chịu `price: null` và đơn vị `"hũ"` (`AddToCart.tsx`, `lib/quantity.ts`, `reorder.ts`, `ArticleItems.tsx`) nằm trong mục "Không được đụng" của C-SHOP và thuộc phạm vi lô D-SHOP (`02c` dòng 58, 62).
+
+### 3. API ngoài và module dùng tới (`file:line`)
+
+- **Next.js 15.5.29**:
+  - `Link`: `frontend/node_modules/next/link.d.ts:3` (`frontend/node_modules/next/dist/client/link.d.ts:100`)
+  - `dynamic`: `frontend/node_modules/next/dynamic.d.ts:3`
+  - `useSearchParams`: `frontend/node_modules/next/dist/client/components/navigation.d.ts:24`
+  - `usePathname`: `frontend/node_modules/next/dist/client/components/navigation.d.ts:42`
+  - `useRouter`: `frontend/node_modules/next/dist/client/components/navigation.d.ts:62`
+- **React 18**:
+  - `useState`: `frontend/node_modules/@types/react/index.d.ts:1883`
+  - `useRef`: `frontend/node_modules/@types/react/index.d.ts:1993`
+  - `useEffect`: `frontend/node_modules/@types/react/index.d.ts:2045`
+  - `useCallback`: `frontend/node_modules/@types/react/index.d.ts:2069`
+  - `useMemo`: `frontend/node_modules/@types/react/index.d.ts:2077`
+- **Module nội bộ Shop & Backend (chỉ đọc đối chiếu contract)**:
+  - `getCatalog`, `getCatalogItem`, `createOrder`, `checkVoucher`: `frontend/lib/api.ts:93`, `frontend/lib/api.ts:135`, `frontend/lib/api.ts:159`, `frontend/lib/api.ts:214`
+  - `formatPriceVnd`, `formatDate`, `formatTime`, `todayInVietnam`: `frontend/lib/format.ts:29`, `frontend/lib/format.ts:72`, `frontend/lib/format.ts:78`, `frontend/lib/format.ts:91`
+  - `parseQtyRule`, `isValidQty`, `snapUp`, `qtyToApiString`, `formatQty`: `frontend/lib/quantity.ts:22`, `frontend/lib/quantity.ts:38`, `frontend/lib/quantity.ts:59`, `frontend/lib/quantity.ts:66`, `frontend/lib/quantity.ts:72`
+  - `foldVietnamese`: `frontend/lib/text.ts:11`
+  - `cartFingerprint`, `getRequestId`, `renewRequestId`, `clearRequestId`: `frontend/features/checkout/requestId.ts:23`, `frontend/features/checkout/requestId.ts:50`, `frontend/features/checkout/requestId.ts:59`, `frontend/features/checkout/requestId.ts:66`
+  - `readVoucherCode`, `writeVoucherCode`, `clearVoucherCode`: `frontend/features/cart/voucherStorage.ts:7`, `frontend/features/cart/voucherStorage.ts:16`, `frontend/features/cart/voucherStorage.ts:24`
+  - `Dialog`, `Button`, `Banner`, `Breadcrumb`, `Chip`, `EmptyState`, `ErrorState`, `Icon`, `cx`: `frontend/components/ui/Dialog.tsx:48`, `frontend/components/ui/Button.tsx:44`, `frontend/components/ui/Banner.tsx:26`, `frontend/components/ui/Breadcrumb.tsx:11`, `frontend/components/ui/Chip.tsx:17`, `frontend/components/ui/EmptyState.tsx:27`, `frontend/components/ui/ErrorState.tsx:23`, `frontend/components/ui/Icon.tsx:130`, `frontend/components/ui/cx.ts:2`
+  - `ItemPromotion` (đối chiếu model trong `shop_seed.py`): `backend/apps/catalog/models/promotions.py:27`, `backend/apps/catalog/models/pricing.py:28`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+#### Lệnh 1: `cd frontend && npm ci && npx tsc --noEmit && node scripts/test-catalog-view.mjs && node scripts/test-cart-reconcile.mjs && node scripts/test-voucher.mjs && node scripts/test-quantity.mjs && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build && node scripts/check-no-mock.mjs`
+```text
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    7.79 kB         144 kB
+├ ○ /_not-found                            574 B         104 kB
+├ ○ /about                               4.43 kB         140 kB
+├ ○ /blog                                6.07 kB         150 kB
+├ ○ /install-app                         5.58 kB         138 kB
+├ ○ /pages                               5.39 kB         141 kB
+├ ○ /shop                                7.79 kB         148 kB
+├ ○ /shop/cart                             11 kB         151 kB
+├ ○ /shop/checkout                       21.6 kB         160 kB
+├ ○ /shop/item                           6.46 kB         142 kB
+└ ○ /shop/orders                           13 kB         152 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/255-0e5ac6cd71b0e266.js       46.7 kB
+  ├ chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB
+  └ other shared chunks (total)          2.05 kB
+
+
+○  (Static)  prerendered as static content
+
+check-no-mock: 4 file mock, 26 chuỗi seed, 76 file build (out/)
+check-no-mock: XANH — không thấy seed mock nào trong bản build.
+```
+*(Đầu ra 4 bộ test hàm thuần ngay trước bước build trong cùng lệnh: `test-catalog-view: 57/57 đạt, 0 sai` · `test-cart-reconcile: 49/49 đạt, 0 sai` · `47/47 ca đạt` · `test-quantity: 65/65 đạt, 0 sai (lib/quantity.ts)`.)*
+
+#### Lệnh 2: `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Việc còn lại & câu hỏi
+
+- **Việc còn lại**: Sau khi gộp lô `B-BE` + `C-BE` + `C-SHOP`, điều phối viên / `qa-tester` chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow` trên cổng cố định `8000/3000/3100` để thu bộ ảnh chụp 360 px và 1280 px trên BE thật (`01b-hot-deal`, `01c-hot-deal-detail`, `40-cr8-price-changed`, `41-cr9-voucher-capped`).
+- **Câu hỏi 🔴**: Không có.
