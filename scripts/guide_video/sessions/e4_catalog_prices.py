@@ -46,7 +46,7 @@ def steps(s):
     s.type(
         css="input[name='rate']",
         text="175000",
-        say="Giá mới mặc định áp dụng từ ngày mai. Đơn cũ giữ nguyên giá và không đổi số báo cáo kỳ trước.",
+        say="Giá mới mặc định áp dụng từ ngày mai để các đơn khách đã đặt vẫn giữ nguyên giá cũ.",
         zoom=True,
     )
     s.click(role=("button", "Huỷ"), say="Đóng hộp đặt giá và quay lại màn chính để xem nhóm hàng cùng ưu đãi.")

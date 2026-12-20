@@ -78,4 +78,4 @@ def steps(s):
         say="Tuỳ chất lượng cá và thời gian rời kho lạnh, người duyệt chọn tái nhập lô hoặc huỷ ghi lỗ.",
         zoom=True,
     )
-    s.click(role=("button", "Quay lại"), say="Sau khi duyệt, mọi biến động tái nhập hay huỷ hàng đều tự ghi vào sổ nhập xuất.")
+    s.click(role=("button", "Quay lại"), say="Sau khi duyệt, biến động tái nhập hay huỷ hàng đều tự ghi vào lịch sử của lô.")

@@ -84,7 +84,7 @@ def steps(s):
     s.type(
         css="textarea[name='note']",
         text="Khách hẹn dời lịch nhận sang cuối tuần",
-        say="Ghi ngắn nguyên nhân để lưu nhật ký. Tuyệt đối không gõ số điện thoại hay số tài khoản vào đây.",
+        say="Ghi ngắn nguyên nhân để lưu vào lịch sử đơn. Tuyệt đối không gõ số điện thoại hay tài khoản.",
         zoom=True,
     )
     s.click(

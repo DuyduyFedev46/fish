@@ -22,7 +22,7 @@ flowchart TD
 | E1 | Đăng nhập và Tổng quan | `e1_login_overview.py` | Mọi nhân viên | `qa_manager` | 24 (21) | Phân quyền 3 tầng lọc menu, FEFO trên bảng lô, che tên khách, 1 phiên đăng nhập duy nhất (`BR-PQ`) |
 | E2 | Nhập lô tại cảng (Mua hàng) | `e2_receive_batches.py` | Chủ, Quản lý | `qa_owner` | 24 (21) | Chứng từ không xoá, mỗi dòng sinh 1 lô Nháp, hạn dùng chỉ chỉnh ngắn lại, nháp không lưu giá mua (`BR-MH-01`, `BR-MH-02`, `BR-GV`) |
 | E3 | Kho & lô, kiểm kê, hàng hoàn | `e3_inventory_stocktake_returns.py` | Chủ, Nhân viên kho | `qa_owner` | 22 (19) | Xuất kho FEFO, mở bán lô Nháp, chênh dương kiểm kê bắt buộc ghi lý do, thời gian hàng hoàn ngoài kho lạnh (`BR-LO`, `BR-KK-01`, `BR-KK-04`, `BR-HV-02`) |
-| E4 | Danh mục & giá | `e4_catalog_prices.py` | Chủ | `qa_owner` | 24 (19) | Tách giá bán với giá vốn, không xoá món (chỉ ẩn), giá mới mặc định từ ngày mai để không đổi đơn cũ hay số kỳ trước, xem trước khi nhập Excel (`BR-DM`, `BR-BC`) |
+| E4 | Danh mục & giá | `e4_catalog_prices.py` | Chủ | `qa_owner` | 24 (19) | Tách giá bán với giá vốn, không xoá món (chỉ ẩn), giá mới mặc định từ ngày mai để không đổi đơn đã đặt, xem trước khi nhập Excel (`BR-DM`) |
 | E5 | Mã giảm giá | `e5_vouchers.py` | Chủ | `qa_owner` | 24 (20) | 1 mã công khai/đơn, trần 50% và mức giảm tối đa, giữ/nhả lượt theo TTL đơn, lượt dùng không lộ dữ liệu khách, tắt mã không xoá (`BR-DM-17`…`24`) |
 | E6 | Đơn & tiền | `e6_orders_payments.py` | Chủ, Quản lý, Nhân viên gọi xác nhận | `qa_owner` | 24 (17) | Giữ chỗ 15 phút tự nhả tồn, chốt lô FEFO một lần lúc đặt, hàng chờ thanh toán lệch, huỷ đơn 2 bước có lý do và không ghi số điện thoại (`BR-BH-05`, `BR-TT`, `BR-HT`, `BR-GH-19`) |
 
@@ -121,7 +121,7 @@ flowchart TD
 | 19 | `wait_for(text='Phiếu hàng hoàn')` | — | *(chờ giao diện, không lời)* |
 | 20 | `click(role=('link', 'RT-1'))` | Có | Mở phiếu hàng hoàn RT-1 đang chờ duyệt để xem lô gốc và thời gian hàng rời kho lạnh. |
 | 21 | `click(role=('button', 'Tái nhập vào lô'))` | Có | Tuỳ chất lượng cá và thời gian rời kho lạnh, người duyệt chọn tái nhập lô hoặc huỷ ghi lỗ. |
-| 22 | `click(role=('button', 'Quay lại'))` | — | Sau khi duyệt, mọi biến động tái nhập hay huỷ hàng đều tự ghi vào sổ nhập xuất. |
+| 22 | `click(role=('button', 'Quay lại'))` | — | Sau khi duyệt, biến động tái nhập hay huỷ hàng đều tự ghi vào lịch sử của lô. |
 
 ---
 
@@ -141,7 +141,7 @@ flowchart TD
 | 8 | `click(role=('button', 'Tải ảnh'))` | Có | Bấm Tải ảnh để đưa hình chụp thực tế lên trang món. Tránh chụp dính hoá đơn hay tên đầu mối. |
 | 9 | `click(role=('button', 'Huỷ'))` | — | Đóng hộp tải ảnh. Hệ thống không xoá món mà chỉ ẩn khỏi Shop để giữ đơn cũ. |
 | 10 | `click(role=('button', 'Đặt giá mới'))` | Có | Bấm Đặt giá mới khi cần thay đổi giá bán lẻ theo biến động nguồn cá tại cảng. |
-| 11 | `type(css="input[name='rate']", text='175000')` | Có | Giá mới mặc định áp dụng từ ngày mai. Đơn cũ giữ nguyên giá và không đổi số báo cáo kỳ trước. |
+| 11 | `type(css="input[name='rate']", text='175000')` | Có | Giá mới mặc định áp dụng từ ngày mai để các đơn khách đã đặt vẫn giữ nguyên giá cũ. |
 | 12 | `click(role=('button', 'Huỷ'))` | — | Đóng hộp đặt giá và quay lại màn chính để xem nhóm hàng cùng ưu đãi. |
 | 13 | `goto('/catalog/')` | — | Trở về màn Danh mục và giá để chuyển giữa bốn thẻ quản lý. |
 | 14 | `click(role=('tab', 'Nhóm hàng'))` | Có | Thẻ Nhóm hàng quản lý danh mục hiển thị và đường dẫn thân thiện trên giao diện Shop. |
@@ -219,5 +219,5 @@ flowchart TD
 | 20 | `click(role=('link', 'QA-SO-04'))` | Có | Mở chi tiết đơn. Lưu ý đơn đang trên đường giao phải báo giao thất bại trước rồi mới huỷ được. |
 | 21 | `wait_for(text='Huỷ đơn')` | — | *(chờ giao diện, không lời)* |
 | 22 | `click(role=('button', 'Huỷ đơn'))` | Có | Hệ thống không xoá chứng từ. Bấm Huỷ đơn sẽ mở quy trình hai bước bắt buộc chọn lý do rõ ràng. |
-| 23 | `type(css="textarea[name='note']", text='Khách hẹn dời lịch nhận sang cuối tuần')` | Có | Ghi ngắn nguyên nhân để lưu nhật ký. Tuyệt đối không gõ số điện thoại hay số tài khoản vào đây. |
+| 23 | `type(css="textarea[name='note']", text='Khách hẹn dời lịch nhận sang cuối tuần')` | Có | Ghi ngắn nguyên nhân để lưu vào lịch sử đơn. Tuyệt đối không gõ số điện thoại hay tài khoản. |
 | 24 | `click(role=('button', 'Đóng'))` | — | Khi xác nhận huỷ, hàng tự về đúng lô gốc và màn hình nhắc lập phiếu hoàn tiền ngay. |
