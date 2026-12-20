@@ -123,7 +123,7 @@ function InAppAndroidSection() {
               1. Bấm ⋮ (hoặc •••) ở góc trên phải → chọn “Mở bằng trình duyệt”
             </span>
             <span className={stepStyles.stepDesc}>
-              Trang sẽ mở sang Chrome hoặc Samsung Internet. Nếu không thấy, bấm “Chép link” rồi mở trình duyệt và dán địa chỉ.
+              Trang này sẽ mở sang Chrome hoặc Samsung Internet. Nếu không thấy, bấm “Chép link” rồi mở trình duyệt và dán địa chỉ Shop.
             </span>
           </span>
         </li>
@@ -133,10 +133,10 @@ function InAppAndroidSection() {
           </span>
           <span className={stepStyles.stepText}>
             <span className={stepStyles.stepTitle}>
-              2. Bấm “Cài” trên đầu trang hoặc mở menu ⋮ → “Cài đặt ứng dụng”
+              2. Bấm “Cài app Cá Về” trên màn này hoặc mở menu ⋮ → “Cài đặt ứng dụng”
             </span>
             <span className={stepStyles.stepDesc}>
-              Một số máy ghi “Thêm vào màn hình chính”, bấm “Thêm” để hoàn tất.
+              Nếu vào từ trang chủ Shop thì bấm nút “Cài” trên thanh đầu trang Shop; một số máy ghi “Thêm vào màn hình chính”, bấm “Thêm” để hoàn tất.
             </span>
           </span>
         </li>

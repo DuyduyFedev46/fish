@@ -44,7 +44,7 @@ flowchart TD
     2. Đang chạy trong app đã cài (`already_in_app`): hiện `"Bạn đang dùng app Cá Về rồi"` và nút `"Về trang chủ"` (IT-1-AC7).
     3. Safari iPhone/iPad (`ios_safari`): hướng dẫn 3 bước có hình SVG (`Chia sẻ` → `"Thêm vào MH chính"` → `"Thêm"`) và nút `"Về trang chủ"` (IT-2-AC1).
     4. Trình duyệt khác Safari trên iPhone (`ios_other`): dòng `"Mở bằng Safari để thêm Cá Về vào màn hình chính"`, nút `"Chép link"` (chép địa chỉ gốc Shop kèm phản hồi `role="status"` + Toast), và hướng dẫn 3 bước Safari ngay bên dưới (IT-2-AC2).
-    5. Zalo, Facebook, Messenger, Instagram (`in_app`, gồm cả khi khách mở thẳng link `<shop>/install-app/` chưa từng vào Shop): hướng dẫn bấm `•••` / `⋮` → `"Mở bằng trình duyệt"`, nút `"Chép link"`, tách hai mục riêng `"Trên iPhone / iPad"` và `"Trên Android"` (ưu tiên xếp hệ điều hành máy khách lên trước) (IT-2-AC3, IT-2-AC7).
+    5. Zalo, Facebook, Messenger, Instagram (`in_app`, gồm cả khi khách mở thẳng link `<shop>/install-app/` chưa từng vào Shop): hướng dẫn bấm `•••` / `⋮` → `"Mở bằng trình duyệt"`, nút `"Chép link"`, tách hai mục riêng `"Trên iPhone / iPad"` và `"Trên Android"` (mục Android bước 2 ghi rõ bấm `"Cài app Cá Về"` trên màn `/install-app/` hoặc mở menu `⋮` → `"Cài đặt ứng dụng"` / bấm nút `"Cài"` trên thanh đầu trang chủ Shop nếu vào từ trang chủ, theo góp ý QA L2) (IT-2-AC3, IT-2-AC7).
     6. Android không có sự kiện cài (`android_manual` — Firefox, trình duyệt lạ): hướng dẫn 3 bước `menu ⋮` → `"Cài đặt ứng dụng"` hoặc `"Thêm vào màn hình chính"` → `"Thêm"` (IT-2-AC4).
     7. Chrome/Edge/Samsung Android có sự kiện cài (`android_native`): nút lớn `"Cài app Cá Về"` gọi hộp cài của máy, bên dưới vẫn có hướng dẫn `menu ⋮` phòng hờ (IT-2-AC5).
     8. Máy tính (`desktop`): câu ngắn `"Mở trang này trên điện thoại để cài app Cá Về."` và nút `"Về trang chủ"` (IT-2-AC6).
@@ -110,7 +110,7 @@ Route (app)                                 Size  First Load JS
 ├ ○ /_not-found                            574 B         104 kB
 ├ ○ /about                               4.29 kB         137 kB
 ├ ○ /blog                                6.08 kB         147 kB
-├ ○ /install-app                         5.23 kB         134 kB
+├ ○ /install-app                         5.26 kB         134 kB
 ├ ○ /pages                               5.39 kB         138 kB
 ├ ○ /shop                                7.08 kB         144 kB
 ├ ○ /shop/cart                           10.9 kB         148 kB
