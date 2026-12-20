@@ -14,18 +14,18 @@ BusinessError. actor=None nghĩa là Hệ thống.
 - cancel_unpaid_expired : job TTL BR-BH-03/04 — idempotent, actor=None; nhả lượt mã của đơn hết giờ (BR-DM-20).
 - cancel_paid_order     : hoàn kho lô gốc (CANCEL_RESTORE), audit (BR-HT-05).
 """
+import datetime
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from apps.catalog.items import services as catalog_stock
-from apps.catalog.models import Item, ItemPrice, PricingRule, Voucher
+from apps.catalog.models import Item, PricingRule, Voucher
+from apps.catalog.pricing.selling import selling_prices
 from apps.catalog.vouchers import services as voucher_services
-from apps.catalog.pricing.services import effective_price as listed_price
 from apps.common.audit import note_marker, record_audit
 from apps.common.exceptions import BusinessError
 from apps.common.pii import has_long_digit_run
@@ -38,13 +38,17 @@ from apps.sales.customers import services as customers
 from apps.sales.models import SalesOrder, SalesOrderLine, SalesOrderLineBatch
 from apps.sales.orders import voucher_redemptions
 from apps.sales.orders.consent import resolve_privacy_consent
+from apps.sales.orders.discount_cap import cap_order_discount, scale_line_discounts
 from apps.sales.orders.shop_errors import (
     LEVEL_OUT,
     LEVEL_SHORT,
+    REASON_PRICE_UPDATED,
+    REASON_PROMOTION_ENDED,
     InvalidQtyError,
     OrderLineTooLargeError,
     OrderTooLargeError,
     OutOfStockError,
+    PriceChangedError,
     TooManyOpenOrdersError,
     VoucherInvalidError,
     validation_error,
@@ -59,23 +63,13 @@ from apps.sales.utils import now as _now
 
 # --- giá & ưu đãi -----------------------------------------------------------
 
-def _effective_price(item, on_date):
-    """
-    Giá bán lấy từ ItemPrice hiệu lực tại on_date (BR-DM-02):
-    valid_from <= on_date <= valid_upto (valid_upto None = vô hạn).
-    Ưu tiên bảng giá mặc định; trong cùng bảng lấy khoảng hiệu lực mới nhất.
-    """
-    price = (
-        ItemPrice.objects.filter(item=item, valid_from__lte=on_date)
-        .filter(Q(valid_upto__isnull=True) | Q(valid_upto__gte=on_date))
-        .order_by("-price_list__is_default", "-valid_from", "-id")
-        .first()
-    )
-    if price is None:
-        raise BusinessError(
-            f"Không có giá niêm yết hiệu lực cho {item.code} tại {on_date} (BR-DM-02)."
-        )
-    return price.rate
+def _resolve_selling_prices(resolved, now):
+    """Tính giá bán hôm nay (một nguồn `selling_prices`) cho các mặt hàng trong giỏ tại cùng mốc `now` (02b §2.2)."""
+    return selling_prices([item for _raw, item, _qty in resolved if item is not None], now=now)
+
+
+def _is_sellable_item(item, prices_by_id) -> bool:
+    return item is not None and item.is_active and prices_by_id.get(item.pk) is not None
 
 
 def _rule_discount(rule, base):
@@ -208,10 +202,11 @@ def _check_line_quantities(resolved):
         raise InvalidQtyError(bad)
 
 
-def _check_order_caps(resolved, today):
+def _check_order_caps(resolved, prices_by_id):
     """
-    BR-BH-31: trần mỗi dòng (kg / combo) và tổng tạm tính trước giảm của đơn đặt online. Chạy TRƯỚC kiểm tồn, trước mọi
-    ghi DB hay giữ chỗ, để lỗi thiếu hàng không còn dùng dò số tồn. Món lạ/không giá bỏ qua (đã đi đường "hết hàng").
+    BR-BH-31: trần mỗi dòng (kg / combo) và tổng tạm tính trước giảm của đơn đặt online (theo giá bán hôm nay, 02b §3.2).
+    Chạy TRƯỚC kiểm tồn, trước mọi ghi DB hay giữ chỗ, để lỗi thiếu hàng không còn dùng dò số tồn.
+    Món lạ/không giá/Sắp có bỏ qua (đã đi đường "hết hàng").
     """
     too_big, total = [], ZERO
     for _raw, item, qty in resolved:
@@ -220,9 +215,9 @@ def _check_order_caps(resolved, today):
         cap = Decimal(settings.SHOP_MAX_LINE_COMBO) if item.is_bundle else Decimal(settings.SHOP_MAX_LINE_KG)
         if qty > cap:
             too_big.append({"item_code": item.code, "max_qty": money_str(cap)})
-        rate = listed_price(item, today)
-        if rate is not None:
-            total += qty * rate
+        sp = prices_by_id.get(item.pk)
+        if sp is not None:
+            total += qty * sp.rate
     if too_big:
         raise OrderLineTooLargeError(too_big)
     if total > Decimal(settings.SHOP_MAX_ORDER_VND):
@@ -248,16 +243,16 @@ def _demand_parts(item, qty):
     return [(bl.component, bl.qty_per_bundle * qty) for bl in lines]
 
 
-def _out_of_stock_lines(resolved, today):
+def _out_of_stock_lines(resolved, prices_by_id):
     """
     BR-BH-24: các dòng không đủ hàng, chỉ gồm mã hàng và mức "out" | "short" (không số kg, không mã lô).
     Cộng nhu cầu kg THEO THÀNH PHẦN của mọi dòng (SIMPLE = chính nó; BUNDLE = định mức × số combo) rồi so với
-    tồn bán được của thành phần. Món ngưng bán, không giá hiệu lực hoặc không có mã -> "out".
+    tồn bán được của thành phần. Món ngưng bán, Sắp có, không giá hiệu lực hoặc không có mã -> "out".
     """
     per_line = []        # (item_code, item hoặc None, parts hoặc None)
     demand = {}          # pk thành phần -> [thành phần, tổng kg cần]
     for raw, item, qty in resolved:
-        sellable = item is not None and item.is_active and listed_price(item, today) is not None
+        sellable = _is_sellable_item(item, prices_by_id)
         parts = _demand_parts(item, qty) if sellable else None
         per_line.append((raw["item_code"], item, parts))
         for component, kg in parts or ():
@@ -275,19 +270,31 @@ def _out_of_stock_lines(resolved, today):
     return result
 
 
-# --- SHOP-3b-03/04: báo giá giỏ, ưu đãi tự động, mã giảm giá ------------------------------
+# --- SHOP-3b-03/04 & CR-8/CR-9: báo giá giỏ, ưu đãi tự động, mã giảm giá, trần tổng 50% ----------------
 
-def _build_lines_data(resolved, today):
-    """Bước 1 của tạo đơn: dòng + đơn giá hiệu lực + thành tiền GỘP (chưa giảm)."""
+def _build_lines_data(resolved, prices_by_id, today):
+    """Bước 1 của tạo đơn: dòng + giá bán hôm nay + giá niêm yết hôm nay + thành tiền GỘP (chưa giảm mã)."""
     lines_data = []
     for _raw, item, qty in resolved:
-        rate = _effective_price(item, today)  # BR-DM-02 (BUNDLE dùng giá độc lập, BR-DM-04)
-        lines_data.append({"item": item, "qty": qty, "rate": rate, "gross": _q(qty * rate)})
+        sp = prices_by_id.get(item.pk) if item is not None else None
+        if sp is None:
+            code = item.code if item is not None else "?"
+            raise BusinessError(f"Không có giá bán hiệu lực cho {code} tại {today} (BR-DM-02).")
+        lines_data.append(
+            {
+                "item": item,
+                "qty": qty,
+                "rate": sp.rate,
+                "list_rate": sp.list_rate,
+                "gross": _q(qty * sp.rate),
+                "list_gross": _q(qty * sp.list_rate),
+            }
+        )
     return lines_data
 
 
 def _auto_discount(lines_data, today):
-    """(rule hoặc None, {idx: giảm}, tổng giảm) của ưu đãi tự động lợi nhất (BR-DM-08)."""
+    """(rule hoặc None, {idx: giảm}, tổng giảm) của ưu đãi tự động lợi nhất (BR-DM-08, chưa cắt trần tổng)."""
     best = _best_pricing_rule(lines_data, today)
     if best is None:
         return None, {}, ZERO
@@ -297,27 +304,54 @@ def _auto_discount(lines_data, today):
 
 @dataclass
 class CartQuote:
-    """Giá giỏ trước/sau ưu đãi tự động (V-11). `subtotal` là tổng gộp CHƯA làm tròn nguyên đồng."""
+    """
+    Giá giỏ trước/sau ưu đãi tự động (V-11, CR-9). `subtotal` là tổng gộp theo giá bán hôm nay; `auto_discount` giữ mức
+    chưa cắt trần để `evaluate_voucher` so công bằng trước trần (BR-DM-18, 02b §3.3), còn `capped_auto_discount` là số sau trần.
+    """
 
     lines_data: list
     subtotal: Decimal
     auto_discount: Decimal
+    list_total: Decimal = ZERO
+    capped_auto_discount: Decimal = ZERO
+    auto_cap_applied: bool = False
 
 
-def quote_cart(lines, today=None):
+def quote_cart(lines, today=None, *, now=None):
     """
-    Báo giá giỏ cho `POST /api/shop/vouchers/check/` (02b §3.8): kiểm số lượng (INVALID_QTY), món không còn bán
-    (VALIDATION `items`), rồi tính tổng gộp + ưu đãi tự động. KHÔNG kiểm tồn (kiểm mã không phụ thuộc kho).
+    Báo giá giỏ cho `POST /api/shop/vouchers/check/` (02b §3.4): kiểm số lượng (INVALID_QTY), món không còn bán / Sắp có
+    (VALIDATION `items`), rồi tính tổng gộp + ưu đãi tự động + trần tổng 50%. KHÔNG kiểm tồn (kiểm mã không phụ thuộc kho).
     """
-    today = today or timezone.localdate()
+    if now is None:
+        if today is not None:
+            now = datetime.datetime.combine(today, datetime.time(12, 0), tzinfo=timezone.get_current_timezone())
+        else:
+            now = _now()
+            today = timezone.localdate(now)
+    else:
+        today = timezone.localdate(now)
     resolved = _resolve_lines(lines)
     _check_line_quantities(resolved)
-    if any(item is None or not item.is_active or listed_price(item, today) is None for _raw, item, _qty in resolved):
+    prices_by_id = _resolve_selling_prices(resolved, now)
+    if any(not _is_sellable_item(item, prices_by_id) for _raw, item, _qty in resolved):
         raise validation_error(items="Có món không còn bán. Quay lại giỏ để cập nhật.")
-    lines_data = _build_lines_data(resolved, today)
+    lines_data = _build_lines_data(resolved, prices_by_id, today)
     _rule, _per_line, auto_total = _auto_discount(lines_data, today)
     subtotal = sum((ld["gross"] for ld in lines_data), ZERO)
-    return CartQuote(lines_data=lines_data, subtotal=subtotal, auto_discount=auto_total)
+    list_total = sum((ld["list_gross"] for ld in lines_data), ZERO)
+    capped_auto, auto_capped = cap_order_discount(
+        list_total=list_total,
+        sale_subtotal=subtotal,
+        discount=auto_total,
+    )
+    return CartQuote(
+        lines_data=lines_data,
+        subtotal=subtotal,
+        auto_discount=auto_total,
+        list_total=list_total,
+        capped_auto_discount=capped_auto,
+        auto_cap_applied=auto_capped,
+    )
 
 
 def _evaluate_code(code, *, lines_data, auto_total, now, lock):
@@ -339,18 +373,103 @@ def check_voucher(code, quote, *, now=None):
     )
 
 
-def _precheck_voucher(resolved, code, today, now):
+def _resolve_discounts_and_cap(lines_data, *, code, today, now, lock):
     """
-    Thứ tự lỗi 02b §3.3: VOUCHER_INVALID (#5) đứng TRƯỚC OUT_OF_STOCK (#6). Kiểm nhanh KHÔNG khoá ở đây; kết quả có thẩm
-    quyền là lần kiểm dưới khoá trong `create_order`. Giỏ có món không bán được thì bỏ qua (OUT_OF_STOCK sẽ báo).
+    02b §3.3: (1) PricingRule lợi nhất trên `sale_subtotal`; (2) `evaluate_voucher` so chưa cắt với PricingRule;
+    (3) cái thắng đi qua `cap_order_discount`; (4) chia vào dòng. Mã bị cắt về 0đ không gắn mã, không giữ lượt (TL-3).
     """
-    if any(item is None or not item.is_active or listed_price(item, today) is None for _raw, item, _qty in resolved):
+    sale_subtotal = sum((ld["gross"] for ld in lines_data), ZERO)
+    list_total = sum((ld["list_gross"] for ld in lines_data), ZERO)
+    rule, per_line_discount, auto_total = _auto_discount(lines_data, today)
+
+    if code:
+        voucher, result = _evaluate_code(
+            code, lines_data=lines_data, auto_total=auto_total, now=now, lock=lock,
+        )
+        if not result.valid:
+            raise VoucherInvalidError(result.reason_code, result.missing_amount)
+        capped_discount, _was_capped = cap_order_discount(
+            list_total=list_total,
+            sale_subtotal=sale_subtotal,
+            discount=result.discount,
+        )
+        if capped_discount <= ZERO:
+            return None, {}, None, ZERO
+        shares = voucher_services.allocate_whole_vnd(capped_discount, [ld["gross"] for ld in lines_data])
+        return None, dict(enumerate(shares)), voucher, capped_discount
+
+    if rule is not None and auto_total > ZERO:
+        capped_auto, was_capped = cap_order_discount(
+            list_total=list_total,
+            sale_subtotal=sale_subtotal,
+            discount=auto_total,
+        )
+        if capped_auto <= ZERO:
+            return None, {}, None, ZERO
+        if was_capped:
+            scaled = scale_line_discounts(per_line_discount, capped=capped_auto, uncapped=auto_total)
+            return rule, scaled, None, ZERO
+        return rule, per_line_discount, None, ZERO
+
+    return None, {}, None, ZERO
+
+
+def _precheck_voucher(resolved, code, prices_by_id, today, now):
+    """
+    Thứ tự lỗi 02b §3.2: VOUCHER_INVALID (#6) đứng TRƯỚC PRICE_CHANGED (#7) và OUT_OF_STOCK (#8).
+    Kiểm nhanh KHÔNG khoá ở đây; kết quả có thẩm quyền là lần kiểm dưới khoá trong `create_order`.
+    Giỏ có món không bán được thì bỏ qua (OUT_OF_STOCK sẽ báo).
+    """
+    if any(not _is_sellable_item(item, prices_by_id) for _raw, item, _qty in resolved):
         return
-    lines_data = _build_lines_data(resolved, today)
+    lines_data = _build_lines_data(resolved, prices_by_id, today)
     _rule, _per_line, auto_total = _auto_discount(lines_data, today)
     _voucher, result = _evaluate_code(code, lines_data=lines_data, auto_total=auto_total, now=now, lock=False)
     if not result.valid:
         raise VoucherInvalidError(result.reason_code, result.missing_amount)
+
+
+def _check_price_changed(resolved, *, code, prices_by_id, today, now):
+    """
+    02b §3.2 bước 7 (BR-DM-41, CR-8): với mỗi dòng có `expected_rate`, so với `SellingPrice.rate` (nguyên đồng).
+    Món không có giá bán (Sắp có, ngừng bán) bỏ qua để bước 8 báo `OUT_OF_STOCK` (CR-8-AC7).
+    """
+    if any(not _is_sellable_item(item, prices_by_id) for _raw, item, _qty in resolved):
+        return
+    changed_lines = []
+    for raw, item, _qty in resolved:
+        expected_rate = raw.get("expected_rate")
+        if expected_rate is None:
+            continue
+        sp = prices_by_id[item.pk]
+        new_rate_vnd = _q_vnd(sp.rate)
+        if expected_rate != new_rate_vnd:
+            reason = (
+                REASON_PROMOTION_ENDED
+                if (sp.promotion is None and expected_rate < new_rate_vnd)
+                else REASON_PRICE_UPDATED
+            )
+            changed_lines.append(
+                {
+                    "item_code": item.code,
+                    "old_price": money_str(expected_rate),
+                    "new_price": money_str(new_rate_vnd),
+                    "reason": reason,
+                }
+            )
+    if not changed_lines:
+        return
+
+    lines_data = _build_lines_data(resolved, prices_by_id, today)
+    _rule, per_line_discount, _voucher, _voucher_discount = _resolve_discounts_and_cap(
+        lines_data,
+        code=code,
+        today=today,
+        now=now,
+        lock=False,
+    )
+    total = sum((_q(ld["gross"] - per_line_discount.get(idx, ZERO)) for idx, ld in enumerate(lines_data)), ZERO)
+    raise PriceChangedError(lines=changed_lines, new_total=_q_vnd(total))
 
 
 # --- P-05: tạo đơn (giữ chỗ) ------------------------------------------------
@@ -399,25 +518,33 @@ def create_order(
     resolved = _resolve_lines(lines)
     _check_line_quantities(resolved)
 
-    today = timezone.localdate()
+    # 02b §2.2 bước 1: một lần tạo đơn chỉ lấy `now` một lần và truyền xuống mọi bước.
     now = _now()
+    today = timezone.localdate(now)
     order_phone = phone or customer_phone
 
     # Kiểm tra đồng ý chính sách bảo mật trước khi giữ chỗ hoặc ghi DB (GL-03, BR-BH-17)
     policy_version = resolve_privacy_consent(privacy_consent)
 
+    prices_by_id = _resolve_selling_prices(resolved, now)
+
     # BR-BH-31: trần đặt online (chỉ đường Shop công khai), sau POLICY_CHANGED, trước voucher/tồn/ghi DB.
     if enforce_caps:
-        _check_order_caps(resolved, today)
+        _check_order_caps(resolved, prices_by_id)
         _check_open_order_caps(phone=order_phone, client_ip_hash=client_ip_hash, now=now)
 
     code = voucher_services.normalize_code(voucher_code)
     if code:
-        _precheck_voucher(resolved, code, today, now)
+        _precheck_voucher(resolved, code, prices_by_id, today, now)
+
+    _check_price_changed(resolved, code=code, prices_by_id=prices_by_id, today=today, now=now)
 
     with transaction.atomic():
+        prices_by_id = _resolve_selling_prices(resolved, now)
+        _check_price_changed(resolved, code=code, prices_by_id=prices_by_id, today=today, now=now)
+
         # BR-BH-24: kiểm đủ hàng theo thành phần trước khi ghi gì (chưa khoá; `reserve` bên dưới mới là nguồn quyết định).
-        out_of_stock = _out_of_stock_lines(resolved, today)
+        out_of_stock = _out_of_stock_lines(resolved, prices_by_id)
         if out_of_stock:
             raise OutOfStockError(out_of_stock)
 
@@ -444,31 +571,26 @@ def create_order(
             total_amount=ZERO,
             booked_expires_at=now
             + timezone.timedelta(minutes=settings.SALES_ORDER_TTL_MINUTES),
-            privacy_consent_at=timezone.now() if policy_version else None,
+            privacy_consent_at=now if policy_version else None,
             privacy_policy_version=policy_version,
             client_request_id=client_request_id,
             client_ip_hash=client_ip_hash or "",
         )
 
-        # Bước 1: dựng dữ liệu dòng + giá (đóng băng), chưa áp ưu đãi.
-        lines_data = _build_lines_data(resolved, today)
+        # Bước 1: dựng dữ liệu dòng + giá bán & giá niêm yết (đóng băng), chưa áp ưu đãi.
+        lines_data = _build_lines_data(resolved, prices_by_id, today)
 
-        # Bước 2: chọn DUY NHẤT 1 PricingRule lợi nhất (BR-DM-08).
-        rule, per_line_discount, auto_total = _auto_discount(lines_data, today)
-
-        # Bước 2b (SHOP-3b-04): có mã -> khoá mã SAU khi đã chèn đơn, TRƯỚC khi khoá lô (02b §2.2), đếm lượt bằng truy vấn
-        # mới, so với ưu đãi tự động. Mã hợp lệ thì thay hẳn PricingRule (không cộng dồn, BR-DM-18) và giữ 1 lượt.
-        voucher = None
-        if code:
-            voucher, result = _evaluate_code(
-                code, lines_data=lines_data, auto_total=auto_total, now=now, lock=True,
-            )
-            if not result.valid:
-                raise VoucherInvalidError(result.reason_code, result.missing_amount)
-            shares = voucher_services.allocate_whole_vnd(result.discount, [ld["gross"] for ld in lines_data])
-            per_line_discount = dict(enumerate(shares))
-            rule = None
-            voucher_redemptions.hold(order=order, voucher=voucher, discount=result.discount)
+        # Bước 2 & 2b (SHOP-3b-04, CR-9, 02b §3.3): khoá mã SAU khi chèn đơn, TRƯỚC khi khoá lô; so chưa cắt với
+        # PricingRule, áp trần tổng 50% giá niêm yết; mã cắt về 0đ không gắn mã, không giữ lượt (TL-3).
+        rule, per_line_discount, voucher, voucher_discount = _resolve_discounts_and_cap(
+            lines_data,
+            code=code,
+            today=today,
+            now=now,
+            lock=True,
+        )
+        if voucher is not None and voucher_discount > ZERO:
+            voucher_redemptions.hold(order=order, voucher=voucher, discount=voucher_discount)
 
         # Bước 3: tạo dòng đơn + giữ chỗ từng thành phần (FEFO, BR-BH-05). Thiếu tồn -> rollback cả đơn.
         total = ZERO
@@ -487,6 +609,7 @@ def create_order(
                 item=item,
                 qty=ld["qty"],
                 rate=ld["rate"],
+                list_rate=ld["list_rate"],
                 bundle_snapshot=snapshot,
                 pricing_rule=rule if discount > ZERO else None,
                 discount_amount=discount,

@@ -86,6 +86,7 @@ class OrderLineSerializer(serializers.Serializer):
     item_name = serializers.CharField(source="line.item.name")
     qty_kg = KgField(source="line.qty")
     unit_price = MoneyField(source="line.rate")
+    list_unit_price = MoneyField(source="line.list_rate")
     discount = MoneyField(source="line.discount_amount")
     line_total = MoneyField(source="line.amount")
 

@@ -637,3 +637,227 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 
 - **Việc còn lại**: Sau khi gộp lô `0` + `A-BE` + `A-SHOP`, điều phối viên / `qa-tester` chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow` trên cổng `8000/3000/3100` (worker không chạy cổng cố định theo đúng spec).
 - **Câu hỏi 🔴**: Không có.
+
+
+---
+
+## Lô C-BE — Giá bán hôm nay dùng chung, mục ảo Hot deal trên Shop, `PRICE_CHANGED`, trần tổng giảm 50% và lãi lỗ khuyến mãi (CR-7, CR-8, CR-9)
+
+> Vai: `be-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-7** (AC1…AC9, AC11…AC14), **CR-8** (AC1…AC10), **CR-9** (AC1…AC10), **CR-6-AC6** (phần Shop) (`02c-giao-viec.md:57, 170-182`).
+
+### 1. Tệp đã thêm / sửa
+
+- `backend/apps/catalog/pricing/selling.py` (mới):
+  - `SellingPrice` (`frozen=True` dataclass: `rate`, `list_rate`, `promotion`, `compare_at`, `discount_percent`, `ends_at`), `selling_price(item, *, now=None)` và `selling_prices(items, *, now=None)` (số truy vấn cố định: 1 truy vấn `ItemPrice` theo `EFFECTIVE_ORDER` + 1 truy vấn `ItemPromotion` chưa huỷ theo `("-start_date", "-id")`; không import `apps.inventory`, không chứa giá vốn).
+  - Trả `None` khi món chưa có giá niêm yết hiệu lực hoặc `sale_status == Item.SaleStatus.COMING_SOON` (`02b` §2.2 bước 2).
+  - Kỳ hiệu lực dùng `ItemPromotion.is_in_effect(now)` của lô 0; ngày giá niêm yết `<= sale_price` thì không tính là khuyến mãi (`CR-7-AC7`).
+  - Giá gạch `compare_at` theo L4 (`PROMOTION_COMPARE_AT_DAYS` = 7 ngày liền trước `start_date` bán đúng một giá niêm yết và không có kỳ khuyến mãi chưa huỷ nào khác chạm khoảng ngày đó qua `effective_end_date()`, giữ cố định cả kỳ — `CR-7-AC4..AC6`); `discount_percent` làm tròn xuống số nguyên (`ROUND_DOWN`, L5); `ends_at` = `23:59:59` ngày `end_date` theo múi giờ Việt Nam.
+- `backend/apps/catalog/items/shop_api.py`:
+  - Chuyển `ShopCatalogView` và `ShopItemDetailView` sang dùng một mốc `now` duy nhất với `selling_prices` / `selling_price`.
+  - Gốc `GET /api/shop/catalog/` trả đúng **3 khoá** (`groups`, `hot_deal_count`, `items`).
+  - **Ghi chú bàn giao rõ cho lô `D-BE` (theo chốt của điều phối viên & bảng `02b` §3.1):** ở lô `C-BE`, mỗi phần tử `items[]` chỉ thêm **5 khoá khuyến mãi** (`compare_at_price`, `discount_percent`, `is_hot_deal`, `hot_deal_rank`, `promotion_ends_at`), tập khoá món hiện là **16 khoá**, **chưa trả `availability`**. Lô `D-BE` sẽ thêm khoá `availability` (`"available"` / `"coming_soon"`) và nâng kiểm thử tập khoá món lên **17 khoá** (ở `test_shop_hot_deal.py`, `test_shop_catalog.py`, `test_shop_category_tree.py` và `test_coming_soon.py`).
+  - `hot_deal_rank` (`1…n`, `None` khi không Hot deal): xếp món hết hàng (`stock_level == "out"`) xuống cuối, rồi tỉ lệ giảm `(list_rate - rate) / list_rate` lớn trước (tính cả món không đủ điều kiện hiện giá gạch, không làm lộ `list_rate` ra JSON), rồi `name`, `code` (`02b` §3.1, §9 TL-7); đồng nhất giữa `GET /api/shop/catalog/` và `GET /api/shop/catalog/<item_code>/`.
+- `backend/apps/sales/orders/discount_cap.py` (mới):
+  - `cap_order_discount(*, list_total, sale_subtotal, discount) -> tuple[Decimal, bool]`: chặn tổng giảm của đơn không vượt `floor(list_total × ORDER_MAX_TOTAL_DISCOUNT_PERCENT / 100)`; khuyến mãi mặt hàng giữ nguyên, phần vượt cắt vào mã giảm giá hoặc `PricingRule` (`CR-9-AC1..AC6`).
+  - `scale_line_discounts`: chia lại giảm giá `PricingRule` theo tỉ lệ `capped / uncapped` nguyên đồng, dư dồn dòng cuối có giảm mà không dòng nào vượt mức giảm gốc.
+  - `format_cap_note`: dựng câu ghi chú giỏ từ số tiền sau cắt và tham số `ORDER_MAX_TOTAL_DISCOUNT_PERCENT` (`"Mã giảm còn 100.000đ vì tổng giảm của đơn tối đa 50% giá niêm yết."`).
+- `backend/apps/sales/orders/shop_errors.py`:
+  - Thêm hằng `PRICE_CHANGED`, `REASON_PROMOTION_ENDED`, `REASON_PRICE_UPDATED` và `PriceChangedError` (`400`, chỉ mã hàng + giá bán công khai + `new_total`, không dữ liệu khách, không giá vốn/tồn).
+- `backend/apps/sales/orders/shop_api.py`:
+  - `parse_lines`: đọc tuỳ chọn `items[].expected_rate` (chuỗi số nguyên đồng `>= 0`); thiếu thì bỏ qua bước so giá cho dòng đó (`CR-8-AC6`); sai kiểu/định dạng trả `400 VALIDATION` `fields.items = "Giá trong giỏ chưa hợp lệ."` (`02b` §3.2).
+- `backend/apps/sales/orders/services.py`:
+  - Xoá `_effective_price` trùng lặp; mọi bước (`_check_order_caps`, `_out_of_stock_lines`, `quote_cart`, `_precheck_voucher`, `_check_price_changed`, `_build_lines_data`) dùng `selling_prices` tại một mốc `now` duy nhất cho mỗi lượt tạo đơn / báo giá giỏ (`02b` §2.2, §2.3).
+  - Chèn bước kiểm `PRICE_CHANGED` (`#7`) sau `VOUCHER_INVALID` (`#6`) và trước `OUT_OF_STOCK` (`#8`); món không còn bán / `COMING_SOON` bỏ qua bước `#7` để bước `#8` trả `OUT_OF_STOCK` (`stock_level = "out"`, `CR-8-AC7`).
+  - Áp trần tổng 50% sau bước so chưa cắt giữa mã và `PricingRule` (`BR-DM-18`, `CR-9-AC6`); mã bị cắt về `0đ` không gắn mã và không giữ lượt `VoucherRedemption` (`02b` §3.3, §9 TL-3).
+  - `SalesOrderLine` đóng băng cả `rate = SellingPrice.rate` và `list_rate = SellingPrice.list_rate` (`CR-8-AC1, AC5`).
+- `backend/apps/sales/orders/serializers.py` (**chỉ** `OrderLineSerializer.list_unit_price`):
+  - Thêm `list_unit_price = MoneyField(source="line.list_rate")` cho chi tiết đơn ERP (`None` cho đơn cũ, `CR-8-AC9`, `02b` §3.8).
+- `backend/apps/catalog/vouchers/shop_api.py`:
+  - `POST /api/shop/vouchers/check/` trả đủ 12 khoá (10 khoá cũ + `cap_applied`, `cap_note`), các số `discount_amount`, `applied.amount`, `auto_discount_amount`, `total_after` đều là số sau trần tổng 50%, khớp tuyệt đối với `create_order` (`02b` §3.4).
+- `backend/apps/catalog/pricing/README.md`, `backend/apps/sales/orders/README.md`: cập nhật tài liệu module.
+- Kiểm thử mới / mở rộng (TDD — đỏ trước, xanh sau, tổng **+48 test mới**, toàn bộ backend tăng từ 4244 lên **4292 test**):
+  - `backend/apps/catalog/pricing/tests/test_selling_price.py` (mới, 12 test)
+  - `backend/apps/catalog/items/tests/test_shop_hot_deal.py` (mới, 4 test)
+  - `backend/apps/sales/orders/tests/test_discount_cap.py` (mới, 13 test: 5 test hàm thuần + 8 test tạo đơn `CR-9-AC1..AC9`)
+  - `backend/apps/sales/orders/tests/test_price_changed.py` (mới, 10 test: `CR-8-AC1..AC7, AC9, AC10`, thứ tự lỗi & trần đơn)
+  - `backend/apps/catalog/vouchers/tests/test_shop_check.py` (thêm 5 test lớp `PromotionVoucherCapCheckTests`: `CR-9-AC1..AC4, AC10`, `COMING_SOON`)
+  - `backend/apps/reports/tests/test_promotion_pnl.py` (mới, 4 test: `CR-8-AC8`, `CR-9-AC9`, huỷ đơn khuyến mãi, phân quyền 403/401 API lãi lỗ)
+- Kiểm thử cũ đã sửa (đã xin phép điều phối viên qua `orca orchestration ask`, chỉ sửa đúng dòng assert tập khoá phản hồi đổi theo contract `02b`):
+  - `backend/apps/catalog/items/tests/test_shop_catalog.py`:
+    - `CatalogShapeTests.test_contract_shape_groups_and_items` (gốc 2 → 3 khoá thêm `hot_deal_count`; món 11 → 16 khoá thêm 5 khoá khuyến mãi).
+    - `CatalogShapeTests.test_empty_catalog` (thêm `"hot_deal_count": 0`).
+  - `backend/apps/catalog/items/tests/test_shop_category_tree.py`:
+    - `EXPECTED_PUBLIC_ITEM_KEYS` (11 → 16 khoá) và `ShopCategoryTreeTests.test_cr2_ac9_exact_group_and_item_keys_and_no_cost_or_batch_leak` (gốc 2 → 3 khoá thêm `hot_deal_count`).
+  - `backend/apps/sales/orders/tests/test_s10_api.py`:
+    - `S10DetailTests.test_s10_chi_tiet_day_du_tien_giao_hoan` (dòng `body["lines"][0]` thêm `"list_unit_price": "270000"` theo `02b` §3.8).
+
+### 2. Endpoint, contract JSON thực tế & quy tắc nghiệp vụ
+
+- **Migration:** Không (dùng nền lô 0: `ItemPromotion`, `Item.sale_status`, `SalesOrderLine.list_rate` và 3 tham số `settings.py`).
+- **Lệch thiết kế:** Không.
+- **Shop danh mục — `GET /api/shop/catalog/` (gốc 3 khoá, món 16 khoá ở lô `C-BE`):**
+```json
+{
+  "groups": [
+    {"slug": "tuoi-song", "name": "Tươi sống", "parent_slug": null, "sort_order": 1, "description": "", "item_count": 1},
+    {"slug": "ca", "name": "Cá", "parent_slug": "tuoi-song", "sort_order": 2, "description": "", "item_count": 1}
+  ],
+  "hot_deal_count": 1,
+  "items": [
+    {
+      "item_code": "CA-THU",
+      "name": "Cá thu",
+      "item_type": "SIMPLE",
+      "unit": "kg",
+      "price": "150000",
+      "compare_at_price": "200000",
+      "discount_percent": 25,
+      "is_hot_deal": true,
+      "hot_deal_rank": 1,
+      "promotion_ends_at": "2026-12-21T16:59:59Z",
+      "stock_level": "in",
+      "min_qty": "0.5",
+      "qty_step": "0.5",
+      "group": {"slug": "ca", "name": "Cá", "parent_slug": "tuoi-song"},
+      "short_note": "",
+      "image": null
+    }
+  ]
+}
+```
+- **Shop tạo đơn báo đổi giá — `POST /api/shop/orders/` (`400 PRICE_CHANGED`):**
+```json
+{
+  "code": "PRICE_CHANGED",
+  "detail": "Giá một số món vừa đổi.",
+  "lines": [
+    {"item_code": "CA-THU", "old_price": "150000", "new_price": "200000", "reason": "PROMOTION_ENDED"}
+  ],
+  "new_total": "400000"
+}
+```
+- **Shop kiểm mã giảm giá — `POST /api/shop/vouchers/check/` (`200`, 12 khoá):**
+```json
+{
+  "code": "GIAM50",
+  "valid": true,
+  "reason_code": null,
+  "subtotal": "300000",
+  "auto_discount_amount": "0",
+  "discount_amount": "100000",
+  "missing_amount": null,
+  "applied": {"source": "voucher", "amount": "100000"},
+  "total_after": "200000",
+  "terms": {
+    "kind": "PERCENT",
+    "value": "50",
+    "max_discount": "500000",
+    "min_order_amount": "0",
+    "starts_at": "2026-12-20T17:00:00Z",
+    "ends_at": "2026-12-27T17:00:00Z",
+    "customer_terms": "Áp dụng cho đơn từ 300.000đ."
+  },
+  "cap_applied": true,
+  "cap_note": "Mã giảm còn 100.000đ vì tổng giảm của đơn tối đa 50% giá niêm yết."
+}
+```
+- **ERP chi tiết đơn — `GET /api/sales/orders/{id}/` (`lines[]`):** thêm `"list_unit_price": "200000"` (`null` cho đơn cũ).
+- **Business rule & bất biến đã cài / kiểm:** `BR-DM-02`, `BR-DM-08`, `BR-DM-18`, `BR-DM-19`, `BR-DM-20`, `BR-DM-21`, `BR-DM-34`, `BR-DM-37`, `BR-DM-38`, `BR-DM-39`, `BR-DM-40`, `BR-DM-41`, `BR-DM-42`, `BR-BH-08`, `BR-BH-23`, `BR-BH-24`, `BR-BH-31`, `BR-BC-01..04`, `SHOP-2-01`, `L1`, `L2`, `L4`, `L5`, `L6`, `L8`; bất biến 1 (không rò giá vốn, lô, `below_cost_warning`, người tạo kỳ, ghi chú kết thúc sớm, không lộ `list_rate` khi không có giá gạch), bất biến 2 (phân quyền 3 tầng), bất biến 3 (đơn đã tạo đóng băng giá, báo cáo kỳ đã qua không đổi số), bất biến 7 (tham số từ `settings`), bất biến 9 (`PRICE_CHANGED` và log không chứa tên, SĐT, địa chỉ khách; toàn bộ test dùng dữ liệu giả).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- Repo:
+  - `apps.catalog.models.Item`, `ItemGroup`, `BundleLine`: `backend/apps/catalog/models/items.py:12`, `50`, `110`
+  - `apps.catalog.models.PriceList`, `ItemPrice`, `PricingRule`: `backend/apps/catalog/models/pricing.py:13`, `28`, `77`
+  - `apps.catalog.models.ItemPromotion` (`is_in_effect`, `effective_end_date`): `backend/apps/catalog/models/promotions.py:27`, `98`, `108`
+  - `apps.catalog.pricing.services.ONE_DAY`, `EFFECTIVE_ORDER`: `backend/apps/catalog/pricing/services.py:21`, `26`
+  - `apps.catalog.items.services.sale_unit`, `qty_rule`, `stock_level`, `validate_line_qty`, `simple_sellable_qty`: `backend/apps/catalog/items/services.py:60`, `65`, `86`, `100`, `35`
+  - `apps.catalog.items.public_text.public_text_error`, `public_claim_error`: `backend/apps/catalog/items/public_text.py:28`, `74`
+  - `apps.catalog.images.serializers.serialize_item_image_public`: `backend/apps/catalog/images/serializers.py:51`
+  - `apps.catalog.vouchers.services.normalize_code`, `committed_count`, `evaluate_voucher`, `allocate_whole_vnd`: `backend/apps/catalog/vouchers/services.py:56`, `63`, `112`, `135`
+  - `apps.common.formatting.iso_utc`: `backend/apps/common/formatting.py:43`
+  - `apps.common.exceptions.BusinessError`: `backend/apps/common/exceptions.py:8`
+  - `apps.common.api.NoStoreMixin`: `backend/apps/common/api.py:106`
+  - `apps.common.throttling.body_dict`, `ShopVoucherCheckThrottle`, `ShopOrderCreateThrottle`: `backend/apps/common/throttling.py:22`, `84`, `92`
+  - `apps.sales.utils.ZERO`, `money`, `money_vnd`, `money_str`, `kg_str`, `now`: `backend/apps/sales/utils.py:9`, `13`, `17`, `22`, `44`, `54`
+  - `apps.sales.orders.voucher_redemptions.hold`, `release`: `backend/apps/sales/orders/voucher_redemptions.py:20`, `35`
+  - `apps.sales.orders.consent.resolve_privacy_consent`, `ensure_shop_open`: `backend/apps/sales/orders/consent.py:39`, `68`
+  - `apps.reports.services.batch_pnl`, `period_pnl`: `backend/apps/reports/services.py:57`, `184`
+  - `apps.accounts.roles.OWNER..CUSTOMER_SERVICE`: `backend/apps/accounts/roles.py:9-13`
+  - `apps.common.tests.fixtures.make_user`: `backend/apps/common/tests/fixtures.py:17`
+  - `apps.inventory.batches.services.create_batch`, `publish_batch`: `backend/apps/inventory/batches/services.py:54`, `176`
+- Django (`Django==5.2.18` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `LazySettings` (`django.conf.settings`): `django/conf/__init__.py:45`
+  - `transaction.atomic`: `django/db/transaction.py:316`
+  - `QuerySet.get`, `create`, `first`, `update`, `filter`, `select_for_update`, `select_related`, `order_by`, `distinct`: `django/db/models/query.py:611`, `649`, `1099`, `1227`, `1489`, `1583`, `1599`, `1721`, `1730`
+  - `timezone.get_current_timezone`, `localdate`, `now`: `django/utils/timezone.py:64`, `187`, `200`
+  - `get_user_model`: `django/contrib/auth/__init__.py:278`
+  - `SimpleTestCase`, `TestCase`: `django/test/testcases.py:204`, `1366`
+  - `override_settings`, `CaptureQueriesContext`: `django/test/utils.py:468`, `703`
+- Django REST Framework (`djangorestframework==3.18.3` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `APIView`: `rest_framework/views.py:105`
+  - `AllowAny`: `rest_framework/permissions.py:133`
+  - `Response`: `rest_framework/response.py:14`
+  - `Field`: `rest_framework/fields.py:283`
+  - `Serializer`, `Serializer.to_representation`: `rest_framework/serializers.py:352`, `530`
+  - `APIClient`: `rest_framework/test.py:267`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py collectstatic --noinput`:
+```text
+0 static files copied to '/Users/dangthiduyen/orca/workspaces/loc/claude-cr-c-be/backend/staticfiles', 154 unmodified, 403 post-processed.
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py test --parallel 1`:
+```text
+..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................Finished: executed 0, downgraded 0, overdue escalated 0.
+.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................QA-INFO thiếu no-store (200): ['/api/sales/payments/']
+...QA-INFO DELETE khach co don -> 409
+....QA-LO2 escalate lần 2 -> 201 AiAction cùng bước: 2
+.......QA-LO2 batch.retrieve theo Group: {'chu': 200, 'ql': 200, 'kho': 200, 'giao': 404, 'cskh': 404, 'direct': 404} rò-giá-vốn: {'chu': ['purchase_rate', 'landed_unit_cost', '110000'], 'ql': [], 'kho': []}
+...............................................................................................................................................................................................................................................................................CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+Job huỷ TTL khoẻ (không có đơn BOOKED quá hạn treo).
+...................................................................................................................................................................................................................................................Error auto-confirming txn TXN-L7-EXACT -> order SO261221-91C3D0: ValueError
+......DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH2
+....DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+.............................................................................................................  accounts: đã đổi tên 5 Group (giữ id)
+  accounts: đã đổi tên 5 Group (giữ id)
+...........s......................ss...........................................................................ssss.ss............ssssssssss.......
+----------------------------------------------------------------------
+Ran 4292 tests in 232.060s
+
+OK (skipped=19)
+Destroying test database for alias 'default'...
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py makemigrations --check --dry-run`:
+```text
+System check identified some issues:
+
+WARNINGS:
+?: (content.W001) Thiếu cấu hình người bán: SELLER_NAME, SELLER_BUSINESS_TYPE, SELLER_REG_NO, SELLER_TAX_CODE, SELLER_ADDRESS, SELLER_PHONE, SELLER_EMAIL
+	HINT: Đặt các biến SELLER_* trong môi trường hoặc .env trước khi go-live.
+No changes detected
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Việc còn lại & câu hỏi 🔴
+
+- **Câu hỏi 🔴:** Không có.
+- **Việc còn lại cho lô sau (`D-BE`) và điều phối viên:**
+  - Lô `D-BE`: thêm khoá `availability` (`"available"` / `"coming_soon"`) và đơn vị hiển thị `display_unit` trên `shop_api.py`, `ItemSerializer`, `OrderLineSerializer.unit`, đồng thời nâng kiểm thử tập khoá món `GET /api/shop/catalog/` từ **16 → 17 khoá** (hàm `selling_price` của lô `C-BE` đã trả sẵn `None` cho món `COMING_SOON` nên `create_order` và `vouchers/check` đã chặn sẵn ở máy chủ).
+  - Gộp `C-BE` lên `main` sau `B-BE` (theo `02c` dòng 57) để e2e lô `C-SHOP` tạo kỳ khuyến mãi qua API ERP `/api/catalog/item-promotions/`.

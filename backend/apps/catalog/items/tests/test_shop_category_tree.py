@@ -33,6 +33,11 @@ EXPECTED_PUBLIC_ITEM_KEYS = {
     "item_type",
     "unit",
     "price",
+    "compare_at_price",
+    "discount_percent",
+    "is_hot_deal",
+    "hot_deal_rank",
+    "promotion_ends_at",
     "stock_level",
     "min_qty",
     "qty_step",
@@ -251,7 +256,7 @@ class ShopCategoryTreeTests(TestCase):
         self.populate_standard_catalog()
         resp = self.client.get("/api/shop/catalog/")
         body = resp.json()
-        self.assertEqual(set(body), {"groups", "items"})
+        self.assertEqual(set(body), {"groups", "hot_deal_count", "items"})
         self.assertTrue(body["groups"])
         self.assertTrue(body["items"])
 

@@ -50,6 +50,7 @@ TOKEN_EXPIRED = {
 }
 PHONE_RULE = "Số điện thoại cần 10 chữ số, bắt đầu bằng 0"
 _PHONE_RE = re.compile(r"0\d{9}")
+_WHOLE_VND_STR_RE = re.compile(r"\d+")
 NAME_MAX = 100
 ADDRESS_MAX = 500
 
@@ -74,7 +75,10 @@ def _text(value) -> str:
 # --- Tạo đơn ------------------------------------------------------------------------------------
 
 def parse_lines(items, fields: dict):
-    """items -> [{item_code, qty: Decimal}]; ghi lỗi vào `fields["items"]` (02b §3.3 #2), không ném."""
+    """
+    items -> `[{item_code, qty: Decimal, expected_rate?: Decimal}]`; ghi lỗi vào `fields["items"]`, không ném.
+    `expected_rate` (tuỳ chọn, CR-8, 02b §3.2): chuỗi số nguyên >= 0; sai kiểu/định dạng -> `"Giá trong giỏ chưa hợp lệ."`.
+    """
     if not isinstance(items, list) or not items:
         fields["items"] = "Giỏ hàng đang trống."
         return []
@@ -91,8 +95,15 @@ def parse_lines(items, fields: dict):
             if code in seen:
                 fields["items"] = "Mỗi món chỉ được xuất hiện một lần trong đơn."
                 return []
+            line_entry = {"item_code": code, "qty": qty}
+            if "expected_rate" in it and it["expected_rate"] is not None:
+                raw_expected = it["expected_rate"]
+                if not isinstance(raw_expected, str) or not _WHOLE_VND_STR_RE.fullmatch(raw_expected.strip()):
+                    fields["items"] = "Giá trong giỏ chưa hợp lệ."
+                    return []
+                line_entry["expected_rate"] = Decimal(raw_expected.strip())
             seen.add(code)
-            lines.append({"item_code": code, "qty": qty})
+            lines.append(line_entry)
     except (KeyError, TypeError, InvalidOperation, AttributeError):
         fields["items"] = "Số lượng chưa hợp lệ."
         return []

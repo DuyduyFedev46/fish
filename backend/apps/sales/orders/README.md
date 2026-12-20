@@ -31,3 +31,8 @@ Shop lô 3b (SHOP-3b-04, BR-DM-17…21; 02b §2.2, §3.3, §4): `create_order(vo
 với `PricingRule`, chia số giảm nguyên đồng vào từng dòng (`allocate_whole_vnd`). `voucher_redemptions.py`: `hold` (tạo đơn), `mark_used`
 (`payments.issue_invoice`), `release` (`cancel_unpaid_expired`); huỷ đơn đã trả KHÔNG nhả lượt. Lỗi `VOUCHER_INVALID` + `reason_code`.
 Tra đơn thêm `payment_pending_since` (mốc server khách mở cổng thanh toán, từ `SalesOrder.payment_started_at`) và `delivery.awaiting_confirmation`.
+
+CR-8, CR-9 (BR-DM-37, 40, 41, BR-BH-08; L6; 02b §2.3, §3.2, §3.3, §3.8):
+- Mọi bước tạo đơn và báo giá giỏ (`create_order`, `quote_cart`) đọc giá bán hôm nay từ `catalog.pricing.selling.selling_prices` tại một mốc `now` duy nhất; dòng đơn `SalesOrderLine` đóng băng cả `rate` (giá bán hôm nay) và `list_rate` (giá niêm yết lúc đặt), chi tiết đơn ERP (`OrderLineSerializer`) trả thêm `list_unit_price`.
+- `POST /api/shop/orders/` nhận tuỳ chọn `items[].expected_rate` (chuỗi số nguyên đồng): lệch giá ở bất kỳ dòng nào (sau bước kiểm nhanh mã, trước kiểm tồn) trả `400 PRICE_CHANGED` (`PROMOTION_ENDED` hoặc `PRICE_UPDATED`, kèm `new_total` đã tính lại mã/PricingRule và trần tổng), không tạo đơn, không giữ chỗ, không giữ lượt mã.
+- `discount_cap.py` (`cap_order_discount`, `scale_line_discounts`, `format_cap_note`): chặn tổng giảm của đơn (khuyến mãi mặt hàng + mã/PricingRule) không quá `ORDER_MAX_TOTAL_DISCOUNT_PERCENT`% tiền hàng theo giá niêm yết; phần vượt cắt vào mã hoặc PricingRule (so chưa cắt trước theo BR-DM-18); mã bị cắt về `0đ` không gắn mã và không giữ lượt (`TL-3`). Test: `tests/test_price_changed.py`, `tests/test_discount_cap.py`.
