@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Test thuần cho features/install-prompt (nhận diện UA, luật lần mở, 29/31 ngày, order_paid, danh sách trang, storage).
+// Test thuần cho features/install-prompt (IT-1 thanh trên cùng & IT-2 màn /install-app/: nhận diện UA, lần mở 1, ẩn 7 ngày, nơi cấm, nhánh hướng dẫn, storage).
 //   node scripts/test-install-prompt.mjs
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -18,7 +18,6 @@ function toDataUrl(jsSource) {
   return `data:text/javascript;base64,${Buffer.from(jsSource).toString("base64")}`;
 }
 
-// Dùng features/pwa/displayMode.ts của FE-A khi đã có; khi kiểm độc lập nhánh FE-B thì dùng chữ ký hợp đồng 02b §5.1.
 const displayModeJs = existsSync(`${root}/features/pwa/displayMode.ts`)
   ? transpile("features/pwa/displayMode.ts")
   : `
@@ -63,6 +62,14 @@ function eq(name, got, want) {
 const UA = {
   chromeAndroid:
     "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36",
+  edgeAndroid:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 EdgA/126.0.2592.68",
+  samsungAndroid:
+    "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36",
+  samsungDesktopMode:
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Safari/537.36",
+  firefoxAndroid:
+    "Mozilla/5.0 (Android 14; Mobile; rv:127.0) Gecko/127.0 Firefox/127.0",
   androidTablet:
     "Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
   safariIphone:
@@ -100,6 +107,10 @@ const UA = {
 };
 
 eq("UA Chrome Android", detect.detectPlatform(UA.chromeAndroid, 5), "android");
+eq("UA Edge Android", detect.detectPlatform(UA.edgeAndroid, 5), "android");
+eq("UA Samsung Internet Android", detect.detectPlatform(UA.samsungAndroid, 5), "android");
+eq("UA Samsung Internet bật chế độ trang máy tính", detect.detectPlatform(UA.samsungDesktopMode, 5), "android");
+eq("UA Firefox Android", detect.detectPlatform(UA.firefoxAndroid, 5), "android");
 eq("UA Android máy tính bảng", detect.detectPlatform(UA.androidTablet, 5), "android");
 eq("UA Safari iPhone", detect.detectPlatform(UA.safariIphone, 5), "ios_safari");
 eq("UA Chrome iPhone", detect.detectPlatform(UA.chromeIphone, 5), "ios_other");
@@ -121,8 +132,15 @@ eq("UA điện thoại lạ (KaiOS)", detect.detectPlatform(UA.unknownMobile, 1)
 eq("UA chuỗi lạ", detect.detectPlatform(UA.unknownBot, 0), "unknown");
 eq("UA rỗng", detect.detectPlatform("", 0), "unknown");
 
-// ---------------- 2. Luật hiển thị shouldShow (promptRules.ts) ----------------
-const T0 = Date.UTC(2026, 11, 12, 10, 0, 0);
+eq("Nhánh trình duyệt Android: Samsung", detect.detectAndroidBrowser(UA.samsungAndroid), "samsung");
+eq("Nhánh trình duyệt Android: Firefox", detect.detectAndroidBrowser(UA.firefoxAndroid), "firefox");
+eq("Nhánh trình duyệt Android: Edge Chromium", detect.detectAndroidBrowser(UA.edgeAndroid), "chromium");
+eq("Nhánh trình duyệt Android: Chrome", detect.detectAndroidBrowser(UA.chromeAndroid), "chromium");
+eq("Hệ điều hành chủ của Zalo iOS", detect.detectInAppHostOs(UA.zaloIos, 5), "ios");
+eq("Hệ điều hành chủ của Zalo Android", detect.detectInAppHostOs(UA.zaloAndroid, 5), "android");
+
+// ---------------- 2. Luật hiển thị thanh trên cùng shouldShow (IT-1) ----------------
+const T0 = Date.UTC(2026, 11, 20, 10, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
 
 const baseInput = {
@@ -130,7 +148,7 @@ const baseInput = {
   standalone: false,
   pwaEnabled: true,
   hasInstallEvent: true,
-  visits: 2,
+  visits: 1,
   dismissedAt: null,
   installed: false,
   context: "default",
@@ -138,32 +156,37 @@ const baseInput = {
   now: T0,
 };
 
-eq("Hằng DISMISS_DAYS = 30", rules.DISMISS_DAYS, 30);
+eq("Hằng DISMISS_DAYS = 7", rules.DISMISS_DAYS, 7);
 
-// Lần mở (S4-AC1, S4-AC2, S4-AC3)
-eq("Lần mở 1 ở /: không hiện", rules.shouldShow({ ...baseInput, visits: 1 }), null);
-eq("Lần mở 2 ở /: hiện android_install", rules.shouldShow({ ...baseInput, visits: 2 }), "android_install");
-eq("Lần mở 5 ở /: hiện android_install", rules.shouldShow({ ...baseInput, visits: 5 }), "android_install");
+// Hiện ngay từ lần mở đầu tiên (IT-1-AC1)
+eq("Lần mở đầu tiên (visits = 1) ở /: hiện native_install", rules.shouldShow({ ...baseInput, visits: 1 }), "native_install");
+eq("visits = 0 (chưa kịp đếm) ở /: vẫn hiện native_install", rules.shouldShow({ ...baseInput, visits: 0 }), "native_install");
+eq("Lần mở thứ 5 ở /: hiện native_install", rules.shouldShow({ ...baseInput, visits: 5 }), "native_install");
 eq(
-  "Đơn đã thanh toán (order_paid) ở lần mở 1 trên /shop/orders/: vẫn hiện",
+  "Đơn đã thanh toán (order_paid) ở lần mở 1 trên /shop/orders/: hiện native_install",
   rules.shouldShow({ ...baseInput, visits: 1, context: "order_paid", pathname: "/shop/orders/" }),
-  "android_install"
+  "native_install"
 );
 eq("Ngữ cảnh off: không hiện", rules.shouldShow({ ...baseInput, context: "off" }), null);
 
-// Ẩn 30 ngày: ngày 29 ẩn, ngày 30/31 hiện lại (S4-AC5, S5-AC3, S6-AC3)
-eq("Vừa bấm Để sau: ẩn", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 }), null);
-eq("Ngày thứ 29: vẫn ẩn", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 29 * DAY }), null);
+// Ẩn 7 ngày sau khi bấm X (IT-1-AC2, IT-1-AC8)
+eq("Vừa bấm X: ẩn ngay", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 }), null);
+eq("Ngày thứ 6: vẫn ẩn", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 6 * DAY }), null);
 eq(
-  "Ngày thứ 29 ở trang order_paid: vẫn ẩn",
-  rules.shouldShow({ ...baseInput, context: "order_paid", pathname: "/shop/orders/", dismissedAt: T0, now: T0 + 29 * DAY }),
+  "Ngày thứ 6 ở trang order_paid: vẫn ẩn",
+  rules.shouldShow({ ...baseInput, context: "order_paid", pathname: "/shop/orders/", dismissedAt: T0, now: T0 + 6 * DAY }),
   null
 );
-eq("Sát mốc 30 ngày thiếu 1 giây: vẫn ẩn", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 30 * DAY - 1000 }), null);
-eq("Đúng đủ 30 ngày: hiện lại", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 30 * DAY }), "android_install");
-eq("Ngày thứ 31: hiện lại", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 31 * DAY }), "android_install");
+eq("Sát mốc 7 ngày thiếu 1 giây: vẫn ẩn", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 7 * DAY - 1000 }), null);
+eq("Đúng đủ 7 ngày: hiện lại", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 7 * DAY }), "native_install");
+eq("Ngày thứ 8: hiện lại", rules.shouldShow({ ...baseInput, dismissedAt: T0, now: T0 + 8 * DAY }), "native_install");
+eq(
+  "Khách cũ bấm Để sau cách đây 10 ngày (luật cũ 30 ngày): tính lại theo 7 ngày -> hiện lại (IT-1-AC8)",
+  rules.shouldShow({ ...baseInput, dismissedAt: T0 - 10 * DAY, now: T0 }),
+  "native_install"
+);
 
-// Cờ môi trường, standalone, đã cài, thanh đè đáy (S4-AC4, S4-AC7, S4-AC8, S5-AC5)
+// Cờ môi trường, standalone, đã cài (IT-1-AC3, IT-1-AC7)
 eq("Cờ PWA tắt (production mặc định): không hiện", rules.shouldShow({ ...baseInput, pwaEnabled: false }), null);
 eq(
   "Cờ PWA tắt ở order_paid: vẫn không hiện",
@@ -172,36 +195,128 @@ eq(
 );
 eq("Đang mở trong app standalone: không hiện", rules.shouldShow({ ...baseInput, standalone: true }), null);
 eq("Máy đã ghi cờ installed: không hiện", rules.shouldShow({ ...baseInput, installed: true }), null);
-eq("Đang có CartBar dính đáy (hasBottomOverlay): tạm ẩn", rules.shouldShow({ ...baseInput, pathname: "/shop/", hasBottomOverlay: true }), null);
 
-// Danh sách trang cho phép và trang cấm (S4-AC6, S5-AC7, S6-AC4)
-for (const allowed of ["/", "/shop/", "/shop", "/blog/", "/blog", "/about/", "/about", "/blog/?slug=recipe"]) {
-  eq(`Trang cho phép ${allowed}`, rules.shouldShow({ ...baseInput, pathname: allowed }), "android_install");
+// Trang cho phép (gồm cả trang món /shop/item/ và /pages/) & nơi cấm (IT-1-AC1, IT-1-AC6)
+for (const allowed of [
+  "/",
+  "/shop/",
+  "/shop",
+  "/shop/item/",
+  "/shop/item/?code=CA01",
+  "/blog/",
+  "/blog",
+  "/blog/?slug=recipe",
+  "/about/",
+  "/about",
+  "/pages/",
+  "/pages/?slug=terms",
+]) {
+  eq(`Trang được hiện ${allowed}`, rules.shouldShow({ ...baseInput, pathname: allowed }), "native_install");
 }
+
 for (const forbidden of [
   "/shop/cart/",
   "/shop/cart",
   "/shop/checkout/",
   "/shop/checkout",
   "/shop/orders/",
-  "/shop/orders/?code=SO26121201",
-  "/shop/item/",
-  "/shop/item/?code=CA01",
-  "/pages/",
-  "/pages/?slug=terms",
+  "/shop/orders/?code=SO26122001",
+  "/install-app/",
+  "/install-app",
 ]) {
-  eq(`Trang không cho phép ${forbidden}`, rules.shouldShow({ ...baseInput, pathname: forbidden }), null);
+  eq(`Nơi cấm hiện ${forbidden}`, rules.shouldShow({ ...baseInput, pathname: forbidden }), null);
 }
+eq(
+  "Chính trang /install-app/ luôn ẩn thanh kể cả khi truyền order_paid",
+  rules.shouldShow({ ...baseInput, pathname: "/install-app/", context: "order_paid" }),
+  null
+);
 
-// Theo từng nền tảng trình duyệt
-eq("Android không có beforeinstallprompt: không hiện", rules.shouldShow({ ...baseInput, platform: "android", hasInstallEvent: false }), null);
-eq("Safari iPhone: hiện ios_guide (không cần beforeinstallprompt)", rules.shouldShow({ ...baseInput, platform: "ios_safari", hasInstallEvent: false }), "ios_guide");
-eq("Chrome iPhone: hiện ios_open_safari", rules.shouldShow({ ...baseInput, platform: "ios_other", hasInstallEvent: false }), "ios_open_safari");
-eq("Zalo/Facebook: hiện in_app_hint (kể cả có sự kiện cài)", rules.shouldShow({ ...baseInput, platform: "in_app", hasInstallEvent: true }), "in_app_hint");
-eq("Máy tính: không hiện (kể cả có sự kiện cài)", rules.shouldShow({ ...baseInput, platform: "desktop", hasInstallEvent: true }), null);
-eq("Trình duyệt lạ: im lặng không hiện", rules.shouldShow({ ...baseInput, platform: "unknown", hasInstallEvent: false }), null);
+// Mọi trình duyệt điện thoại đều hiện thanh; không sự kiện cài -> guide_link mở /install-app/ (IT-1-AC1, IT-1-AC5, IT-1-AC7)
+eq(
+  "Android chưa có / không có beforeinstallprompt (Firefox, ẩn danh, vừa huỷ hộp cài): vẫn hiện guide_link",
+  rules.shouldShow({ ...baseInput, platform: "android", hasInstallEvent: false }),
+  "guide_link"
+);
+eq(
+  "Safari iPhone: hiện guide_link",
+  rules.shouldShow({ ...baseInput, platform: "ios_safari", hasInstallEvent: false }),
+  "guide_link"
+);
+eq(
+  "Chrome iPhone: hiện guide_link",
+  rules.shouldShow({ ...baseInput, platform: "ios_other", hasInstallEvent: false }),
+  "guide_link"
+);
+eq(
+  "Zalo/Facebook: hiện guide_link (kể cả có sự kiện cài giả trong WebView)",
+  rules.shouldShow({ ...baseInput, platform: "in_app", hasInstallEvent: true }),
+  "guide_link"
+);
+eq(
+  "Máy tính: không hiện (kể cả có sự kiện cài)",
+  rules.shouldShow({ ...baseInput, platform: "desktop", hasInstallEvent: true }),
+  null
+);
+eq(
+  "Chuỗi trình duyệt lạ: không hiện",
+  rules.shouldShow({ ...baseInput, platform: "unknown", hasInstallEvent: false }),
+  null
+);
 
-// ---------------- 3. Lưu trữ cờ kỹ thuật (installStorage.ts) ----------------
+// ---------------- 3. Chọn nhánh màn /install-app/ resolveInstallGuideBranch (IT-2) ----------------
+eq(
+  "IT-2-AC9 cờ PWA tắt -> pwa_disabled",
+  rules.resolveInstallGuideBranch({ pwaEnabled: false, standalone: false, platform: "ios_safari", hasInstallEvent: false }),
+  "pwa_disabled"
+);
+eq(
+  "IT-2-AC9 cờ PWA tắt thắng cả standalone -> pwa_disabled",
+  rules.resolveInstallGuideBranch({ pwaEnabled: false, standalone: true, platform: "android", hasInstallEvent: true }),
+  "pwa_disabled"
+);
+eq(
+  "IT-1-AC7 đang mở trong app đã cài (standalone) -> already_in_app",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: true, platform: "ios_safari", hasInstallEvent: false }),
+  "already_in_app"
+);
+eq(
+  "IT-2-AC1 Safari iPhone/iPad -> ios_safari",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "ios_safari", hasInstallEvent: false }),
+  "ios_safari"
+);
+eq(
+  "IT-2-AC2 Chrome/Cốc Cốc trên iPhone -> ios_other",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "ios_other", hasInstallEvent: false }),
+  "ios_other"
+);
+eq(
+  "IT-2-AC3/AC7 Zalo/Facebook/Messenger/Instagram -> in_app (kể cả có sự kiện cài)",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "in_app", hasInstallEvent: true }),
+  "in_app"
+);
+eq(
+  "IT-2-AC4 Android không có sự kiện cài (Firefox, trình duyệt lạ) -> android_manual",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "android", hasInstallEvent: false }),
+  "android_manual"
+);
+eq(
+  "IT-2-AC5 Chrome/Edge/Samsung Android có sự kiện cài -> android_native",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "android", hasInstallEvent: true }),
+  "android_native"
+);
+eq(
+  "IT-2-AC6 Máy tính -> desktop (kể cả có sự kiện cài)",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "desktop", hasInstallEvent: true }),
+  "desktop"
+);
+eq(
+  "Chuỗi lạ mở /install-app/ -> desktop",
+  rules.resolveInstallGuideBranch({ pwaEnabled: true, standalone: false, platform: "unknown", hasInstallEvent: false }),
+  "desktop"
+);
+
+// ---------------- 4. Lưu trữ cờ kỹ thuật (installStorage.ts) ----------------
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));
   return {
@@ -227,7 +342,7 @@ const session2 = createMemoryStorage();
 eq("Phiên 2 mới -> visits = 2", storage.recordVisitOnce(local, session2).visits, 2);
 
 const afterDismiss = storage.recordPromptDismissed(T0, local);
-eq("Ghi mốc Để sau", afterDismiss, { visits: 2, dismissed_at: T0, installed: false });
+eq("Ghi mốc bấm X ẩn 7 ngày", afterDismiss, { visits: 2, dismissed_at: T0, installed: false });
 
 const afterInstall = storage.recordPromptInstalled(local);
 eq("Ghi cờ đã cài", afterInstall, { visits: 2, dismissed_at: T0, installed: true });

@@ -2,32 +2,32 @@
 
 ```mermaid
 flowchart TD
-  A["Khách mở trang Shop"] --> B{"Bật cờ cài app, chưa cài, ngoài 30 ngày ẩn?"}
-  B -- "không" --> Z["Không hiện gợi ý"]
-  B -- "có" --> C{"Đủ điều kiện trang và số lần mở?"}
-  C -- "chưa đủ" --> Z
-  C -- "đủ (từ lần mở thứ 2 hoặc đơn đã trả xong)" --> D{"Đang mở ở trình duyệt nào?"}
-  D -- "Zalo, Facebook, Messenger" --> E["Hiện dòng nhắc mở bằng trình duyệt"]
-  D -- "Chrome Android có sự kiện cài" --> F["Hiện thanh dưới: Để sau và Cài"]
-  D -- "Safari trên iPhone hoặc iPad" --> G["Hiện thanh dưới: Để sau và Xem cách"]
-  D -- "Trình duyệt khác trên iPhone" --> H["Hiện dòng nhắc mở bằng Safari"]
-  D -- "Máy tính hoặc trình duyệt lạ" --> Z
-  G -- "Bấm Xem cách" --> I["Tấm trượt 3 bước thêm vào màn hình chính"]
+  A["Khách mở Shop trên điện thoại"] --> B{"Cờ cài bật, chưa cài, ngoài 7 ngày ẩn và không ở trang cấm?"}
+  B -- "không" --> Z["Không hiện thanh"]
+  B -- "có" --> T["Thanh mỏng trên cùng: Cài app Cá Về, nút Cài và nút X"]
+  T -- "bấm X" --> X["Ẩn ngay trong 7 ngày, đưa tiêu điểm về nội dung chính"]
+  T -- "bấm Cài" --> C{"Trình duyệt Android có sự kiện cài?"}
+  C -- "có" --> P["Mở hộp cài của máy"]
+  P -- "đồng ý" --> OK["Ghi cờ đã cài, ẩn thanh"]
+  P -- "huỷ" --> KEEP["Giữ thanh; bấm lại không còn sự kiện thì mở màn hướng dẫn"]
+  C -- "không (Safari, Chrome iPhone, Zalo, Firefox...)" --> G["Điều hướng tới màn /install-app/"]
+  G --> M["Hiện hướng dẫn đúng trình duyệt đang dùng"]
 ```
 
-Gợi ý khách thêm Shop Cá Về vào màn hình chính điện thoại (`shop-install-app` S4, S5, S6 — `BR-BH-32`, `BR-BH-34`,
-`doc/features/2026-12-12-shop-install-app/02a-ux-flow.md` và `02b-tech-design.md` §5).
+Thanh mỏng gợi ý cài app Cá Về trên cùng trang Shop và màn hướng dẫn cài `/install-app/`
+(`doc/features/2026-12-20-shop-install-topbar/02-stories.md` — IT-1, IT-2; quyết định `doc/decisions.md` mục 2026-12-20).
 
 ## Nội dung
 
-- `browserDetect.ts` — `detectPlatform(ua, maxTouchPoints)`: phân loại `in_app` (Zalo/Facebook/Messenger/Instagram, ưu tiên xét trước), `ios_safari`, `ios_other`, `android`, `desktop`, `unknown`.
-- `promptRules.ts` — `shouldShow(input)`: luật hiển thị theo cờ môi trường `PWA_ENABLED`, chế độ `standalone`, trạng thái đã cài, thời gian ẩn `DISMISS_DAYS = 30`, ngữ cảnh trang (`"default" | "order_paid" | "off"`), và danh sách trang cho phép `ALLOWED_PATHS = ["/", "/shop/", "/blog/", "/about/"]`.
-- `installStorage.ts` — đọc/ghi cờ kỹ thuật `shop_install_prompt_v1` (`localStorage`: `visits`, `dismissed_at`, `installed`) và `shop_install_visit_v1` (`sessionStorage`: đếm mỗi phiên 1 lần).
-- `installEvent.ts` — bắt `beforeinstallprompt` và `appinstalled` ở cấp module ngay khi gói JS của `ShopFrame` nạp; gọi `prompt()` khi khách bấm `"Cài"`.
-- `InstallPrompt.tsx` (+ `.module.css`) — thanh gợi ý dưới đáy (trên `BottomNav`), không hộp giữa màn, không cướp tiêu điểm, tự báo chiều cao để khung trang cộng đệm đáy và dời `ZaloFloatingButton` / `Toast`.
-- `IosInstallGuide.tsx` (+ `.module.css`) — hướng dẫn 3 bước trên Safari iPhone/iPad tái dùng `BottomSheet`, minh hoạ bằng SVG nội bộ, có nút đóng `44×44` ở cả màn `< 768 px`, nút `"Đã thêm"` và `"Để sau"`.
+- `browserDetect.ts` — `detectPlatform(ua, maxTouchPoints)` phân loại `in_app` (Zalo/Facebook/Messenger/Instagram, ưu tiên xét trước), `ios_safari`, `ios_other`, `android`, `desktop`, `unknown`; kèm `detectAndroidBrowser` (Samsung/Firefox/Chromium) và `detectInAppHostOs` (iOS/Android).
+- `promptRules.ts` — `shouldShow(input)` áp dụng luật hiện thanh trên cùng từ lần mở đầu tiên trên mọi trình duyệt điện thoại, ẩn `DISMISS_DAYS = 7` ngày sau khi bấm nút X, chặn nơi cấm `FORBIDDEN_PATHS = ["/shop/cart/", "/shop/checkout/", "/shop/orders/", "/install-app/"]` (riêng đơn đã thanh toán truyền `context = "order_paid"`), ẩn trên máy tính / app đã cài / khi tắt cờ `PWA_ENABLED`; `resolveInstallGuideBranch(input)` chọn nhánh hiển thị cho màn `/install-app/`.
+- `installStorage.ts` — đọc/ghi cờ kỹ thuật `shop_install_prompt_v1` (`localStorage`: `visits`, `dismissed_at`, `installed`) và `shop_install_visit_v1` (`sessionStorage`).
+- `installEvent.ts` — bắt `beforeinstallprompt` và `appinstalled` ở cấp module; gọi `prompt()` khi khách bấm `"Cài"` hoặc `"Cài app Cá Về"`.
+- `InstallPrompt.tsx` (+ `.module.css`) — thanh mỏng nằm trên cùng (phía trên `ShopHeader` trong `ShopFrame`), vùng `role="region"` nhãn `"Gợi ý cài app"`, nút `"Cài"` và nút đóng X `44×44` nhãn `"Đóng gợi ý cài app"`.
+- `IosInstallGuide.tsx` (+ `.module.css`) — danh sách 3 bước thêm vào màn hình chính trên Safari iPhone/iPad bằng minh hoạ SVG nội bộ (`IosShareGraphic`, `PlusSquareGraphic`, `AddPillGraphic`) và `AndroidMenuSteps` cho hướng dẫn menu `⋮` trên Android.
+- `InstallAppScreen.tsx` (+ `.module.css`) — màn hướng dẫn `/install-app/` nhận diện trình duyệt ở máy khách (IT-2-AC1…AC9, IT-1-AC7).
 
 ## Quy tắc
 
 - Tuyệt đối không lưu tên, SĐT, địa chỉ, mã đơn vào `localStorage`/`sessionStorage` (bất biến 9).
-- Không gửi bất kỳ yêu cầu mạng nào khi hiện hoặc tắt dải gợi ý; không dùng thư viện hay ảnh bên thứ ba.
+- Không gửi bất kỳ yêu cầu mạng nào khi hiện hoặc đóng thanh gợi ý; không thêm thư viện hay ảnh bên thứ ba.

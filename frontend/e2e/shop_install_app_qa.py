@@ -5,7 +5,7 @@ Khác `shop_install_app.py` (bài của dev): ở đây QA tự nghĩ ca NGOÀI 
 (iPhone / Pixel, UA thật), giả lập chế độ standalone bằng CDP `Emulation.setEmulatedMedia display-mode` (không vá matchMedia),
 và đo ĐÚNG số trong DB (số đơn, `checkout_attempts`) sau mỗi ca S7.
 
-Nhóm A  S4/S5/S6/S1-AC7 trên thiết bị giả lập, ảnh 360 + 1280.
+Nhóm A  IT-1 / IT-2 / S1-AC7 trên thiết bị giả lập, ảnh 360 + 1280.
 Nhóm B  S7 chống trả hai lần: ≥ 4 ca ngoài đường thuận (+ DB không tăng đơn, không mở cổng lần 2 khi chưa hỏi chắc, không lộ PII).
 Nhóm C  Quét dữ liệu cá nhân: Cache Storage, localStorage, URL, console sau toàn bộ luồng.
 Dữ liệu cá nhân 100% giả. Ảnh lưu `frontend/e2e/shots/install-app-qa/` (đã gitignore).
@@ -87,142 +87,145 @@ def dialog_text(page):
     return d.inner_text() if d.count() else ""
 
 
-# ============================================================================ A. Thiết bị giả lập
+# ============================================================================ A. Thiết bị giả lập (IT-1, IT-2, S1-AC7)
 def group_a(p, browser):
     pixel = p.devices["Pixel 7"]
     iphone = p.devices["iPhone 13"]
     base = dict(device_scale_factor=1)
 
-    # A1 Android Chrome (Pixel 7 UA) 360: lần 1 ẩn, lần 2 hiện, Để sau ẩn, đơn đã trả hiện, giỏ ẩn
+    # A1 Android Chrome (Pixel 7 UA) 360: hiện ngay lần mở đầu ở trên cùng, huỷ hộp cài giữ thanh, bấm X ẩn 7 ngày
     for width in (360, 1280):
         ctx = browser.new_context(**{**pixel, "viewport": VP[width], **base})
         page = ctx.new_page()
         watch = PageWatch(page)
         goto(page, "/", 500)
         fire = lambda: page.evaluate("""() => { const ev = new Event("beforeinstallprompt", {cancelable:true}); ev.prompt=()=>Promise.resolve(); ev.userChoice=Promise.resolve({outcome:"dismissed"}); window.dispatchEvent(ev); }""")
-        fire(); page.wait_for_timeout(200)
-        first = page.get_by_text("Thêm Cá Về vào màn hình chính").locator("visible=true").count()
-        page.evaluate("() => sessionStorage.clear()")
-        goto(page, "/", 500); fire(); page.wait_for_timeout(300)
-        second = page.get_by_text("Thêm Cá Về vào màn hình chính").locator("visible=true").count()
-        shot(page, "s4-android-prompt", width)
-        # desktop 1280 không phải Android: UA vẫn là Pixel nhưng có sự kiện → chấp nhận hiện; ta chỉ kiểm 360
+        fire(); page.wait_for_timeout(250)
+        bar_visible = page.locator("[data-testid='install-prompt']:visible").count()
+        shot(page, "it1-android-topbar", width)
         if width == 360:
-            R.ok(f"S4-AC2 [{width}] Pixel 7 lần mở đầu: không hiện dải", first == 0, first)
-            R.ok(f"S4-AC1 [{width}] Pixel 7 lần mở thứ 2: hiện dải + 'Cài' + 'Để sau', không cuộn ngang",
-                 second >= 1 and page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() >= 1
-                 and page.get_by_role("button", name="Để sau").locator("visible=true").count() >= 1 and no_hscroll(page, width), second)
-            # không che nút mua ở /shop/ (có thanh giỏ dính đáy)
-            goto(page, "/shop/", 500); fire(); page.wait_for_timeout(300)
-            overlap = page.evaluate("""() => {
-              const bar=[...document.querySelectorAll('*')].find(e=>/Thêm Cá Về vào màn hình chính/.test(e.textContent)&&e.children.length<3&&e.offsetParent);
-              const btns=[...document.querySelectorAll('button')].filter(b=>/Thêm vào giỏ|Mua/.test(b.textContent)&&b.offsetParent);
-              if(!bar) return {bar:false};
-              const r=bar.getBoundingClientRect();
-              return {bar:true, overlap: btns.some(b=>{const q=b.getBoundingClientRect(); return q.bottom>r.top&&q.top<r.bottom&&q.right>r.left&&q.left<r.right;})};}""")
-            R.ok(f"S4-AC1 [{width}] dải gợi ý ở /shop/ không đè lên nút mua/thêm giỏ", not overlap.get("overlap"), overlap)
-            shot(page, "s4-android-shop", width)
-            page.get_by_role("button", name="Để sau").locator("visible=true").first.click() if page.get_by_role("button", name="Để sau").locator("visible=true").count() else None
+            R.ok("IT-1-AC1 [360] Pixel 7 lần mở đầu: hiện thanh trên cùng + nút 'Cài' + nút X 'Đóng gợi ý cài app', không cuộn ngang",
+                 bar_visible == 1
+                 and "Cài app Cá Về để lần sau đặt nhanh" in page.locator("[data-testid='install-prompt']").inner_text()
+                 and page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count() == 1
+                 and page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").count() == 1
+                 and no_hscroll(page, width), bar_visible)
+            # Thanh nằm trên ShopHeader, không che logo/giỏ/ô tìm kiếm và không đè nút mua ở /shop/ hay trang món
+            for check_path in ("/", "/shop/", "/shop/item/?code=CA-THU"):
+                goto(page, check_path, 500); fire(); page.wait_for_timeout(200)
+                pos = page.evaluate("""() => {
+                  const bar = document.querySelector("[data-testid='install-prompt']");
+                  const hdr = document.querySelector("header");
+                  if (!bar || !hdr) return {ok: false};
+                  const br = bar.getBoundingClientRect();
+                  const hr = hdr.getBoundingClientRect();
+                  return {ok: br.bottom <= hr.top + 1, barBottom: br.bottom, hdrTop: hr.top};
+                }""")
+                R.ok(f"IT-1-AC1 [360] thanh trên cùng ở `{check_path}` nằm trên ShopHeader, không che header", pos.get("ok"), pos)
+            shot(page, "it1-android-shop", width)
+            # Bấm Cài rồi huỷ -> thanh vẫn còn; bấm X -> ẩn ngay, localStorage chỉ cờ kỹ thuật, 0 request mạng
+            page.get_by_role("button", name="Cài", exact=True).locator("visible=true").first.click()
+            page.wait_for_timeout(250)
+            R.ok("IT-1-AC4 [360] bấm 'Cài' rồi huỷ ở hộp của máy: thanh vẫn còn hiện",
+                 page.locator("[data-testid='install-prompt']:visible").count() == 1)
+            reqs_before_close = len(watch.requests)
+            page.get_by_role("button", name="Đóng gợi ý cài app").locator("visible=true").first.click()
+            page.wait_for_timeout(250)
             ls = page.evaluate("() => Object.entries(localStorage).filter(([k]) => /install/.test(k))")
-            R.ok(f"S4-AC9 [{width}] sau 'Để sau': localStorage chỉ có cờ kỹ thuật (visits, dismissed_at, installed), không PII",
-                 all(not contains_pii(v) for _, v in ls) and all(set(json.loads(v)) <= {"visits", "dismissed_at", "installed"} for _, v in ls), ls)
-            reqs_after = [r for r in watch.requests if "install" in r[1].lower()]
-            R.ok(f"S4-AC9 [{width}] không có yêu cầu mạng nào phát sinh từ dải gợi ý", not reqs_after, reqs_after)
+            R.ok("IT-1-AC9 [360] sau khi bấm X: localStorage chỉ có cờ kỹ thuật (visits, dismissed_at, installed), không PII",
+                 page.locator("[data-testid='install-prompt']:visible").count() == 0
+                 and all(not contains_pii(v) for _, v in ls)
+                 and all(set(json.loads(v)) <= {"visits", "dismissed_at", "installed"} for _, v in ls), ls)
+            reqs_after = watch.requests[reqs_before_close:]
+            R.ok("IT-1-AC9 [360] bấm X không phát sinh yêu cầu mạng nào", not reqs_after, reqs_after)
         ctx.close()
 
-    # A2 Android + standalone THẬT (CDP display-mode): không bao giờ hiện dải
+    # A2 Android + standalone: không bao giờ hiện thanh; mở /install-app/ báo "Bạn đang dùng app Cá Về rồi"
     ctx = browser.new_context(**{**pixel, "viewport": VP[360]})
     page = ctx.new_page()
     standalone_on(page)
-    page.add_init_script("localStorage.setItem('shop_install_prompt_v1', JSON.stringify({visits: 5, dismissed_at: null, installed: false}))")
     goto(page, "/", 500)
     page.evaluate("""() => { const ev = new Event("beforeinstallprompt", {cancelable:true}); ev.prompt=()=>Promise.resolve(); ev.userChoice=Promise.resolve({outcome:"accepted"}); window.dispatchEvent(ev); }""")
     page.wait_for_timeout(300)
     is_sa = page.evaluate("() => matchMedia('(display-mode: standalone)').matches")
-    R.ok("S4-AC7/S1-AC4 [360] standalone (CDP display-mode thật): matchMedia đúng và KHÔNG bao giờ hiện dải 'Cài' dù visits=5 + có sự kiện cài",
-         is_sa and page.get_by_text("Thêm Cá Về vào màn hình chính").locator("visible=true").count() == 0, is_sa)
+    R.ok("IT-1-AC7/S1-AC4 [360] standalone: matchMedia đúng và KHÔNG bao giờ hiện thanh 'Cài' dù có sự kiện cài",
+         is_sa and page.locator("[data-testid='install-prompt']:visible").count() == 0, is_sa)
     shot(page, "s1-standalone-home", 360)
     R.ok("S1-AC4 [360] standalone: trang chủ hiện danh mục/giá như web (có giá dạng 1.234đ), không màn đăng nhập",
          bool(re.search(r"\d{1,3}(\.\d{3})+\s?[đ₫]", page.inner_text("body"))) and "Đăng nhập" not in page.inner_text("main") if page.locator("main").count() else True)
+    goto(page, "/install-app/", 500)
+    R.ok("IT-1-AC7 [360] standalone mở `/install-app/`: báo 'Bạn đang dùng app Cá Về rồi'",
+         "Bạn đang dùng app Cá Về rồi" in page.inner_text("main"))
     ctx.close()
 
-    # A3 iPhone Safari (iPhone 13 UA): hướng dẫn 3 bước
+    # A3 iPhone Safari (iPhone 13 UA): lần 1 hiện thanh, bấm "Cài" mở /install-app/ có hướng dẫn 3 bước SVG
     for width in (360, 1280):
         ctx = browser.new_context(**{**iphone, "viewport": VP[width] if width == 360 else {"width": 1280, "height": 900}, "is_mobile": width == 360, "has_touch": width == 360})
         page = ctx.new_page()
-        goto(page, "/", 400)
-        page.evaluate("() => sessionStorage.clear()")
         goto(page, "/", 600)
-        shot(page, "s5-ios-bar", width)
+        shot(page, "it1-ios-topbar", width)
         if width == 360:
-            bar = page.get_by_text("Thêm Cá Về vào màn hình chính").locator("visible=true").count()
-            R.ok("S5-AC1 [360] iPhone Safari lần mở thứ 2: hiện dải + 'Xem cách' + 'Để sau'",
-                 bar >= 1 and page.get_by_role("button", name="Xem cách").count() >= 1, bar)
-            page.get_by_role("button", name="Xem cách").first.click()
+            R.ok("IT-1-AC1/AC5 [360] iPhone Safari lần mở đầu: hiện thanh trên cùng có nút 'Cài'",
+                 page.locator("[data-testid='install-prompt']:visible").count() == 1
+                 and page.get_by_role("button", name="Cài", exact=True).count() == 1)
+            page.get_by_role("button", name="Cài", exact=True).first.click()
+            page.wait_for_url(re.compile(r"/install-app/?$"), timeout=10000)
             page.wait_for_timeout(400)
-            dlg = page.locator("[role=dialog]")
-            txt = dlg.inner_text() if dlg.count() else ""
-            R.ok("S5-AC2 [360] hướng dẫn 3 bước: Chia sẻ → 'Thêm vào MH chính' → 'Thêm', có 'Đã thêm', vừa màn, có nhãn trợ năng",
-                 dlg.count() == 1 and "Chia sẻ" in txt and "Thêm vào MH chính" in txt and "Đã thêm" in txt and no_hscroll(page, width)
-                 and bool(dlg.get_attribute("aria-label") or dlg.get_attribute("aria-labelledby")), txt[:200])
-            shot(page, "s5-ios-guide", width)
-            page.keyboard.press("Escape"); page.wait_for_timeout(500)
-            R.ok("S5-AC2 [360] Escape đóng hướng dẫn", page.locator("[role=dialog]").count() == 0)
-            page.get_by_role("button", name="Xem cách").first.click(); page.wait_for_timeout(200)
-            page.get_by_role("button", name="Đã thêm").first.click(); page.wait_for_timeout(300)
-            st = page.evaluate("() => JSON.parse(localStorage.getItem('shop_install_prompt_v1') || '{}')")
-            R.ok("S5-AC3 [360] 'Đã thêm' → ẩn gợi ý, ghi dismissed_at (30 ngày) hoặc installed", bool(st.get("dismissed_at") or st.get("installed")), st)
+            txt = page.inner_text("main")
+            R.ok("IT-2-AC1 [360] `/install-app/` trên Safari iPhone: hướng dẫn 3 bước SVG (Chia sẻ → 'Thêm vào MH chính' → 'Thêm'), nút 'Về trang chủ', vừa màn",
+                 page.locator("[data-testid='ios-install-guide'] svg").count() >= 3
+                 and "Chia sẻ" in txt and "Thêm vào MH chính" in txt and "Thêm" in txt
+                 and page.get_by_role("link", name="Về trang chủ").count() == 1
+                 and no_hscroll(page, width), txt[:200])
+            shot(page, "it2-ios-guide", width)
             # nơi cấm: giỏ/checkout
-            page.evaluate("() => localStorage.setItem('shop_install_prompt_v1', JSON.stringify({visits: 5, dismissed_at: null, installed: false}))")
             seen = []
             for path in ("/shop/cart/", "/shop/checkout/"):
                 goto(page, path, 500)
-                if page.get_by_text("Thêm Cá Về vào màn hình chính").locator("visible=true").count():
+                if page.locator("[data-testid='install-prompt']:visible").count():
                     seen.append(path)
-            R.ok("S5-AC7 [360] iPhone ở giỏ/checkout: không hiện gợi ý", not seen, seen)
+            R.ok("IT-1-AC6 [360] iPhone ở giỏ/checkout: không hiện thanh gợi ý", not seen, seen)
         ctx.close()
 
-    # A4 iPhone Chrome (CriOS) → nhắc mở bằng Safari; Zalo/Facebook → nhắc mở trình duyệt; UA lạ → im lặng
+    # A4 Các trình duyệt khác mở /install-app/: Chrome iPhone, Zalo, Facebook, Messenger, Firefox Android
     UAS = {
         "ios_chrome": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/125.0.6422.80 Mobile/15E148 Safari/604.1", "Mở bằng Safari để thêm Cá Về vào màn hình chính"),
-        "zalo": (pixel["user_agent"] + " Zalo/24.05.01", "Mở bằng trình duyệt để thêm Cá Về vào màn hình chính"),
-        "facebook": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/460.0.0.0;]", "Mở bằng trình duyệt để thêm Cá Về vào màn hình chính"),
-        "messenger": (pixel["user_agent"] + " [FB_IAB/MESSENGER;FBAV/450.0.0.0]", "Mở bằng trình duyệt để thêm Cá Về vào màn hình chính"),
-        "unknown": (pixel["user_agent"] + " UnknownEmbeddedReader/1.0", None),
+        "zalo": (pixel["user_agent"] + " Zalo/24.05.01", "Mở bằng trình duyệt"),
+        "facebook": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/460.0.0.0;]", "Mở bằng trình duyệt"),
+        "messenger": (pixel["user_agent"] + " [FB_IAB/MESSENGER;FBAV/450.0.0.0]", "Mở bằng trình duyệt"),
+        "firefox_android": ("Mozilla/5.0 (Android 14; Mobile; rv:127.0) Gecko/127.0 Firefox/127.0", "Thêm vào màn hình chính"),
     }
     for name, (ua, expect) in UAS.items():
         ctx = browser.new_context(viewport=VP[360], user_agent=ua, is_mobile=True, has_touch=True)
         page = ctx.new_page()
-        page.add_init_script("localStorage.setItem('shop_install_prompt_v1', JSON.stringify({visits: 5, dismissed_at: null, installed: false}))")
-        goto(page, "/", 600)
-        txt = page.inner_text("body")
-        shown_cai = page.get_by_role("button", name="Cài", exact=True).locator("visible=true").count()
-        if expect:
-            R.ok(f"S5-AC4/S6-AC1 [360] {name}: có dòng '{expect}', KHÔNG có nút 'Cài'", expect in txt and shown_cai == 0, txt[:120])
-            shot(page, f"s6-{name}", 360)
-        else:
-            R.ok(f"S6-AC2 [360] {name}: nhận không ra → không dòng nhắc nào (thà thiếu còn hơn sai)",
-                 "Mở bằng" not in txt and "Thêm Cá Về vào màn hình chính" not in txt and shown_cai == 0, txt[:120])
-        if expect and name == "zalo":
-            # S6-AC4: vẫn mua được trong Zalo: thêm giỏ + không dòng nhắc ở giỏ/checkout
+        goto(page, "/install-app/", 600)
+        txt = page.inner_text("main")
+        R.ok(f"IT-2 [360] `/install-app/` trên {name}: hiện hướng dẫn '{expect}', không cuộn ngang",
+             expect in txt and no_hscroll(page, 360), txt[:180])
+        shot(page, f"it2-{name}", 360)
+        if name == "zalo":
             add_to_cart(page, "CA-THU")
             seen = []
             for path in ("/shop/cart/", "/shop/checkout/"):
                 goto(page, path, 500)
-                if "Mở bằng trình duyệt để thêm" in page.inner_text("body"):
+                if page.locator("[data-testid='install-prompt']:visible").count():
                     seen.append(path)
-            R.ok("S6-AC4 [360] Zalo: thêm giỏ được; giỏ/checkout không hiện dòng nhắc", not seen and "CA-THU" in page.evaluate("() => JSON.stringify(Object.entries(localStorage))") or not seen, seen)
+            R.ok("IT-1-AC6 [360] Zalo: vẫn thêm giỏ được; giỏ/checkout không hiện thanh cài", not seen, seen)
         ctx.close()
 
-    # A5 máy tính (Chrome desktop, có sự kiện cài): không hiện
+    # A5 máy tính (Chrome desktop, có sự kiện cài): `/` không hiện thanh; `/install-app/` nhắc mở trên điện thoại
     ctx = browser.new_context(viewport=VP[1280])
     page = ctx.new_page()
-    page.add_init_script("localStorage.setItem('shop_install_prompt_v1', JSON.stringify({visits: 5, dismissed_at: null, installed: false}))")
     goto(page, "/", 500)
     page.evaluate("""() => { const ev = new Event("beforeinstallprompt", {cancelable:true}); ev.prompt=()=>Promise.resolve(); ev.userChoice=Promise.resolve({outcome:"dismissed"}); window.dispatchEvent(ev); }""")
     page.wait_for_timeout(300)
-    R.ok("S4-AC7 [1280] máy tính: không bao giờ hiện dải cài dù có sự kiện cài", page.get_by_text("Thêm Cá Về vào màn hình chính").locator("visible=true").count() == 0)
-    shot(page, "s4-desktop-home", 1280)
+    R.ok("IT-1-AC7 [1280] máy tính: không bao giờ hiện thanh cài dù có sự kiện cài",
+         page.locator("[data-testid='install-prompt']:visible").count() == 0)
+    shot(page, "it1-desktop-home", 1280)
+    goto(page, "/install-app/", 500)
+    R.ok("IT-2-AC6 [1280] máy tính mở `/install-app/`: hiện 'Mở trang này trên điện thoại để cài app Cá Về'",
+         "Mở trang này trên điện thoại để cài app Cá Về" in page.inner_text("main"))
+    shot(page, "it2-desktop-guide", 1280)
     ctx.close()
 
     # A6 S1-AC7: ERP không có PWA

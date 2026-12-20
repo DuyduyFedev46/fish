@@ -1,37 +1,16 @@
 .bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  z-index: var(--z-bottom-bar);
-  border-top: 1px solid var(--border);
-  background-color: var(--surface);
-  box-shadow: var(--shadow-bar);
-  animation: prompt-slide-up var(--dur-sheet) var(--ease-drawer);
-}
-
-.withBottomNav {
-  bottom: calc(var(--h-bottom-nav) + env(safe-area-inset-bottom));
-  padding: var(--space-3) var(--space-4);
-}
-
-.withoutBottomNav {
-  bottom: 0;
-  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  width: 100%;
+  border-bottom: 1px solid var(--accent-border);
+  background-color: var(--surface-tint);
 }
 
 .inner {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: var(--space-2);
   max-width: var(--container-max);
   margin: 0 auto;
-}
-
-.info {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  min-width: 0;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
 }
 
 .appMark {
@@ -39,10 +18,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background-color: var(--brand-deep);
   color: var(--on-accent);
   box-shadow: var(--shadow-xs);
@@ -52,46 +31,27 @@
 
 .appMarkImg {
   display: block;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   object-fit: cover;
 }
 
 .appMarkText {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
-.copy {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
 .mainLine {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  text-wrap: pretty;
-}
-
-.mainLineStrong {
-  font-weight: 600;
-}
-
-.subLine {
-  margin: 0;
-  color: var(--ink-2);
   font-size: 13px;
-  font-weight: 400;
-  line-height: 1.4;
+  font-weight: 500;
+  line-height: 1.35;
   text-wrap: pretty;
 }
 
@@ -99,52 +59,31 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
+  gap: 2px;
 }
 
 .installBtn {
-  min-width: 84px;
-  padding-inline: var(--space-5);
+  min-width: 56px;
+  padding-inline: 14px;
 }
 
-/* Màn rộng từ 480 px trở lên: gộp thành 1 hàng ngang gọn gàng (02a §3.2). */
 @media (min-width: 480px) {
   .inner {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
+    gap: var(--space-3);
+    padding-inline: var(--space-4) var(--space-2);
   }
 
-  .info {
-    align-items: center;
+  .mainLine {
+    font-size: 14px;
+  }
+
+  .actions {
+    gap: var(--space-1);
   }
 }
 
-/* Từ 768 px (ví dụ iPad): BottomNav đã ẩn nên thanh gợi ý luôn hạ sát đáy màn hình. */
 @media (min-width: 768px) {
-  .withBottomNav {
-    bottom: 0;
-    padding: var(--space-3) var(--space-6) calc(var(--space-3) + env(safe-area-inset-bottom));
-  }
-
-  .withoutBottomNav {
-    padding-inline: var(--space-6);
-  }
-}
-
-@keyframes prompt-slide-up {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bar {
-    animation: none;
+  .inner {
+    padding-inline: var(--space-6) var(--space-3);
   }
 }
