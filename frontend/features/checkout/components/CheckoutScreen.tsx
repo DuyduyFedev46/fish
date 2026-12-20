@@ -1,15 +1,24 @@
 "use client";
 
-// Màn đặt hàng `/shop/checkout/` (SHOP-3-03, 3-04, 3-05): form nhận hàng, bản đồ, gửi đơn. Luồng/câu chữ: 02a mục 4–6;
-// màn mẫu Checkout, C1b, C1c, C2, C3, C4, C5, X2, X3, X4. Dữ liệu cá nhân (tên, SĐT, địa chỉ) chỉ nằm trong state của form:
-// không localStorage, không URL, không console.
+// Màn đặt hàng `/shop/checkout/` (SHOP-3-03, 3-04, 3-05, RC-1): form nhận hàng, tìm địa chỉ, gửi đơn. Luồng/câu chữ: 02a mục 4–6;
+// màn mẫu Checkout, C1b, C1c, C2, C3, C4, C5, X2, X3, X4. Dữ liệu cá nhân (tên, SĐT, địa chỉ) không bao giờ đưa lên URL,
+// console, sessionStorage hay Cache Storage; ngoại lệ có đồng ý (RC-1, decisions 2026-12-20): chỉ khi khách chủ động tick ô nhớ
+// trên máy và tạo đơn thành công mới lưu tối đa 3 người nhận vào đúng một khoá localStorage `shop_saved_recipients_v1`.
 
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { orderLimitMessage } from "../orderLimitError";
-import { ApiError, USE_MOCK, checkVoucher, createOrder, getCatalog, startCheckoutSession } from "@/lib/api";
+import {
+  ApiError,
+  USE_MOCK,
+  checkVoucher,
+  createOrder,
+  getAdministrativeUnits,
+  getCatalog,
+  startCheckoutSession,
+} from "@/lib/api";
 import { formatPriceVnd } from "@/lib/format";
 import { parseQtyRule, qtyToApiString, formatQty } from "@/lib/quantity";
 import { contactTarget } from "@/components/shopLinks";
@@ -29,6 +38,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import FormErrorSummary from "@/components/ui/FormErrorSummary";
 import Skeleton from "@/components/ui/Skeleton";
 import TextField from "@/components/ui/TextField";
+import { useToast } from "@/components/ui/Toast";
 import { focusSoon } from "@/components/ui/focusSoon";
 import { useVoucher } from "@/features/cart/useVoucher";
 import { clearVoucherCode, readVoucherCode } from "@/features/cart/voucherStorage";
@@ -48,11 +58,23 @@ import {
   selectProvince,
   selectScheme,
   selectWard,
+  validPhone,
   validateForm,
   type AddressSelection,
   type FormErrors,
   type FormField,
 } from "../formRules";
+import {
+  REMEMBER_RECIPIENT_COPY,
+  REMEMBER_RECIPIENT_DEFAULT,
+  clearSavedRecipients,
+  findSavedRecipientByPhone,
+  readSavedRecipients,
+  removeSavedRecipientByPhone,
+  saveRecipient,
+  verifySavedRecipientAddress,
+  type SavedRecipient,
+} from "../savedRecipients";
 import AddressField from "./AddressField";
 import AddressSearchSheet, { type AddressSearchConfirmResult } from "./AddressSearchSheet";
 import PaymentChoice from "./PaymentChoice";
@@ -108,12 +130,18 @@ function focusAddressEnd() {
 function CheckoutForm() {
   const router = useRouter();
   const cart = useCart();
+  const toast = useToast();
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  // Địa chỉ có cấu trúc (STA-02): chỉ trong state, không storage/URL/console.
+  // Địa chỉ có cấu trúc (STA-02): không đưa lên URL/console; chỉ lưu vào `shop_saved_recipients_v1` khi khách tick đồng ý (RC-1).
   const [selection, setSelection] = useState<AddressSelection>(INITIAL_SELECTION);
   const [street, setStreet] = useState("");
+  const [rememberRecipient, setRememberRecipient] = useState<boolean>(REMEMBER_RECIPIENT_DEFAULT);
+  const [prefilledFromSaved, setPrefilledFromSaved] = useState(false);
+  const savedRecipientsRef = useRef<SavedRecipient[]>([]);
+  const addressVerifyTicketRef = useRef(0);
+  const mountedRef = useRef(true);
   const [consent, setConsent] = useState(false); // KHÔNG tick sẵn (BR-BH-17)
   const [errors, setErrors] = useState<FormErrors>({});
   const [summaryToken, setSummaryToken] = useState(0);
@@ -226,6 +254,92 @@ function CheckoutForm() {
     });
   }, []);
 
+  /**
+   * Điền người nhận đã lưu lên form (RC-1-AC3, AC4, AC8).
+   * Kiểm mã tỉnh/[quận]/phường còn trong danh mục trước khi điền; mã không còn thì chỉ điền tên, SĐT và số nhà.
+   */
+  const applySavedRecipient = useCallback(
+    (recipient: SavedRecipient, opts: { setPhoneField: boolean; setRememberChecked: boolean }) => {
+      const ticket = ++addressVerifyTicketRef.current;
+      setName(recipient.name);
+      if (opts.setPhoneField) setPhone(recipient.phone);
+      setStreet(recipient.street.slice(0, STREET_MAX));
+      setSelection(INITIAL_SELECTION);
+      setFilledFromMap(false);
+      setWardSuggestion(null);
+      setPrefilledFromSaved(true);
+      if (opts.setRememberChecked) setRememberRecipient(true);
+      setErrors((prev) => {
+        if (Object.keys(prev).length === 0) return prev;
+        const next = { ...prev };
+        delete next.name;
+        delete next.phone;
+        delete next.street;
+        delete next.province;
+        delete next.district;
+        delete next.ward;
+        return next;
+      });
+
+      void verifySavedRecipientAddress(recipient, getAdministrativeUnits).then((verifiedSelection) => {
+        if (!mountedRef.current || addressVerifyTicketRef.current !== ticket) return;
+        if (verifiedSelection) {
+          setSelection(verifiedSelection);
+        }
+      });
+    },
+    []
+  );
+
+  // Đọc bản lưu hợp lệ khi mở form (RC-1-AC3, AC8, memo pháp lý mục 2.3): chỉ khi có bản hợp lệ mới tự điền và bật ô tick;
+  // bản hỏng hoặc sai consentVersion đã bị xoá trong `readSavedRecipients`, ô giữ chưa tick.
+  useEffect(() => {
+    mountedRef.current = true;
+    const stored = readSavedRecipients();
+    savedRecipientsRef.current = stored;
+    if (stored.length > 0) {
+      applySavedRecipient(stored[0], { setPhoneField: true, setRememberChecked: true });
+    }
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [applySavedRecipient]);
+
+  function handlePhoneChange(nextPhone: string) {
+    const prevNorm = normalizeVnPhone(phone);
+    const nextNorm = normalizeVnPhone(nextPhone);
+    setPhone(nextPhone);
+    if (nextNorm !== prevNorm && validPhone(nextNorm)) {
+      const latestSaved = readSavedRecipients();
+      savedRecipientsRef.current = latestSaved;
+      const matched = findSavedRecipientByPhone(latestSaved, nextPhone);
+      if (matched) {
+        applySavedRecipient(matched, { setPhoneField: false, setRememberChecked: true });
+        return;
+      }
+    }
+    recheck("phone", { name, phone: nextPhone, street, selection });
+  }
+
+  function handleClearSavedRecipients() {
+    addressVerifyTicketRef.current += 1;
+    clearSavedRecipients();
+    savedRecipientsRef.current = [];
+    setPrefilledFromSaved(false);
+    setName("");
+    setPhone("");
+    setSelection(INITIAL_SELECTION);
+    setStreet("");
+    setRememberRecipient(REMEMBER_RECIPIENT_DEFAULT);
+    setConsent(false);
+    setFilledFromMap(false);
+    setWardSuggestion(null);
+    setErrors({});
+    setSummaryShown(false);
+    toast.show({ message: REMEMBER_RECIPIENT_COPY.clearedToast });
+    focusSoon(document.getElementById("f-name"));
+  }
+
   /** Kiểm một ô khi rời ô (blur). Không báo lỗi khi khách đang gõ lần đầu. */
   function checkOnBlur(field: FormField) {
     const all = validateForm({ name, phone, ...selection, street, consent }, false);
@@ -241,6 +355,7 @@ function CheckoutForm() {
 
   /** Đổi một cấp địa chỉ: xoá cấp con (formRules), lỗi của ô nào đã hết thì tắt, ô con bị xoá không báo lỗi sớm. */
   function changeSelection(next: AddressSelection) {
+    addressVerifyTicketRef.current += 1;
     const prev = selection;
     setSelection(next);
     setErrors((cur) => {
@@ -293,8 +408,22 @@ function CheckoutForm() {
       setBanner(null);
       try {
         const res = await createOrder(payload);
-        // Thành công (201 hoặc 200 khi gửi lại): nhớ mã tra đơn trong phiên, xoá giỏ, sang trang đơn.
+        // Thành công (201 hoặc 200 khi gửi lại): nhớ/xoá người nhận trên máy theo ô tick (RC-1-AC2, AC5, AC7),
+        // nhớ mã tra đơn trong phiên, xoá giỏ, sang trang đơn.
         placedRef.current = true;
+        if (rememberRecipient) {
+          savedRecipientsRef.current = saveRecipient({
+            name: payload.customer.name,
+            phone: payload.customer.phone,
+            scheme: selection.scheme,
+            provinceCode: selection.provinceCode,
+            districtCode: selection.scheme === "legacy" ? selection.districtCode : "",
+            wardCode: selection.wardCode,
+            street: payload.delivery_address_parts?.street ?? street,
+          });
+        } else {
+          savedRecipientsRef.current = removeSavedRecipientByPhone(payload.customer.phone);
+        }
         clearVoucherCode(); // đơn xong: giỏ mới không tự áp lại mã cũ
         saveLookupToken(res.order_code, res.lookup_token);
         clearRequestId();
@@ -322,7 +451,7 @@ function CheckoutForm() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cart, name, phone, selection, street, consent, consentRequired, policy, router, voucher.code, voucher.quote]
+    [cart, name, phone, selection, street, rememberRecipient, consent, consentRequired, policy, router, voucher.code, voucher.quote]
   );
 
   function handleSendError(err: unknown, lines: typeof cart.lines) {
@@ -441,6 +570,7 @@ function CheckoutForm() {
   }
 
   function onMapConfirm(result: AddressSearchConfirmResult) {
+    addressVerifyTicketRef.current += 1;
     setStreet(result.street.slice(0, STREET_MAX)); // chỉ điền ô số nhà; tỉnh/phường chỉ đổi khi khách bấm "Dùng phường này" (Q-5, AC3)
     setFilledFromMap(true);
     setWardSuggestion(result.suggestion);
@@ -558,6 +688,24 @@ function CheckoutForm() {
                 <h2 id="h-recipient" className={s.sectionTitle}>
                   Người nhận
                 </h2>
+                {prefilledFromSaved ? (
+                  <Banner tone="info" live="polite">
+                    <div className={s.prefilledBanner}>
+                      <span>{REMEMBER_RECIPIENT_COPY.prefilledBanner}</span>
+                      <span className={s.prefilledDot} aria-hidden="true">
+                        ·
+                      </span>
+                      <button
+                        type="button"
+                        className={s.clearSavedButton}
+                        disabled={submitting}
+                        onClick={handleClearSavedRecipients}
+                      >
+                        {REMEMBER_RECIPIENT_COPY.clearAction}
+                      </button>
+                    </div>
+                  </Banner>
+                ) : null}
                 <TextField
                   id="f-name"
                   name="name"
@@ -581,10 +729,7 @@ function CheckoutForm() {
                   type="tel"
                   inputMode="tel"
                   value={phone}
-                  onChange={(v) => {
-                    setPhone(v);
-                    recheck("phone", { name, phone: v, street, selection });
-                  }}
+                  onChange={handlePhoneChange}
                   onBlur={() => checkOnBlur("phone")}
                   required
                   autoComplete="tel"
@@ -620,6 +765,24 @@ function CheckoutForm() {
                   readOnly={submitting}
                   onOpenMap={openMap}
                 />
+              </section>
+
+              {/* RC-1: tách riêng dưới khối thông tin người nhận & địa chỉ, cách khối đồng ý chính sách bởi khối phương thức thanh toán. */}
+              <section className={s.section} aria-label="Tuỳ chọn nhớ thông tin người nhận">
+                <div className={s.rememberBlock}>
+                  <Checkbox
+                    id="f-remember-recipient"
+                    name="remember_recipient"
+                    checked={rememberRecipient}
+                    onChange={setRememberRecipient}
+                    disabled={submitting}
+                  >
+                    <span className={s.rememberLabel}>{REMEMBER_RECIPIENT_COPY.label}</span>
+                  </Checkbox>
+                  <p id="f-remember-recipient-hint" className={s.rememberHint}>
+                    {REMEMBER_RECIPIENT_COPY.hint}
+                  </p>
+                </div>
               </section>
 
               <section className={s.section}>

@@ -30,8 +30,9 @@ flowchart TD
 
 ## Nội dung
 
-- `components/CheckoutScreen.tsx` — `/shop/checkout/`: form nhận hàng, ô đồng ý (không tick sẵn), tìm địa chỉ VietMap, gửi đơn,
+- `components/CheckoutScreen.tsx` — `/shop/checkout/`: form nhận hàng, ô tick tuỳ chọn nhớ người nhận trên máy (RC-1, không tick sẵn, tách riêng dưới khối địa chỉ), ô đồng ý chính sách đặt hàng (không tick sẵn), tìm địa chỉ VietMap, gửi đơn,
   các hộp thoại C3 (hết hàng), C4 (mất mạng), C5 (tìm địa chỉ lỗi), C8 (429), C9 (chính sách đổi), X2 (Shop tạm ngưng).
+- `savedRecipients.ts` — đọc/ghi/xoá khoá `localStorage` `shop_saved_recipients_v1` (RC-1, quyết định 2026-12-20): có `version` và `consentVersion`, lưu tối đa 3 người nhận theo SĐT chuẩn hoá, tự xoá khi dữ liệu hỏng hoặc lệch `consentVersion`, bọc `try/catch` mọi truy cập storage, kiểm mã tỉnh/quận/phường còn trong danh mục trước khi điền. Có test `scripts/test-saved-recipients.mjs` và e2e `e2e/shop_saved_recipients.py`.
 - `components/OrderScreen.tsx` — `/shop/orders/?code=&result=`: tra cứu (F1/F2) và mọi màn đơn. Chọn màn bằng `orderState.ts`.
   Màn con: `PaymentView` (D1, D2, nền D4), `PendingView` (D3), `ExpiredView` (D4 trang), `OrderView` (E1–E5), `LookupForm`,
   `GatewayReturnNotice` (cảnh báo đơn đã mở cổng), `AppReturnHint` (nhắc quay lại app khi cổng đưa về trình duyệt ngoài).
@@ -47,6 +48,7 @@ flowchart TD
 
 ## Quy tắc
 
-- Không lưu tên, SĐT, địa chỉ vào storage, URL hay console. SĐT khách gõ ở form tra đơn bị bỏ ngay khi tra xong.
+- Không đưa tên, SĐT, địa chỉ lên URL, console, `sessionStorage` hay Cache Storage. SĐT khách gõ ở form tra đơn bị bỏ ngay khi tra xong.
+- **Ngoại lệ có đồng ý trên máy khách (RC-1, quyết định 2026-12-20, memo pháp lý `05-phap-ly.md` mục 2):** chỉ khi khách chủ động tick "Nhớ thông tin người nhận trên máy này cho lần đặt sau" và tạo đơn thành công mới lưu họ tên, SĐT chuẩn hoá, kiểu địa chỉ, mã tỉnh/quận/phường, số nhà, ngày lưu và `consentVersion` vào đúng một khoá `localStorage` `shop_saved_recipients_v1` (tối đa 3 người nhận). Không gửi dữ liệu đã lưu lên máy chủ, không hiện ở trang nào ngoài `/shop/checkout/`, bỏ tick khi đặt thì xoá bản của SĐT đó, bấm "Xoá thông tin đã lưu" thì xoá khoá ngay.
 - Trang đơn công khai không hiện người nhận. Không chữ "hoàn tiền", không tên cổng thanh toán, không nút "Huỷ đơn".
 - Gọi API qua `lib/api.ts` (`createOrder`, `lookupOrder`, `startCheckoutSession`, `searchAddress`, `getAddressPlace`) kèm nhánh mock trong `lib/mock.ts`.

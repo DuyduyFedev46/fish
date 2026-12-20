@@ -189,3 +189,102 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* RC-1: banner báo đã điền sẵn thông tin người nhận lần trước + nút xoá ngay trên máy (vùng chạm >= 44px). */
+.prefilledBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: 0;
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+.prefilledDot {
+  color: var(--ink-3);
+}
+
+.clearSavedButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--h-btn-md);
+  padding: var(--space-1) 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    color var(--dur-color) var(--ease-out);
+}
+
+@media (min-width: 560px) {
+  .prefilledBanner {
+    margin-block: -11px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .clearSavedButton:hover:not(:disabled) {
+    color: var(--accent-hover);
+  }
+}
+
+.clearSavedButton:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.clearSavedButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.clearSavedButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clearSavedButton {
+    transition: color var(--dur-color) var(--ease-out);
+  }
+  .clearSavedButton:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* RC-1: khối ô tick nhớ thông tin người nhận kèm dòng giải thích chữ nhỏ bên dưới. */
+.rememberBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.rememberLabel {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.rememberHint {
+  margin: 0;
+  padding-left: calc(20px + var(--space-3));
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+@media (min-width: 560px) {
+  .rememberHint {
+    margin-top: calc(var(--space-4) * -1);
+  }
+}
