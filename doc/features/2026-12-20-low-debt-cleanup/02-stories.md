@@ -29,6 +29,8 @@ Trạng thái: **ĐÃ DUYỆT** (Duy 20/12: "nợ gì làm hết đi e"). Nguồ
 | LD-4-AC3 | RC quan sát 1 | Có test thuần trong `test-saved-recipients.mjs` và ca e2e trong `shop_saved_recipients.py`; chỉ dữ liệu giả. |
 | LD-5-AC1 | RC Low 2 | Ô nhớ có `aria-describedby` trỏ tới câu gợi ý (kể cả khi không có lỗi), các ô tick khác không đổi hành vi. |
 | LD-5-AC2 | RC Low 4 | Ở 360 px: dòng banner không để dấu `·` treo cuối dòng; toast xoá không che nút "Đặt hàng" (ảnh 360 + 1280). |
+| LD-6-AC1 | Duy 20/12 "ko phải cài đặt à" | Nút trên thanh cài app ghi **"Cài đặt"** thay cho "Cài" (mọi biến thể: có sự kiện cài và mở `/install-app/`). Ở 320, 360 và 1280 px chữ không xuống dòng, thanh vẫn một hàng, không cuộn ngang, chiều cao thanh không đổi (chỗ chừa LD-1 vẫn khớp). |
+| LD-6-AC2 | như trên | Câu hướng dẫn ở `/install-app/` nhắc đúng tên nút "Cài đặt"; e2e và test cập nhật theo nhãn mới. |
 
 Ngoài phạm vi (ghi lại): quan sát RC 2 (quay về SĐT A không điền lại, là chủ đích của bản sửa B1), RC 3 (hai tab), RC 4 (mã địa giới đi lên
 máy chủ khi mở form, không chứa dữ liệu cá nhân); G1 cờ `privacy_consent_required` (production và staging đang `false`, là cấu hình, hỏi Duy);
