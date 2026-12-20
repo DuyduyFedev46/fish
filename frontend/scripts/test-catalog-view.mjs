@@ -17,6 +17,8 @@ const textUrl = b64(tr("lib/text.ts"));
 const text = await import(textUrl);
 const view = await import(b64(tr("features/catalog/catalogView.ts").replace('"@/lib/text"', `"${textUrl}"`)));
 const recent = await import(b64(tr("features/catalog/recentSearches.ts").replace('"@/lib/text"', `"${textUrl}"`)));
+const icons = await import(b64(tr("features/catalog/groupIcon.ts")));
+const links = await import(b64(tr("components/shopLinks.ts")));
 
 let n = 0;
 let fail = 0;
@@ -87,6 +89,123 @@ eq("groupImageMap trả đủ khoá", view.groupImageMap(catWithImg, ["ca", "tom
   tom: null,
   combo: imgCombo,
 });
+
+// ---- CR-2 & CR-4: cây danh mục 2 cấp, cha gồm con, Combo lọc theo nhóm (BR-DM-34, 35, N7) ----
+const treeGroups = [
+  { slug: "tuoi-song", name: "Tươi sống", parent_slug: null, sort_order: 1, description: "Hải sản tươi, giữ lạnh.", item_count: 6 }, // naming: allow - slug dữ liệu mẫu CR-2
+  { slug: "combo", name: "Combo", parent_slug: "tuoi-song", sort_order: 1, description: "", item_count: 2 }, // naming: allow - slug dữ liệu mẫu CR-2
+  { slug: "ca", name: "Cá", parent_slug: "tuoi-song", sort_order: 2, description: "", item_count: 1 }, // naming: allow - slug dữ liệu mẫu CR-2
+  { slug: "hai-san", name: "Hải sản", parent_slug: "tuoi-song", sort_order: 3, description: "", item_count: 2 }, // naming: allow - slug dữ liệu mẫu CR-2
+  { slug: "cap-dong", name: "Cấp đông", parent_slug: null, sort_order: 2, description: "", item_count: 1 },
+  { slug: "ngam-tuong", name: "Ngâm tương", parent_slug: null, sort_order: 3, description: "", item_count: 1 },
+];
+
+const imgJar = { alt: "Hũ cá hồi", is_illustration: true, urls: { thumb: "/m/jar-t.jpg", card: "/m/jar-c.jpg", detail: "/m/jar-d.jpg" } };
+const treeItems = [
+  { ...item("DIRECT-1", "Món gắn thẳng cha", "190000", "in"), group: { slug: "tuoi-song", name: "Tươi sống", parent_slug: null }, image: null }, // naming: allow - slug dữ liệu mẫu CR-2
+  { ...item("CB-SEA-1", "Combo bếp nhà", "450000", "in"), item_type: "BUNDLE", unit: "combo", group: { slug: "combo", name: "Combo", parent_slug: "tuoi-song" }, image: null }, // naming: allow - slug dữ liệu mẫu CR-4
+  { ...item("CB-SEA-2", "Combo tôm mực", "520000", "out"), item_type: "BUNDLE", unit: "combo", group: { slug: "combo", name: "Combo", parent_slug: "tuoi-song" }, image: null }, // naming: allow - slug dữ liệu mẫu CR-4
+  { ...item("CA-THU", "Cá thu", "165000", "in"), group: { slug: "ca", name: "Cá", parent_slug: "tuoi-song" }, image: img2 }, // naming: allow - slug dữ liệu mẫu CR-2
+  { ...item("CB-IN-FISH", "Combo xếp ở Cá", "390000", "in"), item_type: "BUNDLE", unit: "combo", group: { slug: "ca", name: "Cá", parent_slug: "tuoi-song" }, image: null }, // naming: allow - slug dữ liệu mẫu CR-4-AC4
+  { ...item("MUC-ONG", "Mực ống", "235000", "low"), group: { slug: "hai-san", name: "Hải sản", parent_slug: "tuoi-song" }, image: null }, // naming: allow - slug dữ liệu mẫu CR-2
+  { ...item("TOM-SU-1", "Tôm sú loại 1", "420000", "out"), group: { slug: "hai-san", name: "Hải sản", parent_slug: "tuoi-song" }, image: img1 }, // naming: allow - slug dữ liệu mẫu CR-2
+  { ...item("CA-HOI-NU", "Cá hồi Na Uy", "390000", "in"), group: { slug: "cap-dong", name: "Cấp đông", parent_slug: null }, image: null },
+  { ...item("HU-CA-HOI", "Hũ cá hồi ngâm tương", "180000", "in"), item_type: "BUNDLE", unit: "combo", group: { slug: "ngam-tuong", name: "Ngâm tương", parent_slug: null }, image: imgJar },
+];
+
+const ft = (o) => view.filterAndSort(treeItems, { q: "", group: "", type: "", sort: "default", ...o }).map((i) => i.item_code);
+
+// CR-2-AC1: chỉ mục cấp 1 thành ô cấp 1, giữ đúng thứ tự máy chủ trả
+eq(
+  "CR-2-AC1 topLevelGroups chỉ lấy cấp 1 đúng thứ tự",
+  typeof view.topLevelGroups === "function" ? view.topLevelGroups(treeGroups).map((g) => g.slug) : null,
+  ["tuoi-song", "cap-dong", "ngam-tuong"] // naming: allow - slug dữ liệu mẫu CR-2
+);
+eq(
+  "CR-2 dữ liệu phẳng cũ không có parent_slug vẫn coi là cấp 1",
+  typeof view.topLevelGroups === "function"
+    ? view.topLevelGroups([{ slug: "ca", name: "Cá", item_count: 1 }, { slug: "tom", name: "Tôm", item_count: 2 }]).map((g) => g.slug)
+    : null,
+  ["ca", "tom"]
+);
+eq(
+  "CR-2-AC2 childGroupsOf trả đúng các mục con theo thứ tự",
+  typeof view.childGroupsOf === "function" ? view.childGroupsOf(treeGroups, "tuoi-song").map((g) => g.slug) : null, // naming: allow - slug dữ liệu mẫu CR-2
+  ["combo", "ca", "hai-san"] // naming: allow - slug dữ liệu mẫu CR-2
+);
+eq(
+  "CR-2 activeRootGroupSlug nhận cả cha lẫn con",
+  typeof view.activeRootGroupSlug === "function"
+    ? [
+        view.activeRootGroupSlug(treeGroups, "tuoi-song"), // naming: allow - slug dữ liệu mẫu CR-2
+        view.activeRootGroupSlug(treeGroups, "ca"),
+        view.activeRootGroupSlug(treeGroups, "cap-dong"),
+        view.activeRootGroupSlug(treeGroups, "khong-ton-tai"), // naming: allow - slug dữ liệu mẫu CR-2
+        view.activeRootGroupSlug(treeGroups, ""),
+      ]
+    : null,
+  ["tuoi-song", "tuoi-song", "cap-dong", "", ""] // naming: allow - slug dữ liệu mẫu CR-2
+);
+
+// CR-2-AC2 & CR-2-AC8: bấm cha thấy món gắn thẳng cha + mọi con, món hết hàng xuống cuối
+eq(
+  "CR-2-AC2/AC8 bấm mục cha thấy đủ món riêng + mọi mục con, hết hàng cuối",
+  ft({ group: "tuoi-song" }), // naming: allow - slug dữ liệu mẫu CR-2
+  ["DIRECT-1", "CB-SEA-1", "CA-THU", "CB-IN-FISH", "MUC-ONG", "CB-SEA-2", "TOM-SU-1"]
+);
+
+// CR-2-AC3: bấm mục con chỉ thấy món của mục con đó
+eq("CR-2-AC3 bấm mục con Cá chỉ thấy món nhóm Cá", ft({ group: "ca" }), ["CA-THU", "CB-IN-FISH"]);
+
+// CR-2-AC2 ảnh đại diện mục cha lấy từ món còn hàng có ảnh trong mục con
+eq(
+  "CR-2 ảnh đại diện mục cha lấy từ món mục con còn hàng",
+  view.groupRepresentativeImage(treeItems, "tuoi-song"), // naming: allow - slug dữ liệu mẫu CR-2
+  img2
+);
+
+// CR-2-AC11: biểu tượng nhóm cho các slug mới và slug lạ
+eq("CR-2-AC11 icon cap-dong là snowflake", icons.groupIconOf("cap-dong"), "snowflake");
+eq("CR-2-AC11 icon ngam-tuong là package", icons.groupIconOf("ngam-tuong"), "package");
+eq("CR-2-AC11 icon tuoi-song là fish", icons.groupIconOf("tuoi-song"), "fish"); // naming: allow - slug dữ liệu mẫu CR-2
+eq("CR-2-AC11 icon slug lạ xyz rơi về mặc định fish", icons.groupIconOf("xyz"), "fish");
+
+// CR-4-AC1..AC4: Combo chỉ lọc theo nhóm combo, hũ ngâm tương (BUNDLE) không lọt vào
+eq("CR-4 groupHref combo dùng ?group=combo", links.groupHref("combo"), "/shop/?group=combo");
+eq("CR-4-AC1 lọc group=combo chỉ lấy nhóm combo, không lấy hũ BUNDLE hay combo ở nhóm Cá", ft({ group: "combo" }), ["CB-SEA-1", "CB-SEA-2"]);
+eq("CR-4-AC2 lọc type=combo cũ cũng chỉ lấy nhóm combo, không lọc theo loại BUNDLE", ft({ type: "combo" }), ["CB-SEA-1", "CB-SEA-2"]);
+eq(
+  "CR-4-AC3 không có nhóm combo thì type=combo trả rỗng, không kéo hũ BUNDLE vào",
+  view
+    .filterAndSort(
+      treeItems.filter((i) => i.group.slug !== "combo"),
+      { q: "", group: "", type: "combo", sort: "default" }
+    )
+    .map((i) => i.item_code),
+  []
+);
+eq(
+  "CR-4 ảnh đại diện nhóm combo không mượn ảnh từ hũ BUNDLE ở nhóm khác",
+  view.groupRepresentativeImage(treeItems, "combo"),
+  null
+);
+eq(
+  "CR-4-AC2 resolveCatalogQuery có nhóm combo -> chuyển hướng giữ q và sort",
+  typeof view.resolveCatalogQuery === "function"
+    ? view.resolveCatalogQuery(treeGroups, { q: "lau", group: "", type: "combo", sort: "price_asc" })
+    : null,
+  { currentSlug: "combo", redirectHref: "/shop/?q=lau&group=combo&sort=price_asc" }
+);
+eq(
+  "CR-4-AC3 resolveCatalogQuery không có nhóm combo -> không chuyển hướng",
+  typeof view.resolveCatalogQuery === "function"
+    ? view.resolveCatalogQuery(
+        treeGroups.filter((g) => g.slug !== "combo"),
+        { q: "", group: "", type: "combo", sort: "default" }
+      )
+    : null,
+  { currentSlug: "combo", redirectHref: null }
+);
 
 console.log(`test-catalog-view: ${n - fail}/${n} đạt, ${fail} sai`);
 process.exit(fail ? 1 : 0);

@@ -9,7 +9,7 @@ export type SaleUnit = "kg" | "combo";
 /** Tiền là chuỗi số nguyên đồng ("278000"), chỉ đổi sang số ở chỗ cần tính. */
 export type Money = string;
 /** Icon nhóm dùng làm ảnh dự phòng, FE suy từ slug nhóm (features/catalog/groupIcon.ts). */
-export type GroupIcon = "fish" | "shrimp" | "squid" | "crab" | "combo";
+export type GroupIcon = "fish" | "shrimp" | "squid" | "crab" | "combo" | "snowflake" | "package";
 
 // Ảnh mặt hàng (A4, doc/features/2026-09-26-anh-mat-hang/02-stories.md). Chưa có ảnh -> `image: null`,
 // Shop vẽ khung mặc định bằng code (components/catalog/ImageFrame.tsx) — KHÔNG có field id/người tải/tệp
@@ -22,10 +22,17 @@ export type ItemImage = {
   urls: ItemImageUrls;
 };
 
+// Khớp 02b-tech-design §3.1 (CR-2): cây nhóm 2 cấp phẳng, đã sắp theo (`sort_order`, `name`, `slug`).
 export type CatalogGroup = {
   slug: string;
   name: string;
-  /** Số món đang bán trong nhóm (đếm trong `items`), không phải số kg. */
+  /** Slug nhóm cha cấp 1; `null` khi là mục cấp 1. */
+  parent_slug: string | null;
+  /** Thứ tự hiển thị Chủ đặt trong ERP. */
+  sort_order: number;
+  /** Câu mô tả ngắn hiện dưới tiêu đề mục trên Shop; rỗng khi không có. */
+  description: string;
+  /** Số món đang bán trong nhóm (mục cha gồm món riêng + mọi mục con), không phải số kg. */
   item_count: number;
 };
 
@@ -39,7 +46,7 @@ export type CatalogItem = {
   stock_level: StockLevel;
   min_qty: string;
   qty_step: string;
-  group: { slug: string; name: string };
+  group: { slug: string; name: string; parent_slug: string | null };
   short_note: string;
   image: ItemImage | null;
 };

@@ -245,6 +245,9 @@ def _(c): goto(c.page, "/"); return c.page
 @screen("A2", "Danh mục", "Main", M)
 def _(c): goto(c.page, "/shop/"); return c.page
 
+@screen("A2b", "Danh mục · mục cha có chip con và mô tả (CR-2)", "Main", M)
+def _(c): goto(c.page, "/shop/?group=tuoi-song"); return c.page
+
 @screen("A3", "Chi tiết sản phẩm", "Product", M)
 def _(c): goto(c.page, "/shop/item/?code=CA-THU"); return c.page
 
@@ -495,6 +498,9 @@ def _(c): goto(c.page, "/"); return c.page
 
 @screen("DK2", "Máy tính · Danh mục", "DesktopCategory", D)
 def _(c): goto(c.page, "/shop/"); return c.page
+
+@screen("DK2b", "Máy tính · Danh mục mục cha có chip con và mô tả (CR-2)", "DesktopCategory", D)
+def _(c): goto(c.page, "/shop/?group=tuoi-song"); return c.page
 
 @screen("DK3", "Máy tính · Chi tiết sản phẩm", "DesktopProduct", D)
 def _(c): goto(c.page, "/shop/item/?code=CA-THU"); return c.page

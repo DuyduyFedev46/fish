@@ -15,6 +15,7 @@ import {
   type AdministrativeUnitList,
   type BundleComponent,
   type DeliveryAddressParts,
+  type CatalogGroup,
   type CatalogItem,
   type CatalogItemDetail,
   type CatalogResponse,
@@ -72,11 +73,29 @@ const BROKEN_IMAGE: ItemImage = {
 // Seed giữ lượng bán được (`mock_stock`: kg với món lẻ, số combo với BUNDLE) CHỈ để mock tự tính
 // `stock_level` và kiểm đủ hàng lúc đặt. Ra ngoài mock chỉ còn `stock_level` ("in" | "low" | "out"),
 // đúng contract 02b §3.1: không có số kg tồn.
+type MockSeedGroup = {
+  slug: string;
+  name: string;
+  parent_slug: string | null;
+  sort_order: number;
+  description: string;
+};
+
+function seedGroup(
+  slug: string,
+  label: string,
+  sortOrder: number,
+  parentSlug: string | null = null,
+  description = ""
+): MockSeedGroup {
+  return { slug, name: label, parent_slug: parentSlug, sort_order: sortOrder, description };
+}
+
 type MockSeedItem = {
   item_code: string;
   name: string;
   item_type: "SIMPLE" | "BUNDLE";
-  group: { slug: string; name: string };
+  group: MockSeedGroup;
   price: number;
   mock_stock: number;
   image: ItemImage | null;
@@ -116,7 +135,7 @@ function toWireItem(seed: MockSeedItem): CatalogItem {
     stock_level: stockLevelOf(seed.mock_stock),
     min_qty: isBundle ? "1" : "0.5",
     qty_step: isBundle ? "1" : "0.5",
-    group: seed.group,
+    group: { slug: seed.group.slug, name: seed.group.name, parent_slug: seed.group.parent_slug },
     short_note: MOCK_TEXT[seed.item_code]?.short_note ?? "",
     image: seed.image,
   };
@@ -133,12 +152,31 @@ function toWireDetail(seed: MockSeedItem): CatalogItemDetail {
   };
 }
 
-const GROUP_FISH = { slug: "ca", name: "Cá" };
-const GROUP_SHRIMP = { slug: "tom", name: "Tôm" };
-const GROUP_SQUID = { slug: "muc", name: "Mực" };
-const GROUP_CRAB = { slug: "cua-ghe", name: "Cua ghẹ" };
-const GROUP_SHELLFISH = { slug: "oc-ngheu-so", name: "Ốc/Nghêu/Sò" };
-const GROUP_COMBO = { slug: "combo", name: "Combo" };
+// Cây nhóm mẫu 2 cấp khớp contract 02b §3.1 & §6.1 (CR-2, CR-4):
+// Tươi sống (1) › Combo (1), Cá (2), Hải sản (3); Cấp đông (2); Ngâm tương (3); kèm nhóm cũ "Tôm" rỗng (CR-2-AC5/AC6).
+const GROUP_FRESH = seedGroup(
+  "tuoi-song",
+  "Tươi sống",
+  1,
+  null,
+  "Hải sản tươi, chưa cấp đông, giữ lạnh từ lúc về vựa tới khi giao."
+);
+const GROUP_COMBO = seedGroup("combo", "Combo", 1, "tuoi-song");
+const GROUP_FISH = seedGroup("ca", "Cá", 2, "tuoi-song");
+const GROUP_SEAFOOD = seedGroup("hai-san", "Hải sản", 3, "tuoi-song");
+const GROUP_FROZEN = seedGroup("cap-dong", "Cấp đông", 2, null);
+const GROUP_MARINATED = seedGroup("ngam-tuong", "Ngâm tương", 3, null);
+const GROUP_EMPTY_SHRIMP = seedGroup("tom", "Tôm", 0, null);
+
+const MOCK_GROUPS: MockSeedGroup[] = [
+  GROUP_FRESH,
+  GROUP_COMBO,
+  GROUP_FISH,
+  GROUP_SEAFOOD,
+  GROUP_FROZEN,
+  GROUP_MARINATED,
+  GROUP_EMPTY_SHRIMP,
+];
 
 const MOCK_CATALOG: MockSeedItem[] = [
   {
@@ -163,7 +201,7 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_code: "TOM-SU-TUOI",
     name: "Tôm sú tươi",
     item_type: "SIMPLE",
-    group: GROUP_SHRIMP,
+    group: GROUP_SEAFOOD,
     price: 220000,
     // Sắp hết (dưới ngưỡng 3 kg) và ảnh hỏng: thử cả nhãn "Sắp hết" lẫn khung dự phòng.
     mock_stock: 2.7,
@@ -173,7 +211,7 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_code: "MUC-ONG",
     name: "Mực ống",
     item_type: "SIMPLE",
-    group: GROUP_SQUID,
+    group: GROUP_SEAFOOD,
     price: 180000,
     mock_stock: 30,
     image: null,
@@ -182,7 +220,7 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_code: "GHEO-BIEN",
     name: "Ghẹ biển",
     item_type: "SIMPLE",
-    group: GROUP_CRAB,
+    group: GROUP_SEAFOOD,
     price: 240000,
     mock_stock: 20,
     // Q8 (02-stories.md): ảnh minh hoạ khi chưa có ảnh Lộc tự chụp — Shop phải ghi rõ nhãn.
@@ -192,7 +230,7 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_code: "NGHEU-TRANG",
     name: "Nghêu trắng",
     item_type: "SIMPLE",
-    group: GROUP_SHELLFISH,
+    group: GROUP_SEAFOOD,
     price: 45000,
     mock_stock: 80,
     image: null,
@@ -201,10 +239,19 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_code: "CUA-HOANG-DE",
     name: "Cua hoàng đế",
     item_type: "SIMPLE",
-    group: GROUP_CRAB,
+    group: GROUP_SEAFOOD,
     price: 950000,
     // Luôn hết hàng: ca cố định cho QA (02b §1.6).
     mock_stock: 0,
+    image: null,
+  },
+  {
+    item_code: "CA-HOI-NA-UY",
+    name: "Cá hồi Na Uy phi lê",
+    item_type: "SIMPLE",
+    group: GROUP_FROZEN,
+    price: 320000,
+    mock_stock: 25,
     image: null,
   },
   {
@@ -236,6 +283,19 @@ const MOCK_CATALOG: MockSeedItem[] = [
       { item_code: "TOM-SU-TUOI", name: "Tôm sú tươi", qty_per_bundle: "0.3", unit: "kg" },
       { item_code: "MUC-ONG", name: "Mực ống", qty_per_bundle: "0.3", unit: "kg" },
       { item_code: "NGHEU-TRANG", name: "Nghêu trắng", qty_per_bundle: "0.5", unit: "kg" },
+    ],
+  },
+  {
+    item_code: "HU-CA-HOI",
+    name: "Hũ cá hồi ngâm tương 500 g",
+    item_type: "BUNDLE",
+    group: GROUP_MARINATED,
+    price: 180000,
+    mock_stock: 10,
+    // CR-4-AC1: là BUNDLE ở mục Ngâm tương, không được lọt vào mục Combo.
+    image: mockImage("rgb(140 80 20)", "Hu ca hoi", true),
+    bundle_components: [
+      { item_code: "CA-HOI-NA-UY", name: "Cá hồi Na Uy phi lê", qty_per_bundle: "0.5", unit: "kg" },
     ],
   },
 ];
@@ -740,21 +800,54 @@ function mockCheckAddressParts(raw: unknown): Record<string, string> {
   return err;
 }
 
+function compareSeedGroups(a: MockSeedGroup, b: MockSeedGroup): number {
+  return a.sort_order - b.sort_order || a.name.localeCompare(b.name, "vi") || a.slug.localeCompare(b.slug);
+}
+
 export async function mockGetCatalog(): Promise<CatalogResponse> {
-  // Thứ tự `items`: tên nhóm, rồi mã (contract 02b §3.1). `groups` chỉ gồm nhóm có món.
+  // Dựng cây phẳng 2 cấp theo đúng contract 02b §3.1:
+  // cấp 1 theo (sort_order, name, slug), mỗi cha theo sau là các con cùng khoá; bỏ nhóm rỗng (CR-2-AC5).
+  const directCounts = new Map<string, number>();
+  for (const seed of MOCK_CATALOG) {
+    directCounts.set(seed.group.slug, (directCounts.get(seed.group.slug) ?? 0) + 1);
+  }
+  const roots = MOCK_GROUPS.filter((g) => g.parent_slug === null).sort(compareSeedGroups);
+  const groups: CatalogGroup[] = [];
+  for (const root of roots) {
+    const children = MOCK_GROUPS.filter((g) => g.parent_slug === root.slug)
+      .sort(compareSeedGroups)
+      .filter((c) => (directCounts.get(c.slug) ?? 0) > 0);
+    const childSum = children.reduce((sum, c) => sum + (directCounts.get(c.slug) ?? 0), 0);
+    const rootCount = (directCounts.get(root.slug) ?? 0) + childSum;
+    if (rootCount <= 0) continue;
+    groups.push({
+      slug: root.slug,
+      name: root.name,
+      parent_slug: null,
+      sort_order: root.sort_order,
+      description: root.description,
+      item_count: rootCount,
+    });
+    for (const child of children) {
+      groups.push({
+        slug: child.slug,
+        name: child.name,
+        parent_slug: root.slug,
+        sort_order: child.sort_order,
+        description: child.description,
+        item_count: directCounts.get(child.slug) ?? 0,
+      });
+    }
+  }
+  const groupOrder = new Map<string, number>(groups.map((g, idx) => [g.slug, idx]));
   const items = [...MOCK_CATALOG]
     .sort(
       (x, y) =>
-        x.group.name.localeCompare(y.group.name, "vi") || x.item_code.localeCompare(y.item_code)
+        (groupOrder.get(x.group.slug) ?? 9999) - (groupOrder.get(y.group.slug) ?? 9999) ||
+        x.item_code.localeCompare(y.item_code)
     )
     .map(toWireItem);
-  const groups = new Map<string, { slug: string; name: string; item_count: number }>();
-  for (const it of items) {
-    const g = groups.get(it.group.slug);
-    if (g) g.item_count += 1;
-    else groups.set(it.group.slug, { ...it.group, item_count: 1 });
-  }
-  return delay({ groups: [...groups.values()], items });
+  return delay({ groups, items });
 }
 
 export async function mockGetCatalogItem(itemCode: string): Promise<CatalogItemDetail | null> {

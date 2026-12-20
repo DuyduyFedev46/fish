@@ -75,20 +75,93 @@ def journey(browser, width):
     body = page.inner_text("body")
     R.ok(f"[{tag}] trang chủ: có thẻ hàng, giá dạng 1.234đ, không số kg tồn", "Cá thu" in body and not money_ok(body)
          and not re.search(r"còn\s*[\d.,]+\s*(kg|combo)", body, re.I), body[:200])
+    home_tiles = [el.inner_text().splitlines()[0].strip() for el in page.locator("nav[aria-label='Danh mục'] a:visible").all()]
+    expected_home_tiles = ["Tươi sống", "Cấp đông"] if width < 768 else ["Tươi sống", "Cấp đông", "Tất cả"]
+    R.ok(
+        f"[{tag}] CR-2-AC1/CR-4-AC5 trang chủ: ô cấp 1 đúng thứ tự sort_order, nhóm cấp 2 (Combo, Cá, Hải sản) và nhóm rỗng không thành ô cấp 1",
+        home_tiles == expected_home_tiles,
+        home_tiles,
+    )
     R.ok(f"[{tag}] trang chủ: không cuộn ngang", no_hscroll(page, width))
     snap(page, "01-home", width, SUB)
 
-    # 2. Danh mục + lọc nhóm
+    # 2. Danh mục + cây nhóm 2 cấp (CR-2, CR-4)
     goto(page, "/shop/")
     R.ok(f"[{tag}] danh mục: 8 món, 3 mức tồn đủ cả ba (Còn hàng/Sắp hết/Hết hàng)",
          all(s in page.inner_text("body") for s in ("Sắp hết", "Hết hàng"))
          and page.get_by_role("button", name=re.compile(r"^Thêm (0,5|1)\s*kg")).count() >= 3)
-    page.get_by_role("button", name="Cá", exact=True).first.click() if page.get_by_role("button", name="Cá", exact=True).count() else \
-        page.get_by_role("link", name="Cá", exact=True).first.click()
-    page.wait_for_timeout(600)
-    R.ok(f"[{tag}] lọc nhóm Cá: chỉ còn món nhóm Cá (không Mực ống)",
-         "Cá thu" in page.inner_text("main") and "Mực ống" not in page.inner_text("main"), page.url)
+    top_chips = [el.inner_text().strip() for el in page.locator("nav[aria-label='Danh mục'] a:visible").all()]
+    R.ok(
+        f"[{tag}] CR-2-AC1 /shop/: dải mục cấp 1 đúng thứ tự ['Tất cả', 'Tươi sống', 'Cấp đông'], không có mục cấp 2 hay nhóm rỗng",
+        top_chips == ["Tất cả", "Tươi sống", "Cấp đông"],
+        top_chips,
+    )
+
+    # CR-2-AC2, AC8, AC12 & CR-4-AC5: bấm mục cha "Tươi sống" -> thấy đủ món của các mục con, mô tả mục, 3 chip con, hết hàng cuối, không cuộn ngang
+    page.locator("nav[aria-label='Danh mục']").get_by_role("link", name="Tươi sống", exact=True).click()
+    page.wait_for_url(re.compile(r"/shop/\?group=tuoi-song"))
+    page.wait_for_timeout(500)
+    parent_main = page.inner_text("main")
+    sub_chips = [el.inner_text().strip() for el in page.locator("nav[aria-label='Mục con Tươi sống'] a").all()]
+    card_texts = page.locator("ul[aria-label='Danh sách sản phẩm'] > li").all_inner_texts()
+    out_flags = ["Hết hàng" in t for t in card_texts]
+    R.ok(
+        f"[{tag}] CR-2-AC2 bấm 'Tươi sống': thấy đủ 7 món của Combo + Cá + Hải sản, không có món Cấp đông, có mô tả mục và chip con đúng thứ tự",
+        len(card_texts) == 7
+        and all(name in parent_main for name in ("Combo bếp nhà", "Cá thu", "Mực ống", "Ghẹ xanh", "Bạch tuộc", "Tôm sú loại 1"))
+        and "Cá hồi Na Uy" not in parent_main
+        and "Hải sản tươi, chưa cấp đông, giữ lạnh từ lúc về vựa tới khi giao." in parent_main
+        and sub_chips == ["Combo", "Cá", "Hải sản"],
+        (len(card_texts), sub_chips, parent_main[:250]),
+    )
+    R.ok(
+        f"[{tag}] CR-2-AC8/AC12 mục 'Tươi sống': món hết hàng ở cuối danh sách và không có thanh cuộn ngang",
+        out_flags == sorted(out_flags) and any(out_flags) and no_hscroll(page, width),
+        (out_flags, no_hscroll(page, width)),
+    )
+    snap(page, "02a-parent-tuoi-song", width, SUB)
+
+    # CR-2-AC3: bấm chip con "Cá" -> chỉ còn món nhóm Cá, chip "Cá" đang chọn
+    page.locator("nav[aria-label='Mục con Tươi sống']").get_by_role("link", name="Cá", exact=True).click()
+    page.wait_for_url(re.compile(r"/shop/\?group=ca"))
+    page.wait_for_timeout(500)
+    R.ok(
+        f"[{tag}] CR-2-AC3 lọc chip con Cá: chỉ còn món nhóm Cá (không Mực ống), chip Cá đang chọn",
+        "Cá thu" in page.inner_text("main")
+        and "Mực ống" not in page.inner_text("main")
+        and page.locator("nav[aria-label='Mục con Tươi sống']").get_by_role("link", name="Cá", exact=True).get_attribute("aria-current") == "page",
+        page.url,
+    )
     snap(page, "02-category-filter", width, SUB)
+
+    # CR-4-AC1 & AC2: bấm chip "Combo" ra /shop/?group=combo; mở link cũ /shop/?type=combo tự chuyển về /shop/?group=combo
+    page.locator("nav[aria-label='Mục con Tươi sống']").get_by_role("link", name="Combo", exact=True).click()
+    page.wait_for_url(re.compile(r"/shop/\?group=combo"))
+    page.wait_for_timeout(400)
+    R.ok(
+        f"[{tag}] CR-4-AC1 bấm chip Combo: URL /shop/?group=combo, đúng 2 combo",
+        "Combo bếp nhà" in page.inner_text("main")
+        and "Combo tôm mực" in page.inner_text("main")
+        and "Cá thu" not in page.inner_text("main"),
+        page.url,
+    )
+    goto(page, "/shop/?type=combo")
+    page.wait_for_url(re.compile(r"/shop/\?group=combo"))
+    R.ok(
+        f"[{tag}] CR-4-AC2 mở link cũ /shop/?type=combo: đưa về /shop/?group=combo, thấy cùng 2 combo",
+        "group=combo" in page.url and "type=combo" not in page.url and "Combo bếp nhà" in page.inner_text("main"),
+        page.url,
+    )
+
+    # CR-2-AC6: mở link nhóm cũ đã rỗng /shop/?group=tom -> trang trống gợi ý mục cấp 1 hiện có và nút liên hệ
+    goto(page, "/shop/?group=tom")
+    empty_suggestions = [el.inner_text().strip() for el in page.locator("ul[aria-label='Nhóm hàng gợi ý'] a").all()]
+    R.ok(
+        f"[{tag}] CR-2-AC6 link nhóm cũ rỗng (/shop/?group=tom): trang trống gợi ý mục cấp 1 và Liên hệ, không lỗi trang",
+        empty_suggestions == ["Tươi sống", "Cấp đông"] and "Liên hệ" in page.inner_text("main") and no_hscroll(page, width),
+        (empty_suggestions, page.inner_text("main")[:200]),
+    )
+    snap(page, "02b-empty-old-group", width, SUB)
 
     # 3. Tìm kiếm (không dấu) → gợi ý → xem tất cả
     goto(page, "/")
@@ -568,17 +641,123 @@ def error_branches(browser):
         R.ok(f"[{width_nq}] hộp B8 bấm 'Đặt hàng không dùng mã' → tạo đơn giá gốc thành công", order_count(phone_nq) == 1)
         ctx.close()
 
-    # --- A6 mất mạng khi tải hàng, rồi Thử lại
+    # --- A6 mất mạng khi tải hàng (kể cả mở thẳng mục cha CR-2-AC7), rồi Thử lại
     ctx, page, watch = fresh_context(browser, 360)
     page.route("**/api/shop/catalog/", lambda r: r.abort("internetdisconnected"))
-    goto(page, "/shop/")
+    goto(page, "/shop/?group=tuoi-song")
     t = page.inner_text("main")
-    R.ok("[360] mất mạng khi tải hàng (A6): thẻ lỗi + nút 'Thử lại', không trắng trang", "Thử lại" in t, t[:200])
+    R.ok("[360] CR-2-AC7 mất mạng khi mở /shop/?group=tuoi-song (A6): thẻ lỗi + nút 'Thử lại', không trắng trang", "Thử lại" in t, t[:200])
     snap(page, "33-a6-offline", 360, SUB)
     page.unroute("**/api/shop/catalog/")
     page.get_by_role("button", name="Thử lại").click()
     page.wait_for_timeout(1500)
-    R.ok("[360] bấm Thử lại khi có mạng → hàng hiện đủ", "Cá thu" in page.inner_text("main"))
+    R.ok("[360] bấm Thử lại khi có mạng → hàng mục Tươi sống hiện đủ", "Cá thu" in page.inner_text("main"))
+    ctx.close()
+
+    # --- CR-2-AC11 & CR-4-AC1/AC3/AC4: biểu tượng slug lạ và ranh giới lọc Combo với hũ BUNDLE ở nhóm khác
+    base_catalog = api("GET", "/api/shop/catalog/")[1]
+    cors_headers = {"Access-Control-Allow-Origin": "*", "Content-Type": "application/json; charset=utf-8"}
+    cat_combo_edge = json.loads(json.dumps(base_catalog))
+    for it in cat_combo_edge["items"]:
+        it["image"] = None
+    cat_combo_edge["groups"].extend(
+        [
+            {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None, "sort_order": 3, "description": "", "item_count": 1},
+            {"slug": "xyz", "name": "Nhóm thử lạ", "parent_slug": None, "sort_order": 4, "description": "", "item_count": 1},
+        ]
+    )
+    sample_template = cat_combo_edge["items"][0]
+    cat_combo_edge["items"].extend(
+        [
+            {
+                **sample_template,
+                "item_code": "HU-NGAM-MAU",
+                "name": "Hũ cá hồi ngâm tương mẫu",
+                "item_type": "BUNDLE",
+                "unit": "combo",
+                "price": "180000",
+                "stock_level": "in",
+                "min_qty": "1",
+                "qty_step": "1",
+                "group": {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None},
+                "image": None,
+            },
+            {
+                **sample_template,
+                "item_code": "CB-NHAM-CA",
+                "name": "Combo xếp ở nhóm Cá",
+                "item_type": "BUNDLE",
+                "unit": "combo",
+                "price": "350000",
+                "stock_level": "in",
+                "min_qty": "1",
+                "qty_step": "1",
+                "group": {"slug": "ca", "name": "Cá", "parent_slug": "tuoi-song"},
+                "image": None,
+            },
+            {
+                **sample_template,
+                "item_code": "MON-XYZ",
+                "name": "Món nhóm lạ",
+                "item_type": "SIMPLE",
+                "unit": "kg",
+                "price": "120000",
+                "stock_level": "in",
+                "min_qty": "0.5",
+                "qty_step": "0.5",
+                "group": {"slug": "xyz", "name": "Nhóm thử lạ", "parent_slug": None},
+                "image": None,
+            },
+        ]
+    )
+    ctx, page, watch = fresh_context(browser, 360)
+    page.route(
+        re.compile(r".*/api/shop/catalog/?$"),
+        lambda route: route.fulfill(status=200, headers=cors_headers, body=json.dumps(cat_combo_edge, ensure_ascii=False)),
+    )
+    goto(page, "/")
+    nav_tiles = page.locator("nav[aria-label='Danh mục'] a:visible")
+    nav_svgs = page.locator("nav[aria-label='Danh mục'] a:visible svg")
+    R.ok(
+        "[360] CR-2-AC11 slug tuoi-song, cap-dong, ngam-tuong và slug lạ xyz: mỗi ô đều có biểu tượng SVG, không lỗi console",
+        nav_tiles.count() == 4 and nav_svgs.count() == 4 and not watch.console_errors(),
+        (nav_tiles.count(), nav_svgs.count(), watch.console_errors()[:2]),
+    )
+    goto(page, "/shop/?group=combo")
+    combo_text = page.inner_text("main")
+    R.ok(
+        "[360] CR-4-AC1/AC4 mục Combo: chỉ có combo thuộc nhóm combo, không có hũ BUNDLE ở Ngâm tương hay combo xếp ở nhóm Cá",
+        "Combo bếp nhà" in combo_text
+        and "Hũ cá hồi ngâm tương mẫu" not in combo_text
+        and "Combo xếp ở nhóm Cá" not in combo_text,
+        combo_text[:300],
+    )
+    goto(page, "/shop/?group=ca")
+    R.ok(
+        "[360] CR-4-AC4 combo xếp ở nhóm Cá hiện ở nhóm Cá (nhóm là nguồn duy nhất)",
+        "Combo xếp ở nhóm Cá" in page.inner_text("main"),
+    )
+    ctx.close()
+
+    # CR-4-AC3: không có nhóm slug `combo` -> mở `/shop/?type=combo` hiện trang trống có gợi ý, không lọc theo loại BUNDLE
+    cat_no_combo = json.loads(json.dumps(cat_combo_edge))
+    cat_no_combo["groups"] = [g for g in cat_no_combo["groups"] if g["slug"] != "combo"]
+    cat_no_combo["items"] = [i for i in cat_no_combo["items"] if i["group"]["slug"] != "combo"]
+    ctx, page, watch = fresh_context(browser, 360)
+    page.route(
+        re.compile(r".*/api/shop/catalog/?$"),
+        lambda route: route.fulfill(status=200, headers=cors_headers, body=json.dumps(cat_no_combo, ensure_ascii=False)),
+    )
+    goto(page, "/shop/?type=combo")
+    no_combo_text = page.inner_text("main")
+    R.ok(
+        "[360] CR-4-AC3 không có nhóm combo + mở /shop/?type=combo: hiện trang trống có gợi ý, không kéo hũ BUNDLE vào",
+        "Hũ cá hồi ngâm tương mẫu" not in no_combo_text
+        and "Combo xếp ở nhóm Cá" not in no_combo_text
+        and page.locator("ul[aria-label='Nhóm hàng gợi ý'] a").count() >= 2
+        and "Liên hệ" in no_combo_text,
+        no_combo_text[:300],
+    )
     ctx.close()
 
     # --- 429 thật: BE phụ có giới hạn thấp; trình duyệt chuyển request sang BE phụ

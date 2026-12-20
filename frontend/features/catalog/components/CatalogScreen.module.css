@@ -23,6 +23,22 @@
   display: none;
 }
 
+.subChips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle, var(--border));
+  background: var(--surface-warm, var(--surface));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.subChips::-webkit-scrollbar {
+  display: none;
+}
+
 .catChip {
   flex: none;
   display: inline-flex;
@@ -115,6 +131,18 @@
   flex-direction: column;
 }
 
+.headText {
+  min-width: 0;
+}
+
+.groupDescription {
+  margin: var(--space-3) var(--space-4) 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 .title {
   /* Điện thoại: tiêu đề chỉ cho trình đọc; đếm nằm ở SortControl */
   position: absolute;
@@ -156,6 +184,17 @@
     max-width: var(--container-max);
     margin: 0 auto;
     padding: var(--space-4) var(--space-6) 0;
+    border-bottom: 0;
+    background: transparent;
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .subChips {
+    width: 100%;
+    max-width: var(--container-max);
+    margin: 0 auto;
+    padding: var(--space-3) var(--space-6) 0;
     border-bottom: 0;
     background: transparent;
     flex-wrap: wrap;
@@ -230,6 +269,12 @@
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: -0.02em;
+  }
+
+  .groupDescription {
+    margin: var(--space-1) 0 0;
+    max-width: 68ch;
+    font-size: 13.5px;
   }
 
   .titleCount {

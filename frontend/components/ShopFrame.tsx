@@ -7,6 +7,7 @@ import { getCatalog } from "@/lib/api";
 import { pickHotline, zaloNumberOf, zaloUrlOf } from "@/lib/phone";
 import { getFooterLinks, getSiteInfo } from "@/features/site/api";
 import type { FooterLinkItem, SiteInfoResponse } from "@/features/site/types";
+import { childGroupsOf, topLevelGroups } from "@/features/catalog/catalogView";
 import { fallbackStripText, stripTextOf } from "@/features/home/homeBlocks";
 import { loadHomeBanner } from "@/features/home/homeContent";
 import InstallPrompt from "@/features/install-prompt/InstallPrompt";
@@ -93,7 +94,22 @@ export default function ShopFrame({
       getCatalog()
         .then((c) => {
           if (!active) return;
-          setGroups(c.groups.map((g) => ({ slug: g.slug, label: g.name, href: groupHref(g.slug) })));
+          const top = topLevelGroups(c.groups);
+          setGroups(
+            top.map((g) => {
+              const children = childGroupsOf(c.groups, g.slug).map((child) => ({
+                slug: child.slug,
+                label: child.name,
+                href: groupHref(child.slug),
+              }));
+              return {
+                slug: g.slug,
+                label: g.name,
+                href: groupHref(g.slug),
+                ...(children.length > 0 ? { children } : {}),
+              };
+            })
+          );
         })
         .catch(() => {})
         .finally(() => active && setGroupsLoading(false));

@@ -11,7 +11,7 @@ import { getSiteInfo } from "@/features/site/api";
 import { fetchPublicEntries } from "@/features/content/api";
 import type { PublicEntryListItem } from "@/features/content/types";
 import { itemHref, toCardItem } from "@/features/catalog/cardItem";
-import { groupRepresentativeImage } from "@/features/catalog/catalogView";
+import { groupRepresentativeImage, matchesGroup, topLevelGroups } from "@/features/catalog/catalogView";
 import { groupIconOf } from "@/features/catalog/groupIcon";
 import ShopFrame from "@/components/ShopFrame";
 import CategoryTile from "@/components/catalog/CategoryTile";
@@ -102,10 +102,11 @@ export default function HomeScreen() {
 
   const view = useMemo(() => {
     const items = catalog?.items ?? [];
+    const topGroups = topLevelGroups(catalog?.groups ?? []);
     const simple = items.filter((i) => i.item_type === "SIMPLE" && i.stock_level !== "out").slice(0, RAIL_LIMIT);
-    const combos = outLast(items.filter((i) => i.item_type === "BUNDLE")).slice(0, COMBO_LIMIT);
+    const combos = outLast(items.filter((i) => matchesGroup(i, "combo"))).slice(0, COMBO_LIMIT);
     const featuredCombo = combos.find((c) => c.stock_level !== "out") ?? combos[0];
-    return { items, simple, combos, featuredCombo };
+    return { items, topGroups, simple, combos, featuredCombo };
   }, [catalog]);
 
   const busy = state === "loading";
@@ -162,7 +163,7 @@ export default function HomeScreen() {
                   </div>
                 ) : (
                   <nav aria-label="Danh mục" className={s.catGrid}>
-                    {(catalog?.groups ?? []).map((g) => (
+                    {view.topGroups.map((g) => (
                       <CategoryTile
                         key={g.slug}
                         label={g.name}
@@ -224,7 +225,7 @@ export default function HomeScreen() {
                   <section className={cx(s.panel, s.comboPanel)} aria-labelledby="home-combo">
                     <div className={s.blockHead}>
                       <h2 id="home-combo" className={s.blockTitle}>Combo nấu nhanh</h2>
-                      <Link href="/shop/?type=combo" className={s.more}>Xem tất cả</Link>
+                      <Link href={groupHref("combo")} className={s.more}>Xem tất cả</Link>
                     </div>
                     <ul className={s.comboList}>
                       {view.combos.map((c) => (
