@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import ShopFrame from "@/components/ShopFrame";
 import Banner from "@/components/ui/Banner";
 import Button from "@/components/ui/Button";
@@ -9,6 +9,7 @@ import Skeleton from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { PWA_ENABLED } from "@/features/pwa/config";
 import { isStandalone } from "@/features/pwa/displayMode";
+import AndroidInstallGuide from "./AndroidInstallGuide";
 import {
   detectAndroidBrowser,
   detectInAppHostOs,
@@ -24,15 +25,14 @@ import {
   wasAppInstalled,
 } from "./installEvent";
 import { recordPromptInstalled } from "./installStorage";
-import IosInstallGuide, {
-  AndroidMenuSteps,
-  IosShareGraphic,
-  MoreHorizontalGraphic,
-  MoreVerticalGraphic,
-  PlusSquareGraphic,
-} from "./IosInstallGuide";
-import { resolveInstallGuideBranch } from "./promptRules";
-import stepStyles from "./IosInstallGuide.module.css";
+import IosInstallGuide from "./IosInstallGuide";
+import {
+  INSTALL_PROMPT_BUTTON_LABEL,
+  INSTALL_TAB_LABELS,
+  resolveDefaultInstallTab,
+  resolveInstallGuideBranch,
+  type InstallGuideTab,
+} from "./promptRules";
 import s from "./InstallAppScreen.module.css";
 
 function getShopHomeUrl(): string {
@@ -69,84 +69,9 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-function InAppIphoneSection() {
-  return (
-    <section className={s.guideGroup} aria-labelledby="in-app-ios-heading">
-      <h2 id="in-app-ios-heading" className={s.sectionTitle}>
-        Trên iPhone / iPad
-      </h2>
-      <ol className={stepStyles.steps}>
-        <li className={stepStyles.step}>
-          <span className={stepStyles.stepBadge} aria-hidden="true">
-            <MoreHorizontalGraphic />
-          </span>
-          <span className={stepStyles.stepText}>
-            <span className={stepStyles.stepTitle}>
-              1. Bấm ••• ở góc trên phải → chọn “Mở bằng trình duyệt”
-            </span>
-            <span className={stepStyles.stepDesc}>
-              Hoặc chọn “Mở bằng Safari”. Nếu không thấy, bấm “Chép link” ở trên rồi mở Safari và dán địa chỉ.
-            </span>
-          </span>
-        </li>
-        <li className={stepStyles.step}>
-          <span className={stepStyles.stepBadge} aria-hidden="true">
-            <IosShareGraphic />
-          </span>
-          <span className={stepStyles.stepText}>
-            <span className={stepStyles.stepTitle}>
-              2. Trong Safari, bấm Chia sẻ → “Thêm vào MH chính” → “Thêm”
-            </span>
-            <span className={stepStyles.stepDesc}>
-              Biểu tượng Cá Về sẽ hiện ngay trên màn hình chính iPhone.
-            </span>
-          </span>
-        </li>
-      </ol>
-    </section>
-  );
-}
-
-function InAppAndroidSection() {
-  return (
-    <section className={s.guideGroup} aria-labelledby="in-app-android-heading">
-      <h2 id="in-app-android-heading" className={s.sectionTitle}>
-        Trên Android
-      </h2>
-      <ol className={stepStyles.steps}>
-        <li className={stepStyles.step}>
-          <span className={stepStyles.stepBadge} aria-hidden="true">
-            <MoreVerticalGraphic />
-          </span>
-          <span className={stepStyles.stepText}>
-            <span className={stepStyles.stepTitle}>
-              1. Bấm ⋮ (hoặc •••) ở góc trên phải → chọn “Mở bằng trình duyệt”
-            </span>
-            <span className={stepStyles.stepDesc}>
-              Trang này sẽ mở sang Chrome hoặc Samsung Internet. Nếu không thấy, bấm “Chép link” rồi mở trình duyệt và dán địa chỉ Shop.
-            </span>
-          </span>
-        </li>
-        <li className={stepStyles.step}>
-          <span className={stepStyles.stepBadge} aria-hidden="true">
-            <PlusSquareGraphic />
-          </span>
-          <span className={stepStyles.stepText}>
-            <span className={stepStyles.stepTitle}>
-              2. Bấm “Cài app Cá Về” trên màn này hoặc mở menu ⋮ → “Cài đặt ứng dụng”
-            </span>
-            <span className={stepStyles.stepDesc}>
-              Nếu vào từ trang chủ Shop thì bấm nút “Cài đặt” trên thanh đầu trang Shop; một số máy ghi “Thêm vào màn hình chính”, bấm “Thêm” để hoàn tất.
-            </span>
-          </span>
-        </li>
-      </ol>
-    </section>
-  );
-}
-
 /**
- * Màn hướng dẫn cài app Cá Về `/install-app/` theo đúng trình duyệt khách đang mở (shop-install-topbar IT-2).
+ * Màn hướng dẫn cài app Cá Về `/install-app/` với 2 thẻ chọn "iPhone (Safari)" và "Android (Chrome)"
+ * luôn xem được, mở sẵn thẻ đúng máy (shop-install-topbar IT-2, low-debt-cleanup LD-6, LD-7).
  */
 export default function InstallAppScreen() {
   const toast = useToast();
@@ -155,6 +80,7 @@ export default function InstallAppScreen() {
   const [platform, setPlatform] = useState<BrowserPlatform>("unknown");
   const [androidBrowser, setAndroidBrowser] = useState<AndroidBrowser>("other");
   const [inAppHostOs, setInAppHostOs] = useState<InAppHostOs>("other");
+  const [activeTab, setActiveTab] = useState<InstallGuideTab>("ios");
   const [standalone, setStandalone] = useState(false);
   const [hasInstallEvent, setHasInstallEvent] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -162,12 +88,25 @@ export default function InstallAppScreen() {
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [logoBroken, setLogoBroken] = useState(false);
 
+  const iosTabRef = useRef<HTMLButtonElement | null>(null);
+  const androidTabRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!PWA_ENABLED) return;
 
-    setPlatform(detectPlatform());
-    setAndroidBrowser(detectAndroidBrowser());
-    setInAppHostOs(detectInAppHostOs());
+    const detectedPlatform = detectPlatform();
+    const detectedAndroidBrowser = detectAndroidBrowser();
+    const detectedHostOs = detectInAppHostOs();
+
+    setPlatform(detectedPlatform);
+    setAndroidBrowser(detectedAndroidBrowser);
+    setInAppHostOs(detectedHostOs);
+    setActiveTab(
+      resolveDefaultInstallTab({
+        platform: detectedPlatform,
+        inAppHostOs: detectedHostOs,
+      })
+    );
     setStandalone(isStandalone());
     setHasInstallEvent(hasDeferredInstallPrompt());
     setInstalledJustNow(wasAppInstalled());
@@ -199,7 +138,7 @@ export default function InstallAppScreen() {
     const shopUrl = getShopHomeUrl();
     const ok = await copyTextToClipboard(shopUrl);
     if (ok) {
-      setCopyFeedback(`Đã chép địa chỉ Shop (${shopUrl}). Bạn mở trình duyệt và dán vào thanh địa chỉ.`);
+      setCopyFeedback(`Đã chép địa chỉ Shop (${shopUrl}). Bạn mở Safari hoặc Chrome và dán vào thanh địa chỉ.`);
       toast.show({ message: "Đã chép địa chỉ Shop", tone: "success" });
     } else {
       setCopyFeedback(`Chưa tự chép được. Bạn chép tay địa chỉ này: ${shopUrl}`);
@@ -218,12 +157,38 @@ export default function InstallAppScreen() {
     }
   }, [installing]);
 
+  const selectAndFocusTab = useCallback((nextTab: InstallGuideTab) => {
+    setActiveTab(nextTab);
+    const ref = nextTab === "ios" ? iosTabRef : androidTabRef;
+    ref.current?.focus();
+  }, []);
+
+  const handleTabKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, currentTab: InstallGuideTab) => {
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        selectAndFocusTab(currentTab === "ios" ? "android" : "ios");
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        selectAndFocusTab("ios");
+      } else if (event.key === "End") {
+        event.preventDefault();
+        selectAndFocusTab("android");
+      }
+    },
+    [selectAndFocusTab]
+  );
+
   const branch = resolveInstallGuideBranch({
     pwaEnabled: PWA_ENABLED,
     standalone,
     platform,
     hasInstallEvent,
   });
+
+  const showGuideTabs = ready && branch !== "pwa_disabled" && branch !== "already_in_app";
+  const hasPrimaryCtaAbove =
+    ready && (branch === "in_app" || (branch === "android_native" && activeTab === "android"));
 
   const headingText =
     branch === "pwa_disabled"
@@ -242,7 +207,13 @@ export default function InstallAppScreen() {
       tone="muted"
       installPrompt="off"
     >
-      <div className={s.page} data-testid="install-app-screen" data-branch={ready ? branch : "loading"}>
+      <div
+        className={s.page}
+        data-testid="install-app-screen"
+        data-branch={ready ? branch : "loading"}
+        data-host-os={ready ? inAppHostOs : undefined}
+        data-active-tab={showGuideTabs ? activeTab : undefined}
+      >
         <header className={s.hero}>
           <span className={s.appMark} aria-hidden="true">
             {!logoBroken ? (
@@ -272,13 +243,7 @@ export default function InstallAppScreen() {
           {ready && branch === "desktop" ? (
             <p className={s.lead}>Mở trang này trên điện thoại để cài app Cá Về.</p>
           ) : null}
-          {ready && branch === "ios_safari" ? (
-            <p className={s.lead}>Làm 3 bước trong Safari để lần sau mở nhanh từ màn hình chính:</p>
-          ) : null}
-          {ready && branch === "android_manual" ? (
-            <p className={s.lead}>Làm 3 bước từ menu trình duyệt để thêm Cá Về vào màn hình chính:</p>
-          ) : null}
-          {ready && branch === "android_native" ? (
+          {showGuideTabs && branch !== "desktop" && branch !== "in_app" ? (
             <p className={s.lead}>Thêm biểu tượng Cá Về lên màn hình chính để lần sau đặt hàng nhanh.</p>
           ) : null}
         </header>
@@ -297,118 +262,121 @@ export default function InstallAppScreen() {
           </Banner>
         ) : null}
 
-        {ready && branch === "ios_safari" ? <IosInstallGuide /> : null}
-
-        {ready && branch === "ios_other" ? (
-          <>
-            <div className={s.calloutBox}>
-              <p className={s.calloutTitle}>Mở bằng Safari để thêm Cá Về vào màn hình chính</p>
-              <p className={s.calloutDesc}>
-                Trên iPhone, chỉ Safari mới thêm được biểu tượng ra màn hình chính. Bấm chép địa chỉ Shop rồi dán vào Safari:
-              </p>
-              <Button
-                variant="primary"
-                size="lg"
-                shape="pill"
-                fullWidth
-                iconStart={<Icon name="copy" size={18} />}
-                onClick={handleCopyShopLink}
-              >
-                Chép link
-              </Button>
-              {copyFeedback ? (
-                <p className={s.copyStatus} role="status" aria-live="polite">
-                  {copyFeedback}
-                </p>
-              ) : null}
-            </div>
-
-            <section className={s.guideGroup} aria-labelledby="safari-steps-heading">
-              <h2 id="safari-steps-heading" className={s.sectionTitle}>
-                Sau khi mở trong Safari, làm 3 bước:
-              </h2>
-              <IosInstallGuide />
-            </section>
-          </>
-        ) : null}
-
         {ready && branch === "in_app" ? (
-          <>
-            <div className={s.calloutBox}>
-              <p className={s.calloutTitle}>
-                Bấm ••• (hoặc ⋮) ở góc trên rồi chọn “Mở bằng trình duyệt”
+          <div className={s.calloutBox} data-testid="in-app-callout">
+            <p className={s.calloutTitle}>
+              Bấm ••• (hoặc ⋮) ở góc trên rồi chọn “Mở bằng trình duyệt”
+            </p>
+            <p className={s.calloutDesc}>
+              Ứng dụng nhắn tin hoặc mạng xã hội không tự cài được biểu tượng. Bạn mở sang Safari (iPhone) hoặc Chrome (Android), hoặc chép địa chỉ Shop bên dưới:
+            </p>
+            <Button
+              variant="primary"
+              size="lg"
+              shape="pill"
+              fullWidth
+              iconStart={<Icon name="copy" size={18} />}
+              onClick={handleCopyShopLink}
+            >
+              Chép link
+            </Button>
+            {copyFeedback ? (
+              <p className={s.copyStatus} role="status" aria-live="polite">
+                {copyFeedback}
               </p>
-              <p className={s.calloutDesc}>
-                Ứng dụng nhắn tin hoặc mạng xã hội không tự cài được biểu tượng. Bạn mở sang trình duyệt của máy hoặc chép địa chỉ Shop bên dưới:
-              </p>
-              <Button
-                variant="primary"
-                size="lg"
-                shape="pill"
-                fullWidth
-                iconStart={<Icon name="copy" size={18} />}
-                onClick={handleCopyShopLink}
+            ) : null}
+          </div>
+        ) : null}
+
+        {showGuideTabs ? (
+          <div className={s.tabsSection} data-testid="install-guide-tabs">
+            <div
+              role="tablist"
+              aria-label="Chọn hướng dẫn theo điện thoại"
+              className={s.tabList}
+            >
+              <button
+                ref={iosTabRef}
+                id="install-tab-ios"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "ios"}
+                aria-controls="install-panel-ios"
+                tabIndex={activeTab === "ios" ? 0 : -1}
+                className={s.tabBtn}
+                onClick={() => setActiveTab("ios")}
+                onKeyDown={(event) => handleTabKeyDown(event, "ios")}
               >
-                Chép link
-              </Button>
-              {copyFeedback ? (
-                <p className={s.copyStatus} role="status" aria-live="polite">
-                  {copyFeedback}
-                </p>
+                {INSTALL_TAB_LABELS.ios}
+              </button>
+              <button
+                ref={androidTabRef}
+                id="install-tab-android"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "android"}
+                aria-controls="install-panel-android"
+                tabIndex={activeTab === "android" ? 0 : -1}
+                className={s.tabBtn}
+                onClick={() => setActiveTab("android")}
+                onKeyDown={(event) => handleTabKeyDown(event, "android")}
+              >
+                {INSTALL_TAB_LABELS.android}
+              </button>
+            </div>
+
+            <div
+              id="install-panel-ios"
+              role="tabpanel"
+              aria-labelledby="install-tab-ios"
+              hidden={activeTab !== "ios"}
+              tabIndex={0}
+              className={s.tabPanel}
+            >
+              <IosInstallGuide />
+              <p className={s.tabNote} data-testid="ios-chrome-note">
+                Dùng Chrome trên iPhone: bấm nút Chia sẻ ở góc trên phải thanh địa chỉ → chọn “Thêm vào MH chính” → “Thêm”.
+              </p>
+            </div>
+
+            <div
+              id="install-panel-android"
+              role="tabpanel"
+              aria-labelledby="install-tab-android"
+              hidden={activeTab !== "android"}
+              tabIndex={branch === "android_native" ? undefined : 0}
+              className={s.tabPanel}
+            >
+              {branch === "android_native" ? (
+                <div className={s.primaryCtaBox} data-testid="android-native-cta">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    shape="pill"
+                    fullWidth
+                    loading={installing}
+                    loadingText="Đang mở hộp cài…"
+                    onClick={handleNativeInstall}
+                  >
+                    {INSTALL_PROMPT_BUTTON_LABEL}
+                  </Button>
+                  <p className={s.fallbackHeading}>
+                    Nếu hộp cài không hiện, dùng menu ⋮ của Chrome:
+                  </p>
+                </div>
               ) : null}
+              <AndroidInstallGuide samsungHint={androidBrowser === "samsung"} />
+              <p className={s.tabNote} data-testid="android-topbar-note">
+                Trên Chrome hoặc Samsung Internet, bạn cũng có thể bấm nút “Cài đặt” ngay trên thanh đầu trang Shop.
+              </p>
             </div>
-
-            {inAppHostOs === "ios" ? (
-              <>
-                <InAppIphoneSection />
-                <InAppAndroidSection />
-              </>
-            ) : (
-              <>
-                <InAppAndroidSection />
-                <InAppIphoneSection />
-              </>
-            )}
-          </>
-        ) : null}
-
-        {ready && branch === "android_native" ? (
-          <>
-            <div className={s.primaryCtaBox}>
-              <Button
-                variant="primary"
-                size="lg"
-                shape="pill"
-                fullWidth
-                loading={installing}
-                loadingText="Đang mở hộp cài…"
-                onClick={handleNativeInstall}
-              >
-                Cài app Cá Về
-              </Button>
-            </div>
-
-            <section className={s.guideGroup} aria-labelledby="android-fallback-heading">
-              <h2 id="android-fallback-heading" className={s.sectionTitle}>
-                Nếu hộp cài không hiện, dùng menu ⋮ của trình duyệt:
-              </h2>
-              <AndroidMenuSteps samsungHint={androidBrowser === "samsung"} />
-            </section>
-          </>
-        ) : null}
-
-        {ready && branch === "android_manual" ? (
-          <AndroidMenuSteps samsungHint={androidBrowser === "samsung"} />
+          </div>
         ) : null}
 
         <div className={s.footerActions}>
           <Button
             href="/"
-            variant={
-              ready && (branch === "ios_other" || branch === "in_app" || branch === "android_native")
-                ? "secondary"
-                : "primary"
-            }
+            variant={hasPrimaryCtaAbove ? "secondary" : "primary"}
             size="lg"
             shape="pill"
             fullWidth={

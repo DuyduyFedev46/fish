@@ -1,4 +1,4 @@
-import type { BrowserPlatform } from "./browserDetect";
+import type { BrowserPlatform, InAppHostOs } from "./browserDetect";
 
 /**
  * Luật hiển thị thanh cài app trên cùng và chọn nhánh màn `/install-app/` (shop-install-topbar IT-1, IT-2).
@@ -27,6 +27,18 @@ export type InstallGuideBranch =
   | "android_native"
   | "android_manual"
   | "desktop";
+
+export type InstallGuideTab = "ios" | "android";
+
+export const INSTALL_TAB_LABELS: Record<InstallGuideTab, string> = {
+  ios: "iPhone (Safari)",
+  android: "Android (Chrome)",
+};
+
+export interface DefaultInstallTabInput {
+  platform: BrowserPlatform;
+  inAppHostOs?: InAppHostOs;
+}
 
 export interface PromptRuleInput {
   platform: BrowserPlatform;
@@ -115,4 +127,15 @@ export function resolveInstallGuideBranch(input: InstallGuideInput): InstallGuid
     default:
       return "desktop";
   }
+}
+
+/**
+ * Chọn thẻ hướng dẫn mở sẵn trên `/install-app/` theo thiết bị (low-debt-cleanup LD-7-AC1):
+ * - Android (kể cả trình duyệt nhúng Zalo/Facebook/Messenger chạy trên Android) -> `"android"`.
+ * - iPhone / iPad, máy tính hoặc thiết bị lạ -> `"ios"`.
+ */
+export function resolveDefaultInstallTab(input: DefaultInstallTabInput): InstallGuideTab {
+  if (input.platform === "android") return "android";
+  if (input.platform === "in_app" && input.inAppHostOs === "android") return "android";
+  return "ios";
 }

@@ -695,5 +695,107 @@ eq(
   );
 }
 
+// ---------------- 8. Hai thẻ hướng dẫn "iPhone (Safari)" và "Android (Chrome)" trên /install-app/ (LD-7) ----------------
+{
+  eq("LD-7-AC1 nhãn 2 thẻ hướng dẫn đúng hợp đồng", rules.INSTALL_TAB_LABELS, {
+    ios: "iPhone (Safari)",
+    android: "Android (Chrome)",
+  });
+
+  // Kiểm hàm thuần resolveDefaultInstallTab theo từng tổ hợp platform + inAppHostOs
+  eq("LD-7-AC1 Safari iPhone -> thẻ ios", rules.resolveDefaultInstallTab({ platform: "ios_safari" }), "ios");
+  eq("LD-7-AC1 Chrome/Cốc Cốc iPhone -> thẻ ios", rules.resolveDefaultInstallTab({ platform: "ios_other" }), "ios");
+  eq("LD-7-AC1 Android -> thẻ android", rules.resolveDefaultInstallTab({ platform: "android" }), "android");
+  eq("LD-7-AC1 Máy tính -> thẻ ios", rules.resolveDefaultInstallTab({ platform: "desktop" }), "ios");
+  eq("LD-7-AC1 Máy lạ -> thẻ ios", rules.resolveDefaultInstallTab({ platform: "unknown" }), "ios");
+  eq(
+    "LD-7-AC1/AC3 Zalo/Facebook trên iPhone (in_app + ios) -> thẻ ios",
+    rules.resolveDefaultInstallTab({ platform: "in_app", inAppHostOs: "ios" }),
+    "ios"
+  );
+  eq(
+    "LD-7-AC1/AC3 Zalo/Facebook/Messenger trên Android (in_app + android) -> thẻ android",
+    rules.resolveDefaultInstallTab({ platform: "in_app", inAppHostOs: "android" }),
+    "android"
+  );
+  eq(
+    "LD-7-AC1 in_app trên thiết bị không rõ hệ điều hành (in_app + other / thiếu inAppHostOs) -> thẻ ios",
+    [
+      rules.resolveDefaultInstallTab({ platform: "in_app", inAppHostOs: "other" }),
+      rules.resolveDefaultInstallTab({ platform: "in_app" }),
+    ],
+    ["ios", "ios"]
+  );
+
+  // Nối chuỗi thực tế detectPlatform + detectInAppHostOs -> resolveDefaultInstallTab trên toàn bộ User-Agent mẫu
+  const expectedDefaultTabByUa = [
+    ["Chrome Android", UA.chromeAndroid, 5, "android"],
+    ["Edge Android", UA.edgeAndroid, 5, "android"],
+    ["Samsung Internet", UA.samsungAndroid, 5, "android"],
+    ["Samsung chế độ máy tính", UA.samsungDesktopMode, 5, "android"],
+    ["Firefox Android", UA.firefoxAndroid, 5, "android"],
+    ["Android tablet", UA.androidTablet, 5, "android"],
+    ["Zalo Android", UA.zaloAndroid, 5, "android"],
+    ["Facebook Android", UA.facebookAndroid, 5, "android"],
+    ["Messenger Android", UA.messengerAndroid, 5, "android"],
+    ["Safari iPhone", UA.safariIphone, 5, "ios"],
+    ["Chrome iPhone", UA.chromeIphone, 5, "ios"],
+    ["Firefox iPhone", UA.firefoxIphone, 5, "ios"],
+    ["Cốc Cốc iPhone", UA.coccocIphone, 5, "ios"],
+    ["iPad cổ điển", UA.ipadClassic, 5, "ios"],
+    ["iPad báo Macintosh có cảm ứng", UA.ipadDesktopUa, 5, "ios"],
+    ["Zalo iOS", UA.zaloIos, 5, "ios"],
+    ["Facebook iOS", UA.facebookIos, 5, "ios"],
+    ["Instagram iOS", UA.instagramIos, 5, "ios"],
+    ["Mac để bàn 0 điểm chạm", UA.ipadDesktopUa, 0, "ios"],
+    ["Chrome Mac", UA.chromeDesktopMac, 0, "ios"],
+    ["Chrome Windows", UA.chromeDesktopWin, 0, "ios"],
+    ["Firefox Linux", UA.firefoxDesktopLinux, 0, "ios"],
+    ["KaiOS lạ", UA.unknownMobile, 1, "ios"],
+    ["Bot lạ", UA.unknownBot, 0, "ios"],
+    ["UA rỗng", "", 0, "ios"],
+  ];
+  for (const [label, ua, tp, wantTab] of expectedDefaultTabByUa) {
+    const gotTab = rules.resolveDefaultInstallTab({
+      platform: detect.detectPlatform(ua, tp),
+      inAppHostOs: detect.detectInAppHostOs(ua, tp),
+    });
+    eq(`LD-7-AC1 thẻ mặc định theo UA (${label})`, gotTab, wantTab);
+  }
+
+  // Kiểm hợp đồng nguồn của AndroidInstallGuide.tsx và InstallAppScreen.tsx
+  const screenTsx = readFileSync(`${root}/features/install-prompt/InstallAppScreen.tsx`, "utf8");
+  const androidGuideTsx = readFileSync(`${root}/features/install-prompt/AndroidInstallGuide.tsx`, "utf8");
+
+  eq(
+    "LD-7-AC1 InstallAppScreen.tsx dùng mẫu tab chuẩn WAI-ARIA (tablist, tab, tabpanel, aria-selected, aria-controls, ArrowRight/ArrowLeft)",
+    screenTsx.includes('role="tablist"') &&
+      screenTsx.includes('role="tab"') &&
+      screenTsx.includes('role="tabpanel"') &&
+      screenTsx.includes("aria-selected=") &&
+      screenTsx.includes("aria-controls=") &&
+      screenTsx.includes("ArrowRight") &&
+      screenTsx.includes("ArrowLeft"),
+    true
+  );
+  eq(
+    "LD-7-AC2 thẻ iPhone có IosInstallGuide kèm dòng hướng dẫn Chrome trên iPhone qua nút Chia sẻ",
+    screenTsx.includes("<IosInstallGuide />") &&
+      screenTsx.includes("Chrome trên iPhone") &&
+      screenTsx.includes("nút Chia sẻ"),
+    true
+  );
+  eq(
+    "LD-7-AC2 AndroidInstallGuide.tsx có 3 bước Chrome (menu ⋮ -> Cài đặt ứng dụng / Thêm vào màn hình chính -> Cài đặt) kèm SVG",
+    androidGuideTsx.includes('data-testid="android-install-guide"') &&
+      androidGuideTsx.includes("menu ⋮") &&
+      androidGuideTsx.includes("Cài đặt ứng dụng") &&
+      androidGuideTsx.includes("Thêm vào màn hình chính") &&
+      androidGuideTsx.includes("Bấm “Cài đặt”") &&
+      androidGuideTsx.includes("<svg"),
+    true
+  );
+}
+
 console.log(`test-install-prompt: ${total - failed}/${total} đạt`);
 process.exit(failed ? 1 : 0);

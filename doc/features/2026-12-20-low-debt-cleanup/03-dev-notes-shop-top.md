@@ -1,4 +1,4 @@
-# Ghi chú triển khai FE — Thanh cài app trên cùng và nút quay lại header phụ (LD-1, LD-2, LD-6)
+# Ghi chú triển khai FE — Thanh cài app trên cùng, nút quay lại và 2 thẻ hướng dẫn cài app (LD-1, LD-2, LD-6, LD-7)
 
 ```mermaid
 flowchart TD
@@ -7,12 +7,13 @@ flowchart TD
   B -- "không" --> D["Không chừa khoảng trống phía trên đầu trang"]
   C --> E["Giao diện tải xong: thanh hiện nút Cài đặt một dòng, khớp đúng chỗ đã chừa"]
   E -- "bấm đóng hoặc sang giỏ, thanh toán" --> F["Gỡ ngay chỗ chừa và ẩn thanh"]
-  E -- "bấm Cài đặt sang màn hướng dẫn rồi bấm quay lại" --> G{"Đã đi qua trang khác trong Shop?"}
+  E -- "bấm Cài đặt mở màn hướng dẫn" --> J["Hiện 2 thẻ iPhone (Safari) và Android (Chrome), mở sẵn thẻ đúng máy"]
+  J -- "bấm quay lại ở đầu trang" --> G{"Đã đi qua trang khác trong Shop?"}
   G -- "rồi" --> H["Lùi về đúng trang vừa xem trong Shop"]
   G -- "chưa, mở thẳng từ link chia sẻ" --> I["Về trang dự phòng trong Shop, không rời Shop"]
 ```
 
-> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-20 · Story: **LD-1 (AC1–AC3), LD-2 (AC1–AC2), LD-6 (AC1–AC2)** (`doc/features/2026-12-20-low-debt-cleanup/02-stories.md`).
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-20 · Story: **LD-1 (AC1–AC3), LD-2 (AC1–AC2), LD-6 (AC1–AC2), LD-7 (AC1–AC3)** (`doc/features/2026-12-20-low-debt-cleanup/02-stories.md`).
 
 ## 1. Những gì đã thực hiện
 
@@ -45,9 +46,27 @@ flowchart TD
   - **iPhone 13 chuẩn `390 × 664` (`guide_link`)**: nhãn nút `"Cài đặt"` `1` dòng (`77.5 × 44 px`), chiều cao thanh `53 px` = chỗ chừa `53 px` (lệch `0 px`), `scrollWidth = clientWidth = 390`, `0` lỗi console.
   - **Viewport `1280 × 800`**: máy tính để bàn ẩn thanh (`slotHeight = 0 px`); UA cảm ứng iPad/mobile rộng `1280 px` hiện thanh `1` hàng cao `53 px`, nút `"Cài đặt"` `1` dòng, câu giới thiệu `1` dòng (`14px`), không cuộn ngang.
 
+### LD-7 — Hai thẻ hướng dẫn "iPhone (Safari)" và "Android (Chrome)" trên `/install-app/`
+- **`frontend/features/install-prompt/promptRules.ts`**:
+  - Giữ nguyên `resolveInstallGuideBranch(input)` cho các trạng thái `pwa_disabled`, `already_in_app`, `in_app`, `android_native`, `desktop`…
+  - Bổ sung kiểu `InstallGuideTab = "ios" | "android"`, hằng `INSTALL_TAB_LABELS` (`"iPhone (Safari)"`, `"Android (Chrome)"`) và hàm thuần `resolveDefaultInstallTab(input)` (`promptRules.ts:135`): mở sẵn `"android"` khi thiết bị là Android (kể cả WebView nhúng `in_app` có `inAppHostOs === "android"`), và mở sẵn `"ios"` cho iPhone/iPad, máy tính hoặc thiết bị lạ (`LD-7-AC1`).
+- **`frontend/features/install-prompt/AndroidInstallGuide.tsx`, `frontend/features/install-prompt/AndroidInstallGuide.module.css`** (mới) & **`IosInstallGuide.tsx`**:
+  - Dựng `AndroidInstallGuide` gồm 3 bước Chrome (`1. Bấm menu ⋮ của trình duyệt` → `2. Chọn “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính”` → `3. Bấm “Cài đặt” để hoàn tất`) kèm 3 hình SVG đồng bộ với `IosInstallGuide` (`MoreVerticalGraphic`, `PlusSquareGraphic`, `InstallConfirmPillGraphic` ghi `"Cài đặt"` — `LD-7-AC2`).
+- **`frontend/features/install-prompt/InstallAppScreen.tsx`, `frontend/features/install-prompt/InstallAppScreen.module.css`, `frontend/features/install-prompt/README.md`**:
+  - Dựng bộ thẻ chọn theo mẫu tab chuẩn WAI-ARIA (`role="tablist"`, `role="tab"`, `role="tabpanel"`, `aria-selected`, `aria-controls`, roving `tabIndex`, phím `ArrowLeft`/`ArrowRight`/`Home`/`End` chuyển thẻ kèm dời tiêu điểm, đổi nội dung tại chỗ không tải lại trang — `LD-7-AC1`; trước đó đã đọc `frontend/components/ui/SegmentedControl.tsx` dùng `<fieldset>` + `<input type="radio">` cho bộ sắp xếp danh mục, không mang ngữ nghĩa `tablist`/`tabpanel` nên giữ nguyên `components/ui` và dựng tab chuẩn trong `InstallAppScreen`).
+  - Thẻ `"iPhone (Safari)"`: `<IosInstallGuide />` + dòng hướng dẫn cho Chrome trên iPhone qua nút Chia sẻ (`LD-7-AC2`).
+  - Thẻ `"Android (Chrome)"`: khi trình duyệt Android có sự kiện `beforeinstallprompt` (`branch === "android_native"`) thì hiện nút `"Cài đặt"` một chạm ở ngay đầu thẻ, phía dưới là `<AndroidInstallGuide />` kèm dòng nhắc nút `"Cài đặt"` trên thanh đầu trang Shop (`LD-6-AC2`, `LD-7-AC2`).
+  - Mở trong Zalo/Facebook/Messenger (`branch === "in_app"`): hộp nhắc mở bằng Safari/Chrome + nút `"Chép link"` vẫn nằm trên cùng, 2 thẻ nằm ngay bên dưới (`LD-7-AC3`). Trạng thái `already_in_app` và `pwa_disabled` giữ nguyên như cũ, không hiện thanh tab (`LD-7-AC3`).
+- **Số đo Playwright thực tế** (bản build tĩnh `NEXT_PUBLIC_PWA_MODE=staging`, cổng ngẫu nhiên `65089`, ảnh tạm lưu ngoài repo):
+  - **iPhone 13 (`390 px`, `360 px`, `320 px`)**: mở sẵn `"iPhone (Safari)"` (`aria-selected="true"`), cả 2 nút tab cao `44 px` và chữ `1` dòng ở mọi cỡ (rộng `137 px`/thẻ ở `320 px`, `172 px`/thẻ ở `390 px`), bấm thẻ và nhấn `ArrowLeft`/`ArrowRight`/`Home`/`End` đổi nội dung tại chỗ không tải lại trang, `scrollWidth === clientWidth`, `0` lỗi console.
+  - **Pixel 7 (`412 px`, `360 px`, `320 px`)**: mở sẵn `"Android (Chrome)"`, khi có `beforeinstallprompt` hiện nút `"Cài đặt"` một chạm ở đầu thẻ phía trên 3 bước Chrome SVG, `0` cuộn ngang, `0` lỗi console.
+  - **Máy tính `1280 × 800`**: nhắc mở trên điện thoại, mở sẵn `"iPhone (Safari)"` (`229 × 44 px`/thẻ), bấm xem được `"Android (Chrome)"`, không hiện nút cài một chạm kể cả khi bắn sự kiện giả, `0` cuộn ngang, `0` lỗi console.
+  - **Zalo Android & Facebook iOS (`360 px` & `320 px`)**: hộp nhắc mở bằng Safari/Chrome nằm phía trên 2 thẻ (`callout.bottom <= tabs.top`), Zalo Android mở sẵn `"Android (Chrome)"`, Facebook iOS mở sẵn `"iPhone (Safari)"`, `0` cuộn ngang, `0` lỗi console.
+  - **Standalone (`already_in_app`) & `--mode off` (`pwa_disabled`)**: giữ nguyên màn cũ, `tablist` = `0`.
+
 ### Test
-- **`frontend/scripts/test-install-prompt.mjs`**: nâng lên **221/221** ca đạt — thực thi trực tiếp chuỗi script inline trong `node:vm` và hàm thuần `shouldReserveInstallPrompt`, đối chiếu 1-1 với `shouldShow` trên toàn bộ 26 cấu hình User-Agent/điểm chạm, 19 đường dẫn cho phép & nơi cấm, chế độ standalone, cờ `installed`/`shop_app_launched_v1`, các mốc 7 ngày bấm `X`, JSON hỏng, `localStorage`/`matchMedia` ném lỗi bảo mật, `focusMainContent({ preventScroll: true })`, và hợp đồng nhãn nút `"Cài đặt"` + `white-space: nowrap` + câu hướng dẫn `/install-app/` (`LD-6`).
-- **`frontend/e2e/shop_install_app.py`, `frontend/e2e/shop_install_app_qa.py`**: cập nhật toàn bộ bộ chọn sang `name="Cài đặt"`, bổ sung ca kiểm ở `320 px` & `360 px` (nút `"Cài đặt"` một dòng, thanh một hàng cao đúng `53 px` khớp `--h-install-bar`, không còn nút `"Cài"`, câu hướng dẫn `/install-app/` nhắc `nút “Cài đặt”`), giữ nguyên kiểm chứng `LD-1` và `LD-2`:
+- **`frontend/scripts/test-install-prompt.mjs`**: nâng lên **258/258** ca đạt — thực thi trực tiếp chuỗi script inline trong `node:vm` và hàm thuần `shouldReserveInstallPrompt`, đối chiếu 1-1 với `shouldShow` trên toàn bộ 26 cấu hình User-Agent/điểm chạm, 19 đường dẫn cho phép & nơi cấm, chế độ standalone, cờ `installed`/`shop_app_launched_v1`, các mốc 7 ngày bấm `X`, JSON hỏng, `localStorage`/`matchMedia` ném lỗi bảo mật, `focusMainContent({ preventScroll: true })`, hợp đồng nhãn nút `"Cài đặt"` (`LD-6`), và `resolveDefaultInstallTab` trên toàn bộ tổ hợp nền tảng/User-Agent cùng hợp đồng tab WAI-ARIA + `AndroidInstallGuide` (`LD-7`).
+- **`frontend/e2e/shop_install_app.py`, `frontend/e2e/shop_install_app_qa.py`**: cập nhật toàn bộ bộ chọn sang `name="Cài đặt"`, kiểm chứng 2 thẻ `"iPhone (Safari)"` và `"Android (Chrome)"` (mở sẵn theo máy, đổi thẻ tại chỗ, điều hướng phím mũi tên, nút `"Cài đặt"` một chạm ở đầu thẻ Android khi có sự kiện cài, dòng Chrome trên iPhone, Zalo/Facebook có hộp nhắc ở trên + 2 thẻ bên dưới, standalone giữ nguyên, `320 / 360 / 1280 px` không cuộn ngang), giữ nguyên kiểm chứng `LD-1` và `LD-2`:
   - `LD-1-AC1`: điện thoại 360 px giữ các gói `/_next/static/**/*.js` chậm 1,5 giây bằng `page.route` trên `/`, `/shop/`, `/about/`, đo vị trí đầu header trước và sau khi JS chạy lệch `<= 1 px`.
   - `LD-1-AC2`: máy tính 1280 px, điện thoại đã bấm `X` trong 7 ngày, `/shop/cart/`, `/shop/checkout/`, chế độ `standalone` giữ JS 1,5 giây đều không có khoảng trống phía trên header ở mọi thời điểm.
   - `LD-1-AC3`: chuyển trang phía client sang `/shop/cart/` và bấm `X` trên `/` gỡ ngay thuộc tính cùng chỗ chừa (`height = 0`, đầu header `= 0`).
@@ -90,7 +109,7 @@ Route (app)                                 Size  First Load JS
 ├ ○ /_not-found                            575 B         104 kB
 ├ ○ /about                               4.29 kB         138 kB
 ├ ○ /blog                                 9.3 kB         146 kB
-├ ○ /install-app                         5.26 kB         134 kB
+├ ○ /install-app                         5.58 kB         135 kB
 ├ ○ /pages                               5.38 kB         138 kB
 ├ ○ /shop                                10.1 kB         143 kB
 ├ ○ /shop/cart                           10.5 kB         148 kB
@@ -113,7 +132,7 @@ check-pwa-build (--mode off): XANH — bản build đạt hợp đồng PWA.
 
 ### Lệnh 3: `cd frontend && node scripts/test-install-prompt.mjs`
 ```text
-test-install-prompt: 221/221 đạt
+test-install-prompt: 258/258 đạt
 ```
 
 ### Lệnh 4: `python3 scripts/check_naming.py`
