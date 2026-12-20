@@ -54,20 +54,30 @@ def steps(s) -> None:
 
     s.click(
         css="#pc-grid-CA-THU",
-        say="Mình bấm vào món Cá thu để xem kỹ thông tin chi tiết trước khi chọn mua.",
-        zoom=True,
+        say="Mình bấm vào món Cá thu.",
+        zoom=False,
     )
     s.wait_for(role=("heading", "Cá thu"))
 
+    s.scroll(delta_y=340)
+
     s.highlight(
-        text="165.000đ",
-        say="Trang chi tiết hiện rõ giá bán theo ký và trạng thái Còn hàng ngay dưới tên món.",
+        text="Cá · Mã CA-THU",
+        say="Ở đầu trang chi tiết là nhóm hàng, mã món và tên món Cá thu hiển thị rõ ràng.",
         zoom=True,
     )
 
-    s.scroll(
-        text="Cảng cá Phan Thiết",
-        say="Kéo xuống bên dưới, bạn xem được đầy đủ quy cách đóng gói hút chân không, cách bảo quản ngăn đá và nguồn hàng từ cảng.",
+    s.highlight(
+        text="165.000đ",
+        say="Ngay bên dưới hiện rõ giá bán theo ký và nhãn Còn hàng để bạn dễ chọn khối lượng.",
+        zoom=True,
+    )
+
+    s.scroll(css="section[aria-labelledby='item-info']")
+
+    s.highlight(
+        css="section[aria-labelledby='item-info']",
+        say="Trong khối Thông tin sản phẩm, bạn xem được đầy đủ quy cách đóng gói hút chân không, cách bảo quản ngăn đá và nguồn hàng từ cảng.",
         zoom=True,
     )
 
