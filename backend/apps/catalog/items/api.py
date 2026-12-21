@@ -63,13 +63,24 @@ class ItemViewSet(viewsets.ModelViewSet):
     permission_classes = [BusinessModelPermissions]
 
     def perform_update(self, serializer):
-        """SHOP-2b-01 AC6: ghi AuditLog `update_item` chỉ với TÊN trường đã đổi, không chép chữ tự do (bất biến 9)."""
+        """SHOP-2b-01 AC6 & CR-11-AC6 (02b §7.1): ghi AuditLog `update_item` chỉ với TÊN trường đã đổi (không chép chữ
+        tự do — bất biến 9); riêng `sale_status`, `self_declaration_no`, `self_declaration_date` ghi thêm `from -> to`."""
+        tracked_value_fields = ("sale_status", "self_declaration_no", "self_declaration_date")
         instance = serializer.instance
         before = {name: getattr(instance, name) for name in serializer.validated_data if hasattr(instance, name)}
         item = serializer.save()
         changed = sorted(name for name, old in before.items() if getattr(item, name) != old)
         if changed:
-            record_audit("update_item", actor=self.request.user, obj=item, changes={"fields": changed})
+            diff = {"fields": changed}
+            for field_name in tracked_value_fields:
+                if field_name in changed:
+                    old_val = before[field_name]
+                    new_val = getattr(item, field_name)
+                    diff[field_name] = {
+                        "from": old_val.isoformat() if hasattr(old_val, "isoformat") else old_val,
+                        "to": new_val.isoformat() if hasattr(new_val, "isoformat") else new_val,
+                    }
+            record_audit("update_item", actor=self.request.user, obj=item, changes=diff)
 
     def get_queryset(self):
         # A2-AC16: bộ lọc "Chưa có ảnh" cho UC-A5 (nhập ảnh ban đầu cho toàn bộ danh mục).

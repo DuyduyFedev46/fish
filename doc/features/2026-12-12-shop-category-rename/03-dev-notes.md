@@ -1407,3 +1407,167 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 
 - **Việc còn lại**: Sau khi gộp lô `B-BE` + `C-BE` + `C-SHOP`, điều phối viên / `qa-tester` chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow` trên cổng cố định `8000/3000/3100` để thu bộ ảnh chụp 360 px và 1280 px trên BE thật (`01b-hot-deal`, `01c-hot-deal-detail`, `40-cr8-price-changed`, `41-cr9-voucher-capped`).
 - **Câu hỏi 🔴**: Không có.
+
+## Lô D-BE — Đơn vị hiển thị combo ("hũ") và trạng thái "Sắp có" chặn đặt ở máy chủ (CR-10, CR-11)
+
+> Vai: `be-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-10** (AC1…AC6, AC8), **CR-11** (AC1, AC3, AC4, AC6…AC11), **CR-8-AC7** (phần "Sắp có") (`02c-giao-viec.md:61, 178, 183-188`).
+
+### 1. Tệp đã thêm / sửa
+
+- `backend/apps/catalog/items/services.py`:
+  - `sale_unit(item)`: `SIMPLE` trả `"kg"`; `BUNDLE` trả `(item.display_unit or "").strip() or "combo"` (`BR-DM-43`, `CR-10-AC1, AC6`).
+  - `stock_level(item)`: trả `"out"` ngay cho món `sale_status == Item.SaleStatus.COMING_SOON` trước khi tính tồn (`02b` §7.1, `CR-8-AC7`, `CR-11-AC1`).
+- `backend/apps/catalog/items/serializers.py` (**chỉ** `ItemSerializer`, không đụng `ItemGroupSerializer` hay `BundleLineSerializer`):
+  - Thêm 4 khoá vào `ItemSerializer.Meta.fields` (`02b` §3.7): `sale_status`, `display_unit`, `self_declaration_no`, `self_declaration_date`.
+  - `validate_display_unit` & `validate`: chuẩn hoá Unicode `NFC` + cắt khoảng trắng; rỗng → lưu `""` (Shop hiển thị `"combo"`); có giá trị mà mặt hàng không phải `BUNDLE`, dài `> 10` ký tự, hoặc chứa chữ số/ký tự khác chữ cái và khoảng trắng → `400 {"display_unit": ["Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo."]}` (`CR-10-AC6`, `02b` §7.2); kiểm thêm `public_claim_error`.
+  - `validate`: chặn chuyển từ `COMING_SOON` sang `ON_SALE` khi mặt hàng chưa có giá niêm yết hiệu lực hôm nay (`current_item_price(self.instance) is None`) với `400 {"sale_status": ["Đặt giá niêm yết trước khi mở bán."]}` (`CR-11-AC7`, `02b` §7.1); tạo mới mặt hàng thường (`POST`, trước khi đặt giá) vẫn trả `201`.
+  - `_validate_public_text`, `validate_name` & `validate`: kiểm cụm chữ cấm L9 (`public_claim_error`) trên mọi mặt hàng và khi trạng thái cuối là `COMING_SOON` chặn thêm chữ công dụng/sức khoẻ (`public_claim_error(..., coming_soon=True)`) trên cả 6 trường chữ công khai (`name`, `short_note`, `spec`, `storage`, `origin`, `description`), kể cả khi đổi món đang `ON_SALE` có sẵn chữ đó sang `COMING_SOON` (`CR-11-AC8`, `02b` §7.1 & §8 R7).
+- `backend/apps/catalog/items/api.py` (**chỉ** `ItemViewSet.perform_update`):
+  - Giữ `changes["fields"]` (chỉ ghi tên trường để không bao giờ chép chữ tự do vào `AuditLog`, bất biến 9), đồng thời ghi thêm `{"from", "to"}` cho `sale_status`, `self_declaration_no`, `self_declaration_date` (định dạng ngày ISO) khi các trường đó thay đổi (`CR-11-AC6`, `02b` §7.1).
+- `backend/apps/catalog/items/shop_api.py`:
+  - Hoàn tất tập **17 khoá** món công khai trên `GET /api/shop/catalog/` và `GET /api/shop/catalog/<item_code>/` theo bảng giao việc `02b` §3.1 (thêm khoá `availability`: `"available"` | `"coming_soon"`).
+  - Hiển thị mặt hàng `is_active=True` có giá bán hôm nay **hoặc** `sale_status == COMING_SOON` (món `SIMPLE` thành phần không có giá niêm yết vẫn ẩn và không đếm vào `item_count` — `CR-10-AC5`); món `COMING_SOON` trả `200` ở cả danh sách và chi tiết với `availability = "coming_soon"`, `price = null`, `compare_at_price = null`, `discount_percent = null`, `is_hot_deal = false`, `hot_deal_rank = null`, `promotion_ends_at = null`, `stock_level = "out"`, được đếm vào `groups[].item_count` nhưng không đếm vào `hot_deal_count` (`CR-11-AC1, AC10`), che chữ công dụng cũ qua `_safe_text(..., coming_soon=True)` (`CR-11-AC8`), và tuyệt đối không trả `self_declaration_no` / `self_declaration_date` (`CR-11-AC11`).
+- `backend/apps/sales/orders/services.py` (**chỉ** `_bundle_components`), `backend/apps/sales/orders/shop_payload.py`, `backend/apps/sales/orders/serializers.py` (**chỉ** `OrderLineSerializer.unit`):
+  - `_bundle_components` chụp thêm `"display_unit": catalog_stock.sale_unit(item)` vào `SalesOrderLine.bundle_snapshot` (`02b` §7.2, §9 TL-9).
+  - `shop_payload.lines_payload` (tạo đơn & tra đơn Shop) và `OrderLineSerializer.unit` (chi tiết đơn ERP) đọc `line.bundle_snapshot.get("display_unit") or sale_unit(line.item)` để đơn đã đặt giữ nguyên đơn vị hiển thị lúc đặt và tương thích ngược với đơn cũ (`CR-10-AC2`, `02b` §3.8, §7.2).
+- `backend/apps/catalog/items/README.md`: cập nhật tài liệu module cho `CR-10`, `CR-11`.
+- Kiểm thử mới (TDD — đỏ trước, xanh sau, tổng **+16 test mới**):
+  - `backend/apps/catalog/items/tests/test_display_unit.py` (6 test: `CR-10-AC1, AC2, AC3, AC4, AC5, AC6, AC8`).
+  - `backend/apps/catalog/items/tests/test_coming_soon.py` (10 test trong 8 phương thức + subTest: `CR-11-AC1, AC3, AC4, AC6, AC7, AC8, AC9, AC10, AC11`, `CR-8-AC7`, `CR-5-AC22`).
+- Kiểm thử cũ đã sửa (đã xin phép điều phối viên qua `orca orchestration ask` — `msg_9c0056a149fc`, chỉ sửa đúng dòng assert tập khoá):
+  - `backend/apps/catalog/items/tests/test_shop_catalog.py`:
+    - `CatalogShapeTests.test_contract_shape_groups_and_items` (tập khoá món 16 → 17 thêm `"availability"`).
+  - `backend/apps/catalog/items/tests/test_shop_category_tree.py`:
+    - `EXPECTED_PUBLIC_ITEM_KEYS` / `ShopCategoryTreeTests.test_cr2_ac9_exact_group_and_item_keys_and_no_cost_or_batch_leak` (16 → 17 khoá thêm `"availability"`).
+  - `backend/apps/catalog/items/tests/test_shop_hot_deal.py`:
+    - `EXPECTED_ITEM_KEYS_C_BE` / `ShopHotDealApiTests.test_cr7_ac14_and_cr6_ac6_exact_keys_and_zero_cost_or_internal_promotion_leak` (16 → 17 khoá thêm `"availability"`).
+  - `backend/apps/sales/orders/tests/test_s10_api.py`:
+    - `S10DetailTests.test_s10_chi_tiet_day_du_tien_giao_hoan` (`body["lines"][0]` thêm `"unit": "kg"` theo `02b` §3.8 & §7.2).
+
+### 2. Endpoint, contract JSON thực tế & quy tắc nghiệp vụ
+
+- **Migration:** Không (dùng nền lô 0: `catalog 0014_item_sale_status_display_unit`).
+- **Lệch thiết kế:** Không.
+- **Shop danh mục & chi tiết món — `GET /api/shop/catalog/`, `GET /api/shop/catalog/<item_code>/` (đủ 17 khoá món):**
+```json
+{
+  "item_code": "HU-CA-HOI",
+  "name": "Hũ cá hồi ngâm tương 500 g",
+  "item_type": "BUNDLE",
+  "unit": "hũ",
+  "price": null,
+  "compare_at_price": null,
+  "discount_percent": null,
+  "is_hot_deal": false,
+  "hot_deal_rank": null,
+  "promotion_ends_at": null,
+  "availability": "coming_soon",
+  "stock_level": "out",
+  "min_qty": "1",
+  "qty_step": "1",
+  "group": {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": null},
+  "short_note": "",
+  "image": null
+}
+```
+- **ERP mặt hàng — `GET / POST / PATCH /api/catalog/items/`:** thêm `"sale_status": "ON_SALE" | "COMING_SOON"`, `"display_unit": "" | "hũ" | …`, `"self_declaration_no": ""`, `"self_declaration_date": null | "YYYY-MM-DD"`.
+- **ERP chi tiết đơn — `GET /api/sales/orders/{id}/` (`lines[]`):** thêm `"unit": "hũ" | "combo" | "kg"` (đọc từ `bundle_snapshot["display_unit"]` hoặc `sale_unit(line.item)`).
+- **Business rule & bất biến đã cài / kiểm:** `BR-DM-06`, `BR-DM-07`, `BR-DM-25`, `BR-DM-34`, `BR-DM-37`, `BR-DM-43`, `BR-BH-07`, `BR-BH-08`, `BR-BH-22`, `BR-BH-23`, `BR-BH-24`, `BR-PQ`, `BR-PQ-04`, `L8`, `L9`, `N5`, `N6`; bất biến 1 (không rò giá vốn, mã lô, tồn kg, không lộ số/ngày bản tự công bố ra Shop), bất biến 2 (phân quyền 3 tầng — chỉ `owner` sửa `display_unit` / `sale_status` / `self_declaration_*`), bất biến 3 (đóng băng đơn vị trên dòng đơn đã đặt), bất biến 9 (`AuditLog` `update_item` không chép chữ tự do; chỉ dùng dữ liệu giả).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- Repo:
+  - `apps.catalog.models.Item`, `ItemGroup`, `BundleLine`: `backend/apps/catalog/models/items.py:12`, `50`, `110`
+  - `apps.catalog.models.PriceList`, `ItemPrice`: `backend/apps/catalog/models/pricing.py:13`, `28`
+  - `apps.catalog.models.ItemPromotion`: `backend/apps/catalog/models/promotions.py:27`
+  - `apps.catalog.models.Voucher`: `backend/apps/catalog/models/vouchers.py:13`
+  - `apps.catalog.pricing.services.current_item_price`: `backend/apps/catalog/pricing/services.py:36`
+  - `apps.catalog.pricing.selling.selling_prices`, `selling_price`: `backend/apps/catalog/pricing/selling.py:86`, `151`
+  - `apps.catalog.items.public_text.PUBLIC_TEXT_LIMITS`, `public_text_error`, `public_claim_error`: `backend/apps/catalog/items/public_text.py:12`, `28`, `74`
+  - `apps.catalog.images.serializers.serialize_item_image`, `serialize_item_image_public`: `backend/apps/catalog/images/serializers.py:34`, `51`
+  - `apps.common.audit.record_audit`: `backend/apps/common/audit.py:96`
+  - `apps.common.formatting.iso_utc`: `backend/apps/common/formatting.py:43`
+  - `apps.common.tests.fixtures.make_user`, `client_for`: `backend/apps/common/tests/fixtures.py:17`, `27`
+  - `apps.accounts.roles.OWNER..CUSTOMER_SERVICE`: `backend/apps/accounts/roles.py:9-13`
+  - `apps.accounts.models.AuditLog`: `backend/apps/accounts/models.py:55`
+  - `apps.inventory.models.Batch`, `Warehouse`, `StockLedgerEntry`: `backend/apps/inventory/models/batches.py:24`, `backend/apps/inventory/models/warehouses.py:6`, `backend/apps/inventory/models/stock.py:8`
+  - `apps.inventory.batches.services.create_batch`, `publish_batch`: `backend/apps/inventory/batches/services.py:54`, `176`
+  - `apps.sales.models.SalesOrder`, `SalesOrderLine`, `SalesOrderLineBatch`, `SalesInvoiceLineBatch`: `backend/apps/sales/models/orders.py:10`, `113`, `162`, `backend/apps/sales/models/invoices.py:72`
+  - `apps.sales.orders.services.create_order`: `backend/apps/sales/orders/services.py:482`
+  - `apps.sales.payments.services.confirm_payment`: `backend/apps/sales/payments/services.py:134`
+  - `apps.sales.utils.money_vnd`, `money_str`, `kg_str`: `backend/apps/sales/utils.py:17`, `44`, `54`
+- Django (`Django==5.2.18` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `LazySettings` (`django.conf.settings`): `django/conf/__init__.py:45`
+  - `CacheHandler` (`django.core.cache.cache`): `django/core/cache/__init__.py:39`
+  - `QuerySet.get`, `first`, `update`, `filter`, `select_related`, `order_by`, `distinct`: `django/db/models/query.py:611`, `1099`, `1227`, `1489`, `1599`, `1721`, `1730`
+  - `timezone.localdate`, `timezone.now`: `django/utils/timezone.py:187`, `200`
+  - `get_user_model`: `django/contrib/auth/__init__.py:278`
+  - `TestCase`, `override_settings`: `django/test/testcases.py:1366`, `django/test/utils.py:468`
+- Django REST Framework (`djangorestframework==3.18.3` trong `backend/.venv/lib/python3.11/site-packages/`):
+  - `CharField`, `IntegerField`, `SerializerMethodField`: `rest_framework/fields.py:718`, `883`, `1913`
+  - `Serializer`, `ModelSerializer`: `rest_framework/serializers.py:352`, `919`
+  - `ValidationError`: `rest_framework/exceptions.py:143`
+  - `ModelViewSet`: `rest_framework/viewsets.py:243`
+  - `APIView`: `rest_framework/views.py:105`
+  - `AllowAny`: `rest_framework/permissions.py:133`
+  - `Response`: `rest_framework/response.py:14`
+  - `APIClient`: `rest_framework/test.py:267`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py collectstatic --noinput`:
+```text
+0 static files copied to '/Users/dangthiduyen/orca/workspaces/loc/claude-cr-d-be/backend/staticfiles', 154 unmodified, 403 post-processed.
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py test --parallel 1`:
+```text
+.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................QA-INFO thiếu no-store (200): ['/api/sales/payments/']
+...QA-INFO DELETE khach co don -> 409
+....QA-LO2 escalate lần 2 -> 201 AiAction cùng bước: 2
+.......QA-LO2 batch.retrieve theo Group: {'chu': 200, 'ql': 200, 'kho': 200, 'giao': 404, 'cskh': 404, 'direct': 404} rò-giá-vốn: {'chu': ['purchase_rate', 'landed_unit_cost', '110000'], 'ql': [], 'kho': []}
+...............................................................................................................................................................................................................................................................................CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+CẢNH BÁO: 1 đơn BOOKED quá hạn > 5 phút chưa bị huỷ — job huỷ TTL có thể đã chết (BR-BH-04). Hàng đang bị khoá vô hình.
+Job huỷ TTL khoẻ (không có đơn BOOKED quá hạn treo).
+...................................................................................................................................................................................................................................................Error auto-confirming txn TXN-L7-EXACT -> order SO261221-452628: ValueError
+......DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH2
+....DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+.............................................................................................................  accounts: đã đổi tên 5 Group (giữ id)
+  accounts: đã đổi tên 5 Group (giữ id)
+...........s......................ss...........................................................................ssss.ss............ssssssssss.......
+----------------------------------------------------------------------
+Ran 4338 tests in 265.275s
+
+OK (skipped=19)
+Destroying test database for alias 'default'...
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py makemigrations --check --dry-run`:
+```text
+System check identified some issues:
+
+WARNINGS:
+?: (content.W001) Thiếu cấu hình người bán: SELLER_NAME, SELLER_BUSINESS_TYPE, SELLER_REG_NO, SELLER_TAX_CODE, SELLER_ADDRESS, SELLER_PHONE, SELLER_EMAIL
+	HINT: Đặt các biến SELLER_* trong môi trường hoặc .env trước khi go-live.
+No changes detected
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Việc còn lại & câu hỏi 🔴
+
+- **Câu hỏi 🔴:** Không có.
+- **Việc còn lại cho lô sau & điều phối viên:**
+  - Lô `D-SHOP` (giao diện Shop cho món `"Sắp có"` với `price = null` và hiển thị đơn vị `"hũ"` kèm e2e trên backend thật sau khi gộp `D-BE` và `D-ERP`).
+  - Lô `F`: dựng cây danh mục, chuyển món và tạo các hũ ngâm tương mẫu ở trạng thái `"Sắp có"` trên staging trước QA tổng.

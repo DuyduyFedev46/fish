@@ -36,6 +36,7 @@ EXPECTED_ITEM_KEYS_C_BE = {
     "is_hot_deal",
     "hot_deal_rank",
     "promotion_ends_at",
+    "availability",
     "stock_level",
     "min_qty",
     "qty_step",

@@ -84,11 +84,19 @@ class OrderLineSerializer(serializers.Serializer):
     no = serializers.IntegerField()
     item_code = serializers.CharField(source="line.item.code")
     item_name = serializers.CharField(source="line.item.name")
+    unit = serializers.SerializerMethodField()
     qty_kg = KgField(source="line.qty")
     unit_price = MoneyField(source="line.rate")
     list_unit_price = MoneyField(source="line.list_rate")
     discount = MoneyField(source="line.discount_amount")
     line_total = MoneyField(source="line.amount")
+
+    def get_unit(self, row):
+        from apps.catalog.items.services import sale_unit
+
+        line = row["line"]
+        snapshot = line.bundle_snapshot if isinstance(line.bundle_snapshot, dict) else {}
+        return snapshot.get("display_unit") or sale_unit(line.item)
 
 
 class AllocationSerializer(CostFieldSerializerMixin, serializers.Serializer):

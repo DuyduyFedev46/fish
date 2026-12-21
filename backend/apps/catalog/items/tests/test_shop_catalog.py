@@ -204,7 +204,7 @@ class CatalogShapeTests(ShopCatalogBase):
         self.assertEqual(
             set(row),
             {"item_code", "name", "item_type", "unit", "price", "compare_at_price", "discount_percent",
-             "is_hot_deal", "hot_deal_rank", "promotion_ends_at", "stock_level", "min_qty", "qty_step",
+             "is_hot_deal", "hot_deal_rank", "promotion_ends_at", "availability", "stock_level", "min_qty", "qty_step",
              "group", "short_note", "image"},
         )
         self.assertEqual(row["price"], "278000")
