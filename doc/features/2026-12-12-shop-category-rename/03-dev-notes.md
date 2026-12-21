@@ -1571,3 +1571,145 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 - **Việc còn lại cho lô sau & điều phối viên:**
   - Lô `D-SHOP` (giao diện Shop cho món `"Sắp có"` với `price = null` và hiển thị đơn vị `"hũ"` kèm e2e trên backend thật sau khi gộp `D-BE` và `D-ERP`).
   - Lô `F`: dựng cây danh mục, chuyển món và tạo các hũ ngâm tương mẫu ở trạng thái `"Sắp có"` trên staging trước QA tổng.
+
+## Lô D-ERP — Đơn vị hiển thị combo ("hũ"), trạng thái bán "Sắp có" và hồ sơ tự công bố trên ERP (`CR-10`, `CR-11`)
+
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-10** (AC1, AC2, AC6, AC8 phần ERP), **CR-11** (AC1, AC6, AC7, AC8, AC9, AC11 phần ERP) (`02c-giao-viec.md:60, 183-188`; `BR-DM-25`, `BR-DM-43`, `BR-PQ`, `L8`, `L9`).
+
+### 1. Đã làm gì
+
+1. **TDD (đỏ trước, xanh sau — `erp-console/features/catalog/catalog.test.ts`):**
+   - Viết bộ ca kiểm thử đỏ trước (xác nhận 6 ca đỏ đúng `AssertionError` trước khi viết mã sản phẩm), mở rộng lên 8 nhóm kiểm thử mới (tổng `catalog.test.ts` **65/65** test xanh, toàn bộ `erp-console` **124/124** file — **1461/1461** test xanh), bao phủ:
+     - `priceUnit`, `priceCell`, `priceInfo`: `SIMPLE` luôn trả `"kg"` (kể cả khi truyền `display_unit`); `BUNDLE` mặc định `"combo"` khi `display_unit` rỗng và trả `"hũ"` khi đặt `display_unit = "hũ"` (`"180.000 đ/hũ"`, `"180.000 đ / hũ"` — `CR-10-AC1, AC2`).
+     - Kiểm form & dựng thân gửi (`emptyItemDraft`, `validateItem`, `itemInputOf`, `validateDisplayUnit`, `validateSelfDeclarationNo`, `validateSelfDeclarationDate`): rỗng lưu `""`; chặn `display_unit` `> 10` ký tự, có chữ số, chứa số điện thoại, ký tự đặc biệt hoặc đặt trên `SIMPLE` với đúng câu `"Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo."` (`CR-10-AC6`); kiểm `self_declaration_no <= 60` và `self_declaration_date` là ngày thực trên lịch `YYYY-MM-DD`.
+     - Kiểm `saleStatusPatchOf` (chỉ gửi các trường thật sự đổi trong `sale_status`, `self_declaration_no`, `self_declaration_date`; không đổi gì trả `{}`) và `saleStatusModalBannerError` (không nhân đôi lỗi ô của hộp thoại, nhưng vẫn đẩy lỗi trường khác như `description` lên banner đầu hộp).
+     - Mock `/api/catalog/items/` (`POST`, `PATCH`, `GET`): tạo/sửa combo với `display_unit = "hũ"`, xoá trống về `""`, giữ nguyên các combo khác (`""`); chặn mở bán (`COMING_SOON` → `ON_SALE`) khi chưa có giá niêm yết hiệu lực với `400 {"sale_status": ["Đặt giá niêm yết trước khi mở bán."]}` (`CR-11-AC7`); cho phép mở bán kèm số và ngày bản tự công bố sau khi đặt giá niêm yết và ghi vào dòng thời gian (`CR-11-AC6`); liên thông với `mockPromotionApi` của lô `B-ERP` chặn đặt khuyến mãi trên món `"Sắp có"` (`CR-5-AC22`).
+     - Kiểm chữ công khai (`publicClaimError`, `CR-11-AC8`, `L9`, `02b` §8 R7): chặn 5 cụm `L9` mọi lúc và chặn thêm 7 cụm công dụng/sức khoẻ (`"an toàn"`, `"sạch"`, `"đạt chuẩn"`, `"đã kiểm nghiệm"`, `"tốt cho sức khoẻ"`, `"chữa"`, `"bổ"`) khi trạng thái cuối là `"COMING_SOON"` (kể cả khi món đang `"ON_SALE"` đã có sẵn chữ `"tốt cho sức khỏe"` rồi mới `PATCH` chuyển sang `"COMING_SOON"`).
+     - Phân quyền & bất biến giá vốn (`CR-10-AC8`, `CR-11-AC9, AC11`): các vai `ql1` (`manager`), `kho1` (`warehouse_staff`), `giao1` (`delivery_staff`), `cs2` (`customer_service`), `nogroup1` đều nhận `403` khi `PATCH` `display_unit` / `sale_status` / `self_declaration_no`; phản hồi không chứa bất kỳ khoá giá vốn nào (`purchase_rate`, `landed_unit_cost`, `below_cost_warning`).
+     - Kết xuất `<Chip table={ITEM_SALE_STATUS} />` và kiểm wire JSON của `createItem` / `updateItem` khi chạy `NEXT_PUBLIC_USE_MOCK=0`.
+2. **Kiểu dữ liệu, tầng gọi API & thông điệp (`types.ts`, `api.ts`, `messages.ts`):**
+   - Khai báo `ItemSaleStatus = "ON_SALE" | "COMING_SOON"` và bổ sung đủ 4 khoá vào `CatalogItem`, `ItemInput`, `ItemPatch` theo `02b` §3.7: `sale_status`, `display_unit`, `self_declaration_no`, `self_declaration_date`.
+   - Thêm các chuỗi tiếng Việt chuẩn vào `CATALOG_MSG` (không mã `BR-*`, không thuật ngữ kỹ thuật); đồng bộ nhãn công tắc `is_active` trên form tạo mới thành `"Đang kinh doanh"` khớp `ENUMS.itemActive` để tách bạch rõ với `"Trạng thái bán"` (`"Đang bán"` / `"Sắp có"`).
+3. **Mô hình thuần & mock (`catalogModel.ts`, `mock.ts`):**
+   - Hiện thực `ITEM_SALE_STATUS`, `SALE_STATUS_OPTIONS`, `priceUnit`, `publicClaimError` (khớp 1–1 `_fold_claim_words` ở `backend/apps/catalog/items/public_text.py:62-83`), `validateDisplayUnit`, `isValidIsoCalendarDate` (dùng `Date.UTC` và `getUTC*`, tuân thủ `noLocalTime.test.ts`), `validateSelfDeclarationNo`, `validateSelfDeclarationDate`, `draftOfSaleStatus`, `validateSaleStatusDraft`, `saleStatusPatchOf`, `saleStatusModalBannerError`.
+   - Cập nhật `mock.ts`: bổ sung 3 mặt hàng mẫu dữ liệu giả trong nhóm `Ngâm tương` (`CA-HOI-NT` thành phẩm `SIMPLE` không giá niêm yết, `HU-CA-HOI` `BUNDLE` `display_unit: "hũ"` ở trạng thái `COMING_SOON`, `HU-TOM-NT` `BUNDLE` `display_unit: "hũ"` đang bán giá `180.000 đ/hũ` kèm hồ sơ tự công bố giả `01/CAVE/2026`); mô phỏng đầy đủ kiểm tra `02b` §3.7, §7.1, §7.2, §8 R6 & R7 và ghi dòng thời gian khi đổi đơn vị hiển thị, trạng thái bán, số/ngày tự công bố.
+4. **Giao diện ERP (`components/ItemForm.tsx`, `components/ItemDetailScreen.tsx`, `catalog.module.css`):**
+   - `ItemForm.tsx`: thêm ô chọn `"Trạng thái bán"` (`Đang bán` / `Sắp có`), ô `"Đơn vị hiển thị"` (chỉ hiện cho combo, placeholder `"combo"`, tối đa 10 ký tự), và cặp ô `"Số bản tự công bố"` / `"Ngày bản tự công bố"` khi trạng thái bán là `"Đang bán"`.
+   - `ItemDetailScreen.tsx`:
+     - Header hiện thêm chip `"Sắp có"` cạnh chip `"Đang kinh doanh"` khi mặt hàng ở trạng thái `COMING_SOON`.
+     - Lưới `Thông tin mặt hàng` hiện `"Trạng thái bán"` (kèm nút `"Mở bán mặt hàng"` / `"Đổi trạng thái bán"` **chỉ khi có `catalog.change_item`** — tức chỉ Chủ), `"Đơn vị hiển thị"` cho combo (sửa tại chỗ cho Chủ, hiện mặc định `"combo"` khi trống; chỉ đọc với vai khác), và `"Số bản tự công bố"` / `"Ngày bản tự công bố"` (sửa tại chỗ cho Chủ khi đang bán; chỉ đọc với vai khác).
+     - Hộp thoại `SaleStatusModal` cho phép Chủ chuyển `"Sắp có"` ↔ `"Đang bán"` kèm nhập số và ngày bản tự công bố trong cùng một lượt `PATCH` (`CR-11-AC6`), hiện đúng lỗi `"Đặt giá niêm yết trước khi mở bán."` dưới ô và đổi nút thành `"Thử lại"` khi món chưa có giá niêm yết (`CR-11-AC7`).
+   - Đã dựng bản tĩnh mock tạm trên cổng ngẫu nhiên ngoài `8000/3000/3100` và kiểm trực tiếp bằng Playwright Chromium ở **1280 px & 360 px × sáng & tối × Chủ (`loc`) & Quản lý (`ql1`)**: không tràn ngang (`scrollWidth <= innerWidth`), 0 lỗi console/pageerror, Quản lý chỉ xem và không có bất kỳ nút đổi trạng thái hay bút chì sửa nào. Sau khi kiểm xong đã tắt server tạm, xoá sạch `.next` / `out` và chạy lại bản build thật `NEXT_PUBLIC_USE_MOCK=0`.
+
+### 2. Lệch thiết kế / Giả định & lưu ý gửi điều phối viên
+
+- **Lệch thiết kế:** Không có (bám sát 100% contract `02b-tech-design.md` §3.7, §4, §5, §6.2, §7.1, §7.2, §8 R6/R7).
+- **Giả định nhỏ (trong phạm vi thiết kế):**
+  - Hồ sơ tự công bố (`self_declaration_no`, `self_declaration_date`) là trường không bắt buộc (`blank=True` / `null=True` theo `02b` §4 & `05-phap-ly.md` §3.4 mục 6) vì mặt hàng hải sản tươi không thuộc diện tự công bố; khi tạo mới ở trạng thái `"Sắp có"`, form ẩn 2 ô này và gửi `""` / `null`, đến khi Chủ mở bán (`"Đang bán"`) thì nhập kèm trong hộp `"Trạng thái bán"` hoặc sửa tại chỗ trên trang chi tiết.
+  - Ràng buộc `"Đặt giá niêm yết trước khi mở bán."` (`CR-11-AC7`, `02b` §7.1) áp dụng khi **đổi sang** `ON_SALE` trên mặt hàng đã tồn tại (`PATCH` từ `COMING_SOON` → `ON_SALE`), không chặn `POST` tạo mặt hàng mới mặc định `ON_SALE` (vì trong ERP giá niêm yết luôn được đặt sau khi mặt hàng đã có `id`).
+- **Lưu ý phát hiện trên `main` ngoài phạm vi file của lô D-ERP (để điều phối viên biết trước QA):**
+  - Khi chạy thử thêm `node scripts/check-no-mock.mjs` sau `NEXT_PUBLIC_USE_MOCK=0 npm run build`, script báo `erp-console/features/orders/api.ts` (từ lô `C-ERP`, ngoài phạm vi sửa của lô `D-ERP`) kéo chuỗi mock của `orders/mock.ts` vào một chunk, và từ `"Hải sản"` (`name: "Hải sản"` ở `catalog/mock.ts` lô `A-ERP`) trùng với chữ giao diện `"Hải sản"` trên trang in tem `app/print/label`. Toàn bộ chuỗi đặc trưng của lô `D-ERP` trong `catalog/mock.ts` (`cave_erp_mock_catalog_mode`, `HU-CA-HOI`, `HU-TOM-NT`, `01/CAVE/2026`) đã kiểm bằng `grep` trên `erp-console/out/` là **0 kết quả** (tree-shake sạch 100%).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- **Thư viện ngoài (`erp-console/node_modules/`):**
+  - `react` (`erp-console/node_modules/@types/react/index.d.ts`): `createElement` (`:529`), `useState` (`:1883`), `useRef` (`:2008`), `useMemo` (`:2077`), `useId` (`:2158`).
+  - `react-dom/server` (`erp-console/node_modules/@types/react-dom/server.d.ts`): `renderToStaticMarkup` (`:92`).
+  - `next/navigation` (`erp-console/node_modules/next/dist/client/components/navigation.d.ts`): `useSearchParams` (`:24`), `useRouter` (`:62`).
+  - `vitest` (`erp-console/node_modules/vitest/dist/index.d.ts`): `afterEach` (`:3`), `describe` (`:978`, `:1074`), `it` (`:1001`, `:1074`), `expect` (`:1074`), `vi` (`:1074`).
+- **Trong repo (`erp-console/` & đối chiếu nguồn `backend/`):**
+  - `backend/apps/catalog/models/items.py:57-91` (`Item.SaleStatus`, `sale_status`, `display_unit`, `self_declaration_no`, `self_declaration_date`).
+  - `backend/apps/catalog/items/public_text.py:28-83` (`public_text_error`, `ALWAYS_BANNED_CLAIMS`, `COMING_SOON_BANNED_CLAIMS`, `_fold_claim_words`, `public_claim_error`).
+  - `backend/apps/catalog/items/serializers.py:184-261` (`ItemSerializer`).
+  - `erp-console/shared/lib/http.ts:20, 38, 208, 306` (`ApiError`, `Paginated`, `apiFetch`, `loadErrorText`).
+  - `erp-console/shared/lib/format.ts:5, 13, 19, 83, 100, 106` (`money`, `vnd`, `kg`, `todayInVietnam`, `dateKeyInVietnam`, `dateOnly`).
+  - `erp-console/shared/lib/enums.ts:9, 19, 345` (`EnumTable`, `ENUMS`, `enumOf`).
+  - `erp-console/shared/lib/search.ts:4, 15` (`fold`, `matches`).
+  - `erp-console/shared/ui/Chip.tsx:10` (`Chip`).
+  - `erp-console/shared/ui/Icon.tsx:2` (`Icon`).
+  - `erp-console/shared/ui/detail/DetailPage.tsx:15` (`DetailPage`), `DetailHeader.tsx:21` (`DetailHeader`), `InfoGrid.tsx:16` (`InfoGrid`), `InfoField.tsx:49` (`InfoField`), `Section.tsx:18` (`Section`), `Timeline.tsx:15` (`Timeline`).
+  - `erp-console/shared/ui/form/Field.tsx:54` (`Field`), `Choice.tsx:18, 39` (`Switch`, `RadioGroup`), `FormAlert.tsx:11` (`FormAlert`), `FormPage.tsx:51` (`FormPage`), `FormSection.tsx:13, 27` (`FormSection`, `FormGrid`), `useSubmit.ts:51, 62, 73` (`fieldErrorsOf`, `primaryLabel`, `useSubmit`).
+  - `erp-console/shared/ui/overlay/Modal.tsx:30` (`Modal`), `Toast.tsx:37` (`useToast`).
+  - `erp-console/features/catalog/permissions.ts:4, 60` (`CATALOG_PERM`, `catalogAbility`).
+  - `erp-console/features/catalog/promotions/mock.ts:305-309, 361` (`validateRangeAndPrice` đọc `item.sale_status`, `mockPromotionApi`).
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd erp-console && npm ci`:
+```text
+added 204 packages, and audited 205 packages in 4s
+
+81 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+```
+
+- `cd erp-console && npx tsc --noEmit`:
+```text
+(exit code 0, 0 dòng lỗi)
+```
+
+- `cd erp-console && npm test`:
+```text
+   ✓ SR-AIS-03: lưu không làm mất cấu hình nhóm (6)
+     ✓ nền: nhóm Thu mua OFF làm mọi lệnh của nhóm OFF 758ms
+     ✓ đổi 1 lệnh rồi lưu bằng buildMyConfigPayload: mọi lệnh khác giữ nguyên mức, nhóm vẫn OFF 1265ms
+     ✓ không đổi gì rồi lưu: không lệnh nào đổi mức (đặc biệt không OFF -> C/A) 1264ms
+     ✓ ghi lại đủ cả nhóm chưa cấu hình: giá trị gửi bằng đúng giá trị mặc định nên mức không đổi 760ms
+     ✓ tái hiện lỗi cũ: lưu KHÔNG kèm groups thì BE đặt lại group_levels = {} và lệnh OFF thành C 1260ms
+   ✓ B1: ô ngưỡng theo cờ supports_limits, không theo việc limits đang có khoá (5)
+     ✓ xoá cả hai ô rồi lưu qua mock: BE trả limits null nhưng supports_limits vẫn true nên ô còn để nhập lại 508ms
+   ✓ B2: thông báo lỗi lưu nêu rõ lệnh nào (5)
+     ✓ qua mock thật: lệnh ngoài quyền gửi lên -> 400 BR-AI-19, thông báo nêu id lệnh sai (mock trải errors như BE) 505ms
+
+ Test Files  124 passed (124)
+      Tests  1461 passed (1461)
+   Start at  02:10:31
+   Duration  8.36s (tests 59%, transform 24%, import 15%, worker 2%)
+
+    Isolate  124 workers spawned · ~94ms startup each (spawn + environment, per file)
+             at least ~1.58s faster with isolate: false — reuses workers across files instead of one per file
+```
+
+- `cd erp-console && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build`:
+```text
+├ ○ /returns                             2.73 kB         138 kB
+├ ○ /returns/detail                      7.12 kB         149 kB
+├ ○ /set-password                        2.84 kB         116 kB
+├ ○ /staff                               8.96 kB         143 kB
+├ ○ /staff/detail                        7.09 kB         148 kB
+├ ○ /stocktake                           9.62 kB         130 kB
+├ ○ /stocktake/detail                    9.81 kB         146 kB
+├ ○ /stocktake/edit                        141 B         131 kB
+├ ○ /stocktake/new                         142 B         131 kB
+├ ○ /suppliers                           9.68 kB         135 kB
+├ ○ /suppliers/detail                    5.29 kB         150 kB
+├ ○ /vouchers                            7.63 kB         151 kB
+├ ○ /vouchers/edit                         208 B         152 kB
+└ ○ /vouchers/new                          208 B         152 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/1255-1886d13c927fe969.js      46.4 kB
+  ├ chunks/4bd1b696-100b9d70ed4e49c1.js  54.2 kB
+  └ other shared chunks (total)          2.81 kB
+
+
+○  (Static)  prerendered as static content
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Còn lại gì & câu hỏi 🔴
+
+- **Còn lại:** Sau khi điều phối viên gộp `D-BE` và `D-ERP` (cùng `D-SHOP`), chạy kiểm thử tích hợp end-to-end với backend thật (`NEXT_PUBLIC_USE_MOCK=0`) trên cổng `8000/3000/3100` theo `02c-giao-viec.md`.
+- **Câu hỏi mở 🔴:** Không có.

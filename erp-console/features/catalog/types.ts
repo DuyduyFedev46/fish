@@ -4,6 +4,9 @@
 
 export type ItemType = "SIMPLE" | "BUNDLE";
 
+/** Trạng thái mở bán của mặt hàng trên Shop (CR-11, 02b §3.7): ON_SALE = Đang bán, COMING_SOON = Sắp có. */
+export type ItemSaleStatus = "ON_SALE" | "COMING_SOON";
+
 export type ItemImageUrls = { thumb: string; card: string; detail: string };
 
 /** `image` trong danh sách/chi tiết mặt hàng (GET) — như response tải ảnh nhưng BỎ `uploaded_by`. */
@@ -50,6 +53,13 @@ export type CatalogItem = {
   spec: string;
   storage: string;
   origin: string;
+  /** Trạng thái bán trên Shop (CR-11, 02b §3.7): ON_SALE (mặc định) hoặc COMING_SOON. */
+  sale_status: ItemSaleStatus;
+  /** Đơn vị hiển thị cho combo (CR-10, 02b §3.7): "" = mặc định ("combo"), vd "hũ". */
+  display_unit: string;
+  /** Hồ sơ tự công bố sản phẩm (CR-11-AC6, 02b §3.7): chỉ lưu ở ERP, không bao giờ ra API Shop. */
+  self_declaration_no: string;
+  self_declaration_date: string | null;
   bundle_lines: BundleLine[];
   image: CatalogItemImage | null;
   /** Không có key với người thiếu `catalog.view_itemprice`; `null` = chưa có giá hiệu lực. */
@@ -72,10 +82,29 @@ export type ItemInput = {
   spec?: string;
   storage?: string;
   origin?: string;
+  sale_status?: ItemSaleStatus;
+  display_unit?: string;
+  self_declaration_no?: string;
+  self_declaration_date?: string | null;
 };
 
 /** PATCH một phần: chỉ trường đổi. Chủ mới được (catalog.change_item). */
-export type ItemPatch = Partial<Pick<ItemInput, "name" | "description" | "is_active" | "short_note" | "spec" | "storage" | "origin">>;
+export type ItemPatch = Partial<
+  Pick<
+    ItemInput,
+    | "name"
+    | "description"
+    | "is_active"
+    | "short_note"
+    | "spec"
+    | "storage"
+    | "origin"
+    | "sale_status"
+    | "display_unit"
+    | "self_declaration_no"
+    | "self_declaration_date"
+  >
+>;
 
 export type BundleLineInput = { bundle: number; component: number; qty_per_bundle: string };
 

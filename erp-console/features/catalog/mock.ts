@@ -37,7 +37,17 @@ import { beError } from "@/shared/lib/beErrors.mock";
 import { dateKeyInVietnam, todayInVietnam, vnd } from "@/shared/lib/format";
 import type { MockRequest, MockResponse, Paginated } from "@/shared/lib/http";
 import { fold } from "@/shared/lib/search";
-import { addDays, GROUP_LIMITS, isReservedHotDealName, sortGroupsAsTree } from "./catalogModel";
+import {
+  addDays,
+  GROUP_LIMITS,
+  isReservedHotDealName,
+  isValidIsoCalendarDate,
+  ITEM_LIMITS,
+  ITEM_SALE_STATUS,
+  publicClaimError,
+  sortGroupsAsTree,
+  validateDisplayUnit,
+} from "./catalogModel";
 import { mockVoucherRoutes, resetVouchers } from "./voucherMock";
 import { CATALOG_PERM as P } from "./permissions";
 import type {
@@ -47,6 +57,7 @@ import type {
   ImageWarning,
   ItemGroup,
   ItemPrice,
+  ItemSaleStatus,
   PriceList,
   PricingRule,
   UploadImageResponse,
@@ -143,11 +154,16 @@ function seed(): Store {
     active: boolean,
     image: CatalogItemImage | null,
     description = "",
+    extra: Partial<Pick<StoredItem, "sale_status" | "display_unit" | "self_declaration_no" | "self_declaration_date" | "has_batch_no" | "has_expiry_date">> = {},
   ): StoredItem => ({
     short_note: "",
     spec: "",
     storage: "",
     origin: "",
+    sale_status: "ON_SALE",
+    display_unit: "",
+    self_declaration_no: "",
+    self_declaration_date: null,
     id,
     code,
     name,
@@ -155,11 +171,12 @@ function seed(): Store {
     item_type: type,
     stock_uom: "Kg",
     shelf_life_in_days: type === "BUNDLE" ? 3 : 5,
-    has_batch_no: true,
-    has_expiry_date: true,
+    has_batch_no: type !== "BUNDLE",
+    has_expiry_date: type !== "BUNDLE",
     is_active: active,
     description,
     image,
+    ...extra,
     audit: [{ at: agoIso(60 - id), kind: "item_created", label: "Tạo mặt hàng", by: "Lộc" }],
   });
   const items: StoredItem[] = [
@@ -192,11 +209,24 @@ function seed(): Store {
     item(9, "TOM-THE", "Tôm thẻ", 5, "SIMPLE", true, null),
     item(10, "BACH-TUOC", "Bạch tuộc tươi", 6, "SIMPLE", true, null),
     item(11, "CUA-CM", "Cua Cà Mau", 7, "SIMPLE", true, null),
+    item(12, "CA-HOI-NT", "Cá hồi ngâm tương thành phẩm", 4, "SIMPLE", true, null),
+    item(13, "HU-CA-HOI", "Hũ cá hồi ngâm tương 500 g", 4, "BUNDLE", true, null, "", {
+      sale_status: "COMING_SOON",
+      display_unit: "hũ",
+    }),
+    item(14, "HU-TOM-NT", "Hũ tôm ngâm tương 500 g", 4, "BUNDLE", true, null, "", {
+      sale_status: "ON_SALE",
+      display_unit: "hũ",
+      self_declaration_no: "01/CAVE/2026",
+      self_declaration_date: "2026-12-01",
+    }),
   ];
   const lines: StoredLine[] = [
     { id: 1, bundle: 6, component: 3, qty_per_bundle: "0.300" },
     { id: 2, bundle: 6, component: 4, qty_per_bundle: "0.300" },
     { id: 3, bundle: 6, component: 1, qty_per_bundle: "0.400" },
+    { id: 4, bundle: 13, component: 12, qty_per_bundle: "0.500" },
+    { id: 5, bundle: 14, component: 3, qty_per_bundle: "0.500" },
   ];
   const groups: Store["groups"] = [
     {
@@ -247,6 +277,7 @@ function seed(): Store {
     price(9, 260000, -12, null),
     price(10, 175000, -12, null),
     price(11, 420000, -12, null),
+    price(14, 180000, -10, null),
   ];
   const rules: Store["rules"] = [
     {
@@ -408,21 +439,23 @@ function publicTextError(v: string): string | null {
   return null;
 }
 
-const FORBIDDEN_PUBLIC_CLAIMS = ["rẻ nhất", "giá sốc nhất thị trường", "giá gốc", "xả kho", "cận hạn"] as const;
-
-/** Mô phỏng `public_claim_error` của BE (02b §8 R7): chặn các cụm chữ cấm L9 (không dấu, không phân biệt hoa thường). */
-function publicClaimError(v: string): string | null {
-  const folded = fold(v).replace(/\s+/g, " ");
-  if (!folded) return null;
-  for (const claim of FORBIDDEN_PUBLIC_CLAIMS) {
-    const pattern = new RegExp(`(^|[^a-z0-9])${fold(claim)}(?=$|[^a-z0-9])`);
-    if (pattern.test(folded)) return `Không dùng chữ "${claim}" trên Shop.`;
-  }
-  return null;
-}
-
-function validateItem(body: Record<string, unknown>, partial: boolean, selfId: number | null): MockResponse | null {
+function validateItem(body: Record<string, unknown>, partial: boolean, existing: StoredItem | null): MockResponse | null {
   const f: Record<string, string[]> = {};
+  const selfId = existing?.id ?? null;
+
+  let nextSaleStatus: ItemSaleStatus = existing?.sale_status ?? "ON_SALE";
+  if ("sale_status" in body && body.sale_status !== undefined) {
+    if (body.sale_status !== "ON_SALE" && body.sale_status !== "COMING_SOON") {
+      f.sale_status = ["Giá trị không hợp lệ."];
+    } else {
+      nextSaleStatus = body.sale_status;
+      if (existing && existing.sale_status !== "ON_SALE" && nextSaleStatus === "ON_SALE" && currentPrice(existing.id) === null) {
+        f.sale_status = ["Đặt giá niêm yết trước khi mở bán."];
+      }
+    }
+  }
+  const isComingSoon = nextSaleStatus === "COMING_SOON";
+
   if (!partial || "code" in body) {
     const code = text(body.code);
     if (!code) f.code = [REQUIRED];
@@ -433,6 +466,13 @@ function validateItem(body: Record<string, unknown>, partial: boolean, selfId: n
     const name = text(body.name);
     if (!name) f.name = [REQUIRED];
     else if (name.length > 200) f.name = ["Đảm bảo trường này có không quá 200 ký tự."];
+    else if (!existing || name !== existing.name || isComingSoon) {
+      const badName = (!existing || name !== existing.name ? publicTextError(name) : null) ?? publicClaimError(name, isComingSoon);
+      if (badName) f.name = [badName];
+    }
+  } else if (existing && isComingSoon) {
+    const badExistingName = publicClaimError(existing.name, true);
+    if (badExistingName) f.name = [badExistingName];
   }
   if (!partial) {
     if (!store().groups.some((g) => g.id === numberOf(body.item_group))) f.item_group = ["Chọn nhóm hàng."];
@@ -443,11 +483,45 @@ function validateItem(body: Record<string, unknown>, partial: boolean, selfId: n
     if (n === null || n < 0 || !Number.isInteger(n)) f.shelf_life_in_days = ["Nhập số ngày là số nguyên không âm."];
   }
   if ("is_active" in body && typeof body.is_active !== "boolean") f.is_active = ["Giá trị không hợp lệ."];
+
+  const effectiveType = existing ? existing.item_type : body.item_type === "BUNDLE" ? "BUNDLE" : "SIMPLE";
+  if ("display_unit" in body && body.display_unit !== undefined) {
+    if (typeof body.display_unit !== "string") {
+      f.display_unit = ["Đơn vị hiển thị 1 tới 10 chữ, chỉ cho combo."];
+    } else {
+      const badUnit = validateDisplayUnit(body.display_unit, effectiveType);
+      if (badUnit) f.display_unit = [badUnit];
+    }
+  }
+
+  if ("self_declaration_no" in body && body.self_declaration_no !== undefined) {
+    if (typeof body.self_declaration_no !== "string") {
+      f.self_declaration_no = ["Giá trị không hợp lệ."];
+    } else if (body.self_declaration_no.trim().length > ITEM_LIMITS.selfDeclarationNo) {
+      f.self_declaration_no = ["Số bản tự công bố tối đa 60 ký tự."];
+    }
+  }
+
+  if ("self_declaration_date" in body && body.self_declaration_date !== undefined && body.self_declaration_date !== null && body.self_declaration_date !== "") {
+    if (typeof body.self_declaration_date !== "string" || !isValidIsoCalendarDate(body.self_declaration_date.trim())) {
+      f.self_declaration_date = ["Ngày bản tự công bố không hợp lệ."];
+    }
+  }
+
   for (const [field, max] of [["short_note", 60], ["spec", 500], ["storage", 500], ["origin", 500], ["description", 2000]] as const) {
-    if (!(field in body)) continue;
-    const v = str(body[field]);
-    const bad = v.length > max ? (max === 60 ? "Tối đa 60 ký tự." : `Đảm bảo trường này có không quá ${max} ký tự.`) : publicTextError(v);
-    if (bad) f[field] = [bad];
+    if (field in body) {
+      const v = str(body[field]);
+      const bad =
+        v.length > max
+          ? max === 60
+            ? "Tối đa 60 ký tự."
+            : `Đảm bảo trường này có không quá ${max} ký tự.`
+          : (publicTextError(v) ?? publicClaimError(v, isComingSoon));
+      if (bad) f[field] = [bad];
+    } else if (existing && isComingSoon) {
+      const badClaim = publicClaimError(existing[field], true);
+      if (badClaim) f[field] = [badClaim];
+    }
   }
   return Object.keys(f).length ? { status: 400, body: f } : null;
 }
@@ -462,12 +536,15 @@ function itemsRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearc
       const bad = validateItem(body, false, null);
       if (bad) return bad;
       const id = Math.max(0, ...store().items.map((i) => i.id)) + 1;
+      const itemType = body.item_type === "BUNDLE" ? "BUNDLE" : "SIMPLE";
+      const saleStatus: ItemSaleStatus = body.sale_status === "COMING_SOON" ? "COMING_SOON" : "ON_SALE";
+      const declDate = typeof body.self_declaration_date === "string" && body.self_declaration_date.trim() ? body.self_declaration_date.trim() : null;
       const it: StoredItem = {
         id,
         code: text(body.code),
         name: text(body.name),
         item_group: Number(body.item_group),
-        item_type: body.item_type === "BUNDLE" ? "BUNDLE" : "SIMPLE",
+        item_type: itemType,
         stock_uom: "Kg",
         shelf_life_in_days: numberOf(body.shelf_life_in_days) ?? 365,
         has_batch_no: body.has_batch_no !== false,
@@ -478,6 +555,10 @@ function itemsRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearc
         spec: str(body.spec),
         storage: str(body.storage),
         origin: str(body.origin),
+        sale_status: saleStatus,
+        display_unit: itemType === "BUNDLE" ? str(body.display_unit) : "",
+        self_declaration_no: str(body.self_declaration_no),
+        self_declaration_date: declDate,
         image: null,
         audit: [],
       };
@@ -496,7 +577,7 @@ function itemsRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearc
     if (!it) return NOT_FOUND;
     if (mode() === "savefail") return SERVER_ERROR;
     const body = bodyOf(req);
-    const bad = validateItem(body, true, it.id);
+    const bad = validateItem(body, true, it);
     if (bad) return bad;
     if (typeof body.name === "string" && text(body.name) !== it.name) {
       it.name = text(body.name);
@@ -510,6 +591,37 @@ function itemsRoutes(me: Me, req: MockRequest, pathname: string, query: URLSearc
       if (field in body && str(body[field]) !== it[field]) {
         it[field] = str(body[field]);
         audit(it, "item_updated", "Sửa chữ hiển thị trên Shop", me);
+      }
+    }
+    if (typeof body.display_unit === "string") {
+      const nextUnit = str(body.display_unit);
+      if (nextUnit !== it.display_unit) {
+        const prevLabel = it.display_unit || "combo";
+        const nextLabel = nextUnit || "combo";
+        it.display_unit = nextUnit;
+        audit(it, "item_updated", `Đổi đơn vị hiển thị: ${prevLabel} → ${nextLabel}`, me);
+      }
+    }
+    if (body.sale_status === "ON_SALE" || body.sale_status === "COMING_SOON") {
+      if (body.sale_status !== it.sale_status) {
+        const prevLabel = ITEM_SALE_STATUS[it.sale_status]?.label ?? it.sale_status;
+        const nextLabel = ITEM_SALE_STATUS[body.sale_status]?.label ?? body.sale_status;
+        it.sale_status = body.sale_status;
+        audit(it, "item_updated", `Đổi trạng thái bán: ${prevLabel} → ${nextLabel}`, me);
+      }
+    }
+    if (typeof body.self_declaration_no === "string") {
+      const nextNo = str(body.self_declaration_no);
+      if (nextNo !== it.self_declaration_no) {
+        it.self_declaration_no = nextNo;
+        audit(it, "item_updated", "Cập nhật số bản tự công bố", me);
+      }
+    }
+    if ("self_declaration_date" in body && body.self_declaration_date !== undefined) {
+      const nextDate = typeof body.self_declaration_date === "string" && body.self_declaration_date.trim() ? body.self_declaration_date.trim() : null;
+      if (nextDate !== it.self_declaration_date) {
+        it.self_declaration_date = nextDate;
+        audit(it, "item_updated", "Cập nhật ngày bản tự công bố", me);
       }
     }
     if (typeof body.is_active === "boolean" && body.is_active !== it.is_active) {

@@ -29,6 +29,7 @@ import {
   lineInputOf,
   parentGroupNotice,
   parseItemTypeParam,
+  SALE_STATUS_OPTIONS,
   saveErrorMessage,
   validateItem,
   type ItemDraft,
@@ -37,6 +38,7 @@ import {
 } from "../catalogModel";
 import { CATALOG_MSG as M } from "../messages";
 import { catalogAbility } from "../permissions";
+import type { ItemSaleStatus } from "../types";
 import { useGroupOptions, useItemOptions } from "../useCatalogOptions";
 import s from "../catalog.module.css";
 
@@ -184,7 +186,51 @@ function ItemFormBody({ type }: { type: "SIMPLE" | "BUNDLE" }) {
             {groupNotice && <FormAlert kind="warn">{groupNotice}</FormAlert>}
           </div>
           <Field label={M.fieldItemShelfLife} type="number" unit="ngày" required name="shelf_life_in_days" value={draft.shelfLife} onChange={set("shelfLife")} error={errs.shelfLife ?? sub.fieldErrors.shelf_life_in_days} disabled={locked} />
+          <Field
+            as="select"
+            label={M.fieldSaleStatus}
+            name="sale_status"
+            value={draft.saleStatus}
+            onChange={(v) => set("saleStatus")(v as ItemSaleStatus)}
+            options={SALE_STATUS_OPTIONS}
+            error={errs.saleStatus ?? sub.fieldErrors.sale_status}
+            disabled={locked}
+          />
+          {isBundle && (
+            <Field
+              label={M.fieldDisplayUnit}
+              name="display_unit"
+              placeholder={M.displayUnitPlaceholder}
+              value={draft.displayUnit}
+              onChange={set("displayUnit")}
+              maxLength={ITEM_LIMITS.displayUnit}
+              error={errs.displayUnit ?? sub.fieldErrors.display_unit}
+              disabled={locked}
+            />
+          )}
         </FormGrid>
+        {draft.saleStatus === "ON_SALE" && (
+          <FormGrid>
+            <Field
+              label={M.fieldSelfDeclarationNo}
+              name="self_declaration_no"
+              value={draft.selfDeclarationNo}
+              onChange={set("selfDeclarationNo")}
+              maxLength={ITEM_LIMITS.selfDeclarationNo}
+              error={errs.selfDeclarationNo ?? sub.fieldErrors.self_declaration_no}
+              disabled={locked}
+            />
+            <Field
+              label={M.fieldSelfDeclarationDate}
+              type="date"
+              name="self_declaration_date"
+              value={draft.selfDeclarationDate}
+              onChange={set("selfDeclarationDate")}
+              error={errs.selfDeclarationDate ?? sub.fieldErrors.self_declaration_date}
+              disabled={locked}
+            />
+          </FormGrid>
+        )}
         <FormGrid cols={3}>
           {!isBundle && (
             <>

@@ -2,6 +2,7 @@
 // không đụng DOM nên chạy được dưới vitest. Tiền là chuỗi thập phân; ngày hiệu lực là NGÀY THUẦN (YYYY-MM-DD, giờ VN).
 
 import { ApiError } from "@/shared/lib/http";
+import type { EnumTable } from "@/shared/lib/enums";
 import { dateOnly, kg, vnd } from "@/shared/lib/format";
 import { errorText } from "@/shared/lib/messages";
 import { fieldErrorsOf } from "@/shared/ui/form/useSubmit";
@@ -13,6 +14,8 @@ import type {
   ItemGroupInput,
   ItemGroupPatch,
   ItemInput,
+  ItemPatch,
+  ItemSaleStatus,
   ItemType,
   PricingRule,
   PricingRuleInput,
@@ -113,27 +116,113 @@ export function validatePrice(draft: PriceDraft, today: string): PriceErrors {
   return e;
 }
 
-// ---------------------------------------------------------------- hiển thị giá
+// ---------------------------------------------------------------- hiển thị giá & trạng thái bán
 
-/** Đơn vị bán trên nhãn giá: combo bán theo "combo", còn lại theo kg. */
-export function priceUnit(type: ItemType): string {
-  return type === "BUNDLE" ? "combo" : "kg";
+/** Bảng nhãn trạng thái bán của mặt hàng (CR-11, 02b §3.7, §6.2). */
+export const ITEM_SALE_STATUS: EnumTable = {
+  ON_SALE: { label: M.saleStatusOnSale, tone: "good" },
+  COMING_SOON: { label: M.saleStatusComingSoon, tone: "warn" },
+};
+
+export const SALE_STATUS_OPTIONS: { value: ItemSaleStatus; label: string }[] = [
+  { value: "ON_SALE", label: M.saleStatusOnSale },
+  { value: "COMING_SOON", label: M.saleStatusComingSoon },
+];
+
+/** Đơn vị bán trên nhãn giá (BR-DM-43, 02b §7.2): SIMPLE luôn "kg"; BUNDLE dùng `display_unit` hoặc mặc định "combo". */
+export function priceUnit(type: ItemType, displayUnit?: string): string {
+  if (type !== "BUNDLE") return "kg";
+  const cleaned = (displayUnit ?? "").trim();
+  return cleaned || "combo";
 }
 
-/** "260.000 đ/kg" — dùng trong ô bảng. */
-export function priceCell(item: Pick<CatalogItem, "item_type" | "current_price">): string | null {
+/** "260.000 đ/kg" hoặc "180.000 đ/hũ" — dùng trong ô bảng. */
+export function priceCell(item: Pick<CatalogItem, "item_type" | "current_price"> & { display_unit?: string }): string | null {
   if (!item.current_price) return null;
-  return `${vnd(item.current_price.rate)}/${priceUnit(item.item_type)}`;
+  return `${vnd(item.current_price.rate)}/${priceUnit(item.item_type, item.display_unit)}`;
 }
 
-/** "420.000 đ / combo" — dùng trong ô thông tin chi tiết. */
-export function priceInfo(item: Pick<CatalogItem, "item_type" | "current_price">): string | null {
+/** "420.000 đ / combo" hoặc "180.000 đ / hũ" — dùng trong ô thông tin chi tiết. */
+export function priceInfo(item: Pick<CatalogItem, "item_type" | "current_price"> & { display_unit?: string }): string | null {
   if (!item.current_price) return null;
-  return `${vnd(item.current_price.rate)} / ${priceUnit(item.item_type)}`;
+  return `${vnd(item.current_price.rate)} / ${priceUnit(item.item_type, item.display_unit)}`;
 }
 
 export function shelfLifeText(days: number): string | null {
   return days > 0 ? `${days} ngày` : null;
+}
+
+// ---------------------------------------------------------------- kiểm chữ cấm công khai, đơn vị & tự công bố (CR-10, CR-11)
+
+export const ALWAYS_BANNED_PUBLIC_CLAIMS = [
+  "rẻ nhất",
+  "giá sốc nhất thị trường",
+  "giá gốc",
+  "xả kho",
+  "cận hạn",
+] as const;
+
+export const COMING_SOON_BANNED_PUBLIC_CLAIMS = [
+  "an toàn",
+  "sạch",
+  "đạt chuẩn",
+  "đã kiểm nghiệm",
+  "tốt cho sức khoẻ",
+  "chữa",
+  "bổ",
+] as const;
+
+function foldClaimWords(raw: string): string {
+  const folded = (raw || "")
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase();
+  const words = folded.replace(/[^a-z0-9]+/g, " ").trim();
+  return words ? ` ${words} ` : "";
+}
+
+const ALWAYS_CLAIM_RULES = ALWAYS_BANNED_PUBLIC_CLAIMS.map((phrase) => [phrase, foldClaimWords(phrase)] as const);
+const COMING_SOON_CLAIM_RULES = COMING_SOON_BANNED_PUBLIC_CLAIMS.map((phrase) => [phrase, foldClaimWords(phrase)] as const);
+
+/** Khớp `public_claim_error` ở BE (`backend/apps/catalog/items/public_text.py:74`, 02b §8 R7). */
+export function publicClaimError(raw: string, comingSoon = false): string | null {
+  const haystack = foldClaimWords(raw);
+  if (!haystack) return null;
+  const rules = comingSoon ? [...ALWAYS_CLAIM_RULES, ...COMING_SOON_CLAIM_RULES] : ALWAYS_CLAIM_RULES;
+  for (const [phrase, needle] of rules) {
+    if (haystack.includes(needle)) return M.forbiddenPublicClaim(phrase);
+  }
+  return null;
+}
+
+/** Kiểm `display_unit` (CR-10-AC6, 02b §7.2): rỗng hợp lệ (về ""); có giá trị thì chỉ cho BUNDLE, 1..10 chữ cái/khoảng trắng, không có số/ký tự lạ. */
+export function validateDisplayUnit(raw: string, itemType: ItemType): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (itemType !== "BUNDLE" || cleaned.length > ITEM_LIMITS.displayUnit || !/^[\p{L}\p{M}\s]+$/u.test(cleaned)) {
+    return M.displayUnitInvalid;
+  }
+  return null;
+}
+
+/** Kiểm ngày thuần YYYY-MM-DD có thật trên lịch (dùng UTC thuần, không gọi giờ máy). */
+export function isValidIsoCalendarDate(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [y, m, d] = raw.split("-").map(Number);
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === m && dt.getUTCDate() === d;
+}
+
+export function validateSelfDeclarationNo(raw: string): string | null {
+  return raw.trim().length > ITEM_LIMITS.selfDeclarationNo ? M.selfDeclarationNoTooLong : null;
+}
+
+export function validateSelfDeclarationDate(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  return isValidIsoCalendarDate(cleaned) ? null : M.selfDeclarationDateInvalid;
 }
 
 // ---------------------------------------------------------------- form mặt hàng
@@ -148,6 +237,10 @@ export type ItemDraft = {
   hasBatch: boolean;
   hasExpiry: boolean;
   isActive: boolean;
+  saleStatus: ItemSaleStatus;
+  displayUnit: string;
+  selfDeclarationNo: string;
+  selfDeclarationDate: string;
   description: string;
   shortNote: string;
   spec: string;
@@ -156,8 +249,16 @@ export type ItemDraft = {
   lines: LineDraft[];
 };
 
-/** Giới hạn khớp BE (02b §3.10): ghi chú ngắn 60; quy cách, bảo quản, nguồn hàng 500; mô tả 2000. */
-export const ITEM_LIMITS = { code: 40, name: 200, shortNote: 60, text: 500, description: 2000 } as const;
+/** Giới hạn khớp BE (02b §3.10, §4, §7.2): ghi chú ngắn 60; quy cách/bảo quản/nguồn hàng 500; mô tả 2000; đơn vị 10; số công bố 60. */
+export const ITEM_LIMITS = {
+  code: 40,
+  name: 200,
+  shortNote: 60,
+  text: 500,
+  description: 2000,
+  displayUnit: 10,
+  selfDeclarationNo: 60,
+} as const;
 
 /** Bốn ô chữ hiển thị trên Shop, sửa tại chỗ ở trang chi tiết. */
 export const SHOP_TEXT_FIELDS = ["short_note", "spec", "storage", "origin"] as const;
@@ -177,6 +278,10 @@ export function emptyItemDraft(type: ItemType): ItemDraft {
     hasBatch: type !== "BUNDLE",
     hasExpiry: type !== "BUNDLE",
     isActive: true,
+    saleStatus: "ON_SALE",
+    displayUnit: "",
+    selfDeclarationNo: "",
+    selfDeclarationDate: "",
     description: "",
     shortNote: "",
     spec: "",
@@ -191,6 +296,10 @@ export type ItemErrors = {
   name?: string;
   itemGroup?: string;
   shelfLife?: string;
+  saleStatus?: string;
+  displayUnit?: string;
+  selfDeclarationNo?: string;
+  selfDeclarationDate?: string;
   description?: string;
   shortNote?: string;
   spec?: string;
@@ -204,19 +313,57 @@ export type ItemErrors = {
 
 export function validateItem(draft: ItemDraft): ItemErrors {
   const e: ItemErrors = { line: {} };
+  const saleStatus: ItemSaleStatus = draft.saleStatus ?? "ON_SALE";
+  const comingSoon = saleStatus === "COMING_SOON";
   const code = draft.code.trim();
   if (!code) e.code = M.codeRequired;
   else if (code.length > ITEM_LIMITS.code) e.code = M.codeTooLong;
   const name = draft.name.trim();
   if (!name) e.name = M.nameRequired;
   else if (name.length > ITEM_LIMITS.name) e.name = M.nameTooLong;
+  else {
+    const badClaim = publicClaimError(name, comingSoon);
+    if (badClaim) e.name = badClaim;
+  }
   if (!draft.itemGroup) e.itemGroup = M.groupRequired;
   if (!/^\d{1,5}$/.test(draft.shelfLife.trim())) e.shelfLife = M.shelfLifeInvalid;
+
+  const badDisplayUnit = validateDisplayUnit(draft.displayUnit ?? "", draft.itemType);
+  if (badDisplayUnit) e.displayUnit = badDisplayUnit;
+
+  if (saleStatus === "ON_SALE") {
+    const badDeclNo = validateSelfDeclarationNo(draft.selfDeclarationNo ?? "");
+    if (badDeclNo) e.selfDeclarationNo = badDeclNo;
+    const badDeclDate = validateSelfDeclarationDate(draft.selfDeclarationDate ?? "");
+    if (badDeclDate) e.selfDeclarationDate = badDeclDate;
+  }
+
   if (draft.description.length > ITEM_LIMITS.description) e.description = M.descriptionTooLong;
+  else {
+    const badClaim = publicClaimError(draft.description, comingSoon);
+    if (badClaim) e.description = badClaim;
+  }
   if (draft.shortNote.trim().length > ITEM_LIMITS.shortNote) e.shortNote = M.shortNoteTooLong;
+  else {
+    const badClaim = publicClaimError(draft.shortNote, comingSoon);
+    if (badClaim) e.shortNote = badClaim;
+  }
   if (draft.spec.trim().length > ITEM_LIMITS.text) e.spec = M.textTooLong;
+  else {
+    const badClaim = publicClaimError(draft.spec, comingSoon);
+    if (badClaim) e.spec = badClaim;
+  }
   if (draft.storage.trim().length > ITEM_LIMITS.text) e.storage = M.textTooLong;
+  else {
+    const badClaim = publicClaimError(draft.storage, comingSoon);
+    if (badClaim) e.storage = badClaim;
+  }
   if (draft.origin.trim().length > ITEM_LIMITS.text) e.origin = M.textTooLong;
+  else {
+    const badClaim = publicClaimError(draft.origin, comingSoon);
+    if (badClaim) e.origin = badClaim;
+  }
+
   if (draft.itemType === "BUNDLE") {
     // Dòng còn trống hoàn toàn (chưa chọn mặt hàng, chưa nhập kg) coi như chưa có dòng nào (ED-30-AC3, QA B13-1).
     const filledLines = draft.lines.filter((l) => l.component || l.qty.trim());
@@ -239,10 +386,28 @@ export function validateItem(draft: ItemDraft): ItemErrors {
 }
 
 export function hasItemErrors(e: ItemErrors): boolean {
-  return !!(e.code || e.name || e.itemGroup || e.shelfLife || e.description || e.shortNote || e.spec || e.storage || e.origin || e.lines || Object.keys(e.line).length);
+  return !!(
+    e.code ||
+    e.name ||
+    e.itemGroup ||
+    e.shelfLife ||
+    e.saleStatus ||
+    e.displayUnit ||
+    e.selfDeclarationNo ||
+    e.selfDeclarationDate ||
+    e.description ||
+    e.shortNote ||
+    e.spec ||
+    e.storage ||
+    e.origin ||
+    e.lines ||
+    Object.keys(e.line).length
+  );
 }
 
 export function itemInputOf(draft: ItemDraft): ItemInput {
+  const saleStatus: ItemSaleStatus = draft.saleStatus ?? "ON_SALE";
+  const declDate = (draft.selfDeclarationDate ?? "").trim();
   return {
     code: draft.code.trim(),
     name: draft.name.trim(),
@@ -258,7 +423,80 @@ export function itemInputOf(draft: ItemDraft): ItemInput {
     spec: draft.spec.trim(),
     storage: draft.storage.trim(),
     origin: draft.origin.trim(),
+    sale_status: saleStatus,
+    display_unit: draft.itemType === "BUNDLE" ? (draft.displayUnit ?? "").trim() : "",
+    self_declaration_no: saleStatus === "ON_SALE" ? (draft.selfDeclarationNo ?? "").trim() : "",
+    self_declaration_date: saleStatus === "ON_SALE" && declDate ? declDate : null,
   };
+}
+
+// ---------------------------------------------------------------- hộp đổi trạng thái bán & hồ sơ tự công bố (CR-11-AC6, AC7)
+
+export type SaleStatusDraft = {
+  saleStatus: ItemSaleStatus;
+  selfDeclarationNo: string;
+  selfDeclarationDate: string;
+};
+
+export type SaleStatusErrors = Partial<Record<keyof SaleStatusDraft, string>>;
+
+export function draftOfSaleStatus(
+  item: Pick<CatalogItem, "sale_status" | "self_declaration_no" | "self_declaration_date">,
+): SaleStatusDraft {
+  return {
+    saleStatus: item.sale_status,
+    selfDeclarationNo: item.self_declaration_no,
+    selfDeclarationDate: item.self_declaration_date ?? "",
+  };
+}
+
+export function validateSaleStatusDraft(draft: SaleStatusDraft): SaleStatusErrors {
+  const errors: SaleStatusErrors = {};
+  if (draft.saleStatus === "ON_SALE") {
+    const badNo = validateSelfDeclarationNo(draft.selfDeclarationNo);
+    if (badNo) errors.selfDeclarationNo = badNo;
+    const badDate = validateSelfDeclarationDate(draft.selfDeclarationDate);
+    if (badDate) errors.selfDeclarationDate = badDate;
+  }
+  return errors;
+}
+
+/** Dựng PATCH chỉ chứa trường đã đổi khi Chủ cập nhật trạng thái bán / hồ sơ tự công bố (CR-11-AC6). */
+export function saleStatusPatchOf(
+  original: Pick<CatalogItem, "sale_status" | "self_declaration_no" | "self_declaration_date">,
+  draft: SaleStatusDraft,
+): ItemPatch {
+  const patch: ItemPatch = {};
+  if (draft.saleStatus !== original.sale_status) {
+    patch.sale_status = draft.saleStatus;
+  }
+  if (draft.saleStatus === "ON_SALE") {
+    const nextNo = draft.selfDeclarationNo.trim();
+    if (nextNo !== original.self_declaration_no) {
+      patch.self_declaration_no = nextNo;
+    }
+    const nextDate = draft.selfDeclarationDate.trim() || null;
+    if (nextDate !== original.self_declaration_date) {
+      patch.self_declaration_date = nextDate;
+    }
+  }
+  return patch;
+}
+
+const MODAL_DIRECT_FIELDS = new Set(["sale_status", "self_declaration_no", "self_declaration_date"]);
+
+/** Nếu BE trả lỗi 400 ở trường ngoài hộp thoại (vd `description` chứa chữ công dụng khi chuyển sang Sắp có, CR-11-AC8), gộp lên banner đầu hộp. */
+export function saleStatusModalBannerError(
+  submitError: string | null,
+  fieldErrors: Readonly<Record<string, string>>,
+): string | null {
+  const outsideMessages = Object.entries(fieldErrors)
+    .filter(([key]) => !MODAL_DIRECT_FIELDS.has(key))
+    .map(([, msg]) => msg)
+    .filter(Boolean);
+  if (outsideMessages.length > 0) return outsideMessages.join(" ");
+  if (Object.keys(fieldErrors).length > 0) return null;
+  return submitError;
 }
 
 /** Thân gửi cho một dòng công thức: định mức luôn 3 chữ số thập phân như BE lưu. */

@@ -7,7 +7,7 @@
 // "Ẩn khỏi Shop" / "Hiện lại trên Shop" nằm trong "…" (chỉ Chủ). BE không cho xoá mặt hàng nên FE không bao giờ gọi DELETE.
 // Màn này không có giá vốn.
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import { useAuth } from "@/features/auth/components/AuthProvider";
 import { ENUMS } from "@/shared/lib/enums";
 import { dateOnly, kg, money } from "@/shared/lib/format";
@@ -21,17 +21,44 @@ import { InfoGrid } from "@/shared/ui/detail/InfoGrid";
 import { Section } from "@/shared/ui/detail/Section";
 import type { MoreMenuItem } from "@/shared/ui/detail/MoreMenu";
 import { Timeline } from "@/shared/ui/detail/Timeline";
+import { RadioGroup } from "@/shared/ui/form/Choice";
+import { Field } from "@/shared/ui/form/Field";
+import { FormAlert } from "@/shared/ui/form/FormAlert";
+import { primaryLabel, useSubmit } from "@/shared/ui/form/useSubmit";
 import { Icon } from "@/shared/ui/Icon";
 import { DataTable, type Column } from "@/shared/ui/list/DataTable";
+import { Modal } from "@/shared/ui/overlay/Modal";
 import { useToast } from "@/shared/ui/overlay/Toast";
 import { ErrorScreen } from "@/shared/ui/states/ErrorScreen";
 import { NoPermission } from "@/shared/ui/states/NoPermission";
 import { NotFoundScreen } from "@/shared/ui/states/NotFoundScreen";
 import { updateItem } from "../api";
-import { fieldSaveErrorMessage, priceInfo, saveErrorMessage, shelfLifeText, ITEM_LIMITS, SHOP_TEXT_FIELDS, shopTextLimit, type ShopTextField } from "../catalogModel";
+import {
+  draftOfSaleStatus,
+  fieldSaveErrorMessage,
+  ITEM_LIMITS,
+  ITEM_SALE_STATUS,
+  priceInfo,
+  priceUnit,
+  publicClaimError,
+  SALE_STATUS_OPTIONS,
+  saleStatusModalBannerError,
+  saleStatusPatchOf,
+  saveErrorMessage,
+  shelfLifeText,
+  SHOP_TEXT_FIELDS,
+  shopTextLimit,
+  validateDisplayUnit,
+  validateSaleStatusDraft,
+  validateSelfDeclarationDate,
+  validateSelfDeclarationNo,
+  type SaleStatusDraft,
+  type SaleStatusErrors,
+  type ShopTextField,
+} from "../catalogModel";
 import { CATALOG_MSG as M } from "../messages";
 import { catalogAbility } from "../permissions";
-import type { BundleLine, CatalogItem, ItemPrice } from "../types";
+import type { BundleLine, CatalogItem, ItemPrice, ItemSaleStatus } from "../types";
 import { useItemPriceHistory } from "../useCatalogList";
 import { usePriceListOptions } from "../useCatalogOptions";
 import { useItemDetail, useItemId, type ItemDetailState } from "../useItemDetail";
@@ -80,7 +107,7 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
   const { me } = useAuth();
   const toast = useToast();
   const ability = catalogAbility(me?.permissions ?? []);
-  const [modal, setModal] = useState<"price" | "image" | null>(null);
+  const [modal, setModal] = useState<"price" | "image" | "saleStatus" | null>(null);
   const [version, setVersion] = useState(0);
   const [aiApplied, setAiApplied] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -88,6 +115,7 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
   const timeline = useItemTimeline(item.id, version);
   const history = useItemPriceHistory(item.id, ability.viewPrices, version);
   const priceLists = usePriceListOptions(ability.setPrice);
+  const isComingSoon = item.sale_status === "COMING_SOON";
 
   const afterChange = (message: string) => {
     toast.success(message);
@@ -95,14 +123,25 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
     void detail.reload();
   };
 
-  /** Lưu MỘT trường tại chỗ: chỉ gửi khi đổi; lỗi ném lên cho ô hiện dưới ô, giữ nguyên giá trị đang gõ. */
-  const saveField = (field: "name" | "description" | ShopTextField) => async (next: string) => {
+  /** Lưu MỘT trường chuỗi tại chỗ: chỉ gửi khi đổi; lỗi ném lên cho ô hiện dưới ô, giữ nguyên giá trị đang gõ. */
+  const saveField = (field: "name" | "description" | "display_unit" | "self_declaration_no" | ShopTextField) => async (next: string) => {
     const value = next.trim();
     if (value === item[field]) return;
     try {
       await updateItem(item.id, { [field]: value });
     } catch (err) {
       throw new Error(fieldSaveErrorMessage(err, field));
+    }
+    afterChange(M.saved);
+  };
+
+  const saveSelfDeclarationDate = async (next: string) => {
+    const value = next.trim() || null;
+    if (value === item.self_declaration_date) return;
+    try {
+      await updateItem(item.id, { self_declaration_date: value });
+    } catch (err) {
+      throw new Error(fieldSaveErrorMessage(err, "self_declaration_date"));
     }
     afterChange(M.saved);
   };
@@ -170,7 +209,16 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
         <DetailHeader
           back={{ href: "/catalog/", label: M.backToList }}
           title={item.name || `#${item.id}`}
-          status={<Chip table={ENUMS.itemActive} value={item.is_active} />}
+          status={
+            isComingSoon ? (
+              <span className={s.chipGroup}>
+                <Chip table={ENUMS.itemActive} value={item.is_active} />
+                <Chip table={ITEM_SALE_STATUS} value={item.sale_status} />
+              </span>
+            ) : (
+              <Chip table={ENUMS.itemActive} value={item.is_active} />
+            )
+          }
           primary={
             ability.setPrice ? (
               <button type="button" className="btn primary" onClick={() => setModal("price")} disabled={!priceReady} aria-busy={!priceReady || undefined}>
@@ -236,7 +284,7 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
             value={item.name}
             required
             requiredMessage={M.nameRequired}
-            validate={(v) => (v.trim().length > ITEM_LIMITS.name ? M.nameTooLong : null)}
+            validate={(v) => (v.trim().length > ITEM_LIMITS.name ? M.nameTooLong : publicClaimError(v, isComingSoon))}
             onSave={saveField("name")}
           />
         ) : (
@@ -246,10 +294,66 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
         <InfoField label={M.fieldGroup} value={item.group_name} />
         <InfoField label={M.fieldType} value={ENUMS.itemType[item.item_type].label} />
         <InfoField label={M.fieldShop} value={item.is_active ? M.shopVisible : M.shopHidden} />
+        <InfoField
+          label={M.fieldSaleStatus}
+          value={
+            <span className={s.statusField}>
+              <Chip table={ITEM_SALE_STATUS} value={item.sale_status} />
+              {ability.changeItem && (
+                <button type="button" className="btn" onClick={() => setModal("saleStatus")}>
+                  <span>{isComingSoon ? M.openForSaleAction : M.changeSaleStatusAction}</span>
+                </button>
+              )}
+            </span>
+          }
+        />
         <InfoField label={M.fieldShelfLife} num value={shelfLifeText(item.shelf_life_in_days)} />
-        <InfoField label={M.fieldUnit} value={item.item_type === "BUNDLE" ? "Combo" : item.stock_uom} />
+        {item.item_type === "BUNDLE" ? (
+          ability.changeItem ? (
+            <InfoField
+              kind="editable"
+              label={M.fieldDisplayUnit}
+              value={item.display_unit}
+              display={priceUnit(item.item_type, item.display_unit)}
+              validate={(v) => validateDisplayUnit(v, item.item_type)}
+              onSave={saveField("display_unit")}
+            />
+          ) : (
+            <InfoField label={M.fieldDisplayUnit} value={priceUnit(item.item_type, item.display_unit)} />
+          )
+        ) : (
+          <InfoField label={M.fieldUnit} value={item.stock_uom} />
+        )}
         {showPrice && <InfoField label={M.fieldPrice} num value={current} />}
         {showPrice && <InfoField label={M.fieldPriceFrom} num value={item.current_price ? dateOnly(item.current_price.valid_from) : null} />}
+        {item.sale_status === "ON_SALE" && ability.changeItem ? (
+          <>
+            <InfoField
+              kind="editable"
+              label={M.fieldSelfDeclarationNo}
+              value={item.self_declaration_no}
+              validate={validateSelfDeclarationNo}
+              onSave={saveField("self_declaration_no")}
+            />
+            <InfoField
+              kind="editable"
+              type="date"
+              num
+              label={M.fieldSelfDeclarationDate}
+              value={item.self_declaration_date ?? ""}
+              display={item.self_declaration_date ? dateOnly(item.self_declaration_date) : null}
+              validate={validateSelfDeclarationDate}
+              onSave={saveSelfDeclarationDate}
+            />
+          </>
+        ) : (
+          (item.sale_status === "ON_SALE" || item.self_declaration_no || item.self_declaration_date) && (
+            <>
+              <InfoField label={M.fieldSelfDeclarationNo} value={item.self_declaration_no} />
+              <InfoField label={M.fieldSelfDeclarationDate} num value={item.self_declaration_date ? dateOnly(item.self_declaration_date) : null} />
+            </>
+          )
+        )}
         <InfoField
           label={M.fieldImage}
           value={
@@ -280,7 +384,7 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
             label={M.fieldDescription}
             value={item.description}
             maxLength={ITEM_LIMITS.description}
-            validate={(v) => (v.length > ITEM_LIMITS.description ? M.descriptionTooLong : null)}
+            validate={(v) => (v.length > ITEM_LIMITS.description ? M.descriptionTooLong : publicClaimError(v, isComingSoon))}
             onSave={saveField("description")}
           />
         ) : (
@@ -295,7 +399,13 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
               maxLength={shopTextLimit(field)}
               label={label}
               value={item[field]}
-              validate={(v) => (v.trim().length > shopTextLimit(field) ? (field === "short_note" ? M.shortNoteTooLong : M.textTooLong) : null)}
+              validate={(v) =>
+                v.trim().length > shopTextLimit(field)
+                  ? field === "short_note"
+                    ? M.shortNoteTooLong
+                    : M.textTooLong
+                  : publicClaimError(v, isComingSoon)
+              }
               onSave={saveField(field)}
             />
           ) : (
@@ -360,7 +470,135 @@ function ItemDetailBody({ item, detail, renderAi }: { item: CatalogItem; detail:
           }}
         />
       )}
+      {modal === "saleStatus" && ability.changeItem && (
+        <SaleStatusModal
+          item={item}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            afterChange(M.saleStatusSaved);
+          }}
+        />
+      )}
     </DetailPage>
+  );
+}
+
+function SaleStatusModal({
+  item,
+  onClose,
+  onSaved,
+}: {
+  item: CatalogItem;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const formId = useId();
+  const [draft, setDraft] = useState<SaleStatusDraft>(() => draftOfSaleStatus(item));
+  const [errs, setErrs] = useState<SaleStatusErrors>({});
+  const current = priceInfo(item);
+
+  const sub = useSubmit(
+    async () => {
+      const patch = saleStatusPatchOf(item, draft);
+      if (Object.keys(patch).length === 0) return null;
+      return updateItem(item.id, patch);
+    },
+    { onSuccess: () => onSaved() },
+  );
+
+  function setField<K extends keyof SaleStatusDraft>(key: K, value: SaleStatusDraft[K]) {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    setErrs((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  }
+
+  const submit = () => {
+    const found = validateSaleStatusDraft(draft);
+    setErrs(found);
+    if (Object.keys(found).length > 0) return;
+    const patch = saleStatusPatchOf(item, draft);
+    if (Object.keys(patch).length === 0) {
+      onClose();
+      return;
+    }
+    void sub.submit();
+  };
+
+  const bannerError = saleStatusModalBannerError(sub.error, sub.fieldErrors);
+
+  return (
+    <Modal
+      title={M.saleStatusModalTitle}
+      onClose={onClose}
+      busy={sub.submitting}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={sub.submitting}>
+            {M.cancel}
+          </button>
+          <button type="submit" form={formId} className="btn primary" disabled={sub.submitting} aria-busy={sub.submitting || undefined}>
+            {sub.submitting ? (
+              <>
+                <Icon name="progress_activity" className="spin" />
+                <span>{M.busy}</span>
+              </>
+            ) : (
+              primaryLabel(M.saleStatusSubmit, sub.failed)
+            )}
+          </button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        noValidate
+        className={s.form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!sub.submitting) submit();
+        }}
+      >
+        {bannerError && <FormAlert>{bannerError}</FormAlert>}
+
+        <p className={s.itemLine}>
+          <span className={s.itemLineName}>{item.name}</span>
+          {current && <span className={s.itemLineNote}>{M.currentPrice(current)}</span>}
+        </p>
+
+        <RadioGroup
+          label={M.fieldSaleStatus}
+          name="sale_status"
+          value={draft.saleStatus}
+          options={SALE_STATUS_OPTIONS}
+          onChange={(v) => setField("saleStatus", v as ItemSaleStatus)}
+          disabled={sub.submitting}
+          error={errs.saleStatus ?? sub.fieldErrors.sale_status}
+        />
+
+        {draft.saleStatus === "ON_SALE" && (
+          <div className={s.formRow}>
+            <Field
+              label={M.fieldSelfDeclarationNo}
+              name="self_declaration_no"
+              value={draft.selfDeclarationNo}
+              onChange={(v) => setField("selfDeclarationNo", v)}
+              maxLength={ITEM_LIMITS.selfDeclarationNo}
+              error={errs.selfDeclarationNo ?? sub.fieldErrors.self_declaration_no}
+              disabled={sub.submitting}
+            />
+            <Field
+              label={M.fieldSelfDeclarationDate}
+              type="date"
+              name="self_declaration_date"
+              value={draft.selfDeclarationDate}
+              onChange={(v) => setField("selfDeclarationDate", v)}
+              error={errs.selfDeclarationDate ?? sub.fieldErrors.self_declaration_date}
+              disabled={sub.submitting}
+            />
+          </div>
+        )}
+      </form>
+    </Modal>
   );
 }
 
