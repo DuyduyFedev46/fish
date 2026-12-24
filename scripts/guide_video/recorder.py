@@ -147,58 +147,71 @@ CAPTURE_OVERLAY_INIT_SCRIPT = r"""
 (() => {
   function ensureCaptureOverlay() {
     let root = document.getElementById("__cave_capture_overlay");
-    if (root) return root;
     if (!document.documentElement) return null;
+    if (!document.getElementById("__cave_capture_style")) {
+      const style = document.createElement("style");
+      style.id = "__cave_capture_style";
+      style.textContent = `
+        #__cave_capture_overlay {
+          position: fixed;
+          inset: 0;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          width: 100vw;
+          height: 100vh;
+          max-width: none;
+          max-height: none;
+          background: transparent;
+          pointer-events: none;
+          z-index: 2147483647;
+          overflow: hidden;
+        }
+        #__cave_capture_box {
+          position: fixed;
+          border: 3px solid #DC2626;
+          border-radius: 8px;
+          box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.22), 0 4px 14px rgba(15, 23, 42, 0.18);
+          background: rgba(220, 38, 38, 0.03);
+          display: none;
+          box-sizing: border-box;
+        }
+        #__cave_capture_badge {
+          position: fixed;
+          min-width: 26px;
+          height: 26px;
+          padding: 0 7px;
+          border-radius: 999px;
+          background: #DC2626;
+          color: #FFFFFF;
+          border: 2px solid #FFFFFF;
+          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.34);
+          font: 700 13px/22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          text-align: center;
+          display: none;
+          box-sizing: border-box;
+        }
+      `;
+      (document.head || document.documentElement).appendChild(style);
+    }
 
-    const style = document.createElement("style");
-    style.id = "__cave_capture_style";
-    style.textContent = `
-      #__cave_capture_overlay {
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: 2147483647;
-        overflow: hidden;
-      }
-      #__cave_capture_box {
-        position: fixed;
-        border: 3px solid #DC2626;
-        border-radius: 8px;
-        box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.20), 0 4px 14px rgba(15, 23, 42, 0.16);
-        background: rgba(220, 38, 38, 0.03);
-        display: none;
-        box-sizing: border-box;
-      }
-      #__cave_capture_badge {
-        position: fixed;
-        min-width: 26px;
-        height: 26px;
-        padding: 0 7px;
-        border-radius: 999px;
-        background: #DC2626;
-        color: #FFFFFF;
-        border: 2px solid #FFFFFF;
-        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.32);
-        font: 700 13px/22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        text-align: center;
-        display: none;
-        box-sizing: border-box;
-      }
-    `;
-    (document.head || document.documentElement).appendChild(style);
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "__cave_capture_overlay";
+      root.setAttribute("popover", "manual");
 
-    root = document.createElement("div");
-    root.id = "__cave_capture_overlay";
+      const box = document.createElement("div");
+      box.id = "__cave_capture_box";
+      root.appendChild(box);
 
-    const box = document.createElement("div");
-    box.id = "__cave_capture_box";
-    root.appendChild(box);
-
-    const badge = document.createElement("div");
-    badge.id = "__cave_capture_badge";
-    root.appendChild(badge);
-
-    (document.body || document.documentElement).appendChild(root);
+      const badge = document.createElement("div");
+      badge.id = "__cave_capture_badge";
+      root.appendChild(badge);
+    }
+    const host = document.body || document.documentElement;
+    if (host && root.parentNode !== host) {
+      host.appendChild(root);
+    }
     return root;
   }
 
@@ -208,6 +221,11 @@ CAPTURE_OVERLAY_INIT_SCRIPT = r"""
     const box = document.getElementById("__cave_capture_box");
     const badge = document.getElementById("__cave_capture_badge");
     if (!box || !badge) return;
+
+    if (typeof root.showPopover === "function") {
+      try { root.hidePopover(); } catch (_err) {}
+      try { root.showPopover(); } catch (_err) {}
+    }
 
     const vw = window.innerWidth || document.documentElement.clientWidth || 1440;
     const vh = window.innerHeight || document.documentElement.clientHeight || 900;
@@ -239,10 +257,14 @@ CAPTURE_OVERLAY_INIT_SCRIPT = r"""
   };
 
   window.__caveHideCaptureBox = () => {
+    const root = document.getElementById("__cave_capture_overlay");
     const box = document.getElementById("__cave_capture_box");
     const badge = document.getElementById("__cave_capture_badge");
     if (box) box.style.display = "none";
     if (badge) badge.style.display = "none";
+    if (root && typeof root.hidePopover === "function") {
+      try { root.hidePopover(); } catch (_err) {}
+    }
   };
 
   document.addEventListener("DOMContentLoaded", ensureCaptureOverlay);
@@ -1270,18 +1292,60 @@ class CaptureStepRunner(LiveStepRunner):
         vp_width, vp_height = self.session.viewport
         box = self._measure_box(target)
         if box is not None:
-            out_of_comfort = box["y"] < 56 or (box["y"] + box["height"]) > (vp_height - 64)
-            out_horizontally = box["x"] < 0 or (box["x"] + box["width"]) > vp_width
-            if out_of_comfort or out_horizontally:
-                try:
+            scrolled = False
+            try:
+                scrolled = bool(
                     target.evaluate(
-                        "el => el.scrollIntoView({behavior: 'instant', block: 'center', inline: 'center'})"
+                        """(el) => {
+                          const vw = window.innerWidth || document.documentElement.clientWidth || 1440;
+                          const vh = window.innerHeight || document.documentElement.clientHeight || 900;
+                          let moved = false;
+                          let parent = el.parentElement;
+                          while (parent && parent !== document.body && parent !== document.documentElement) {
+                            const st = window.getComputedStyle(parent);
+                            const ox = st.overflowX;
+                            const oy = st.overflowY;
+                            const er = el.getBoundingClientRect();
+                            const pr = parent.getBoundingClientRect();
+                            if ((ox === "auto" || ox === "scroll") && parent.scrollWidth > parent.clientWidth + 1) {
+                              if (er.right > pr.right - 12) {
+                                parent.scrollLeft += (er.right - pr.right) + 20;
+                                moved = true;
+                              } else if (er.left < pr.left + 12) {
+                                parent.scrollLeft -= (pr.left - er.left) + 20;
+                                moved = true;
+                              }
+                            }
+                            if ((oy === "auto" || oy === "scroll") && parent.scrollHeight > parent.clientHeight + 1) {
+                              if (er.bottom > pr.bottom - 12) {
+                                parent.scrollTop += (er.bottom - pr.bottom) + 20;
+                                moved = true;
+                              } else if (er.top < pr.top + 12) {
+                                parent.scrollTop -= (pr.top - er.top) + 20;
+                                moved = true;
+                              }
+                            }
+                            parent = parent.parentElement;
+                          }
+                          const r2 = el.getBoundingClientRect();
+                          if (r2.top < 56 || r2.bottom > vh - 64 || r2.left < 0 || r2.right > vw) {
+                            el.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+                            moved = true;
+                          }
+                          return moved;
+                        }"""
                     )
-                except Exception:
+                )
+            except Exception:
+                out_of_comfort = box["y"] < 56 or (box["y"] + box["height"]) > (vp_height - 64)
+                out_horizontally = box["x"] < 0 or (box["x"] + box["width"]) > vp_width
+                if out_of_comfort or out_horizontally:
                     try:
                         target.scroll_into_view_if_needed()
+                        scrolled = True
                     except Exception:
                         pass
+            if scrolled:
                 self.page.wait_for_timeout(90)
                 box = self._measure_box(target)
         return box
@@ -1294,6 +1358,17 @@ class CaptureStepRunner(LiveStepRunner):
                     raise RuntimeError(
                         f"Phát hiện trường giá vốn {forbidden_field!r} trên DOM chụp ảnh công khai {self.session.code}!"
                     )
+        visible_text = ""
+        try:
+            visible_text = self.page.evaluate("() => (document.body && document.body.innerText) || ''")
+        except Exception:
+            visible_text = ""
+        for draft_marker in ("[QA]", "legal-vn", "Lộc xác nhận", "TODO"):
+            if draft_marker in visible_text:
+                raise RuntimeError(
+                    f"Phát hiện chuỗi nháp {draft_marker!r} hiển thị trên màn hình chụp {self.session.code} "
+                    f"(bước {step_index}, url={self.page.url})!"
+                )
         try:
             if bbox is not None:
                 self.page.evaluate(
@@ -1516,17 +1591,13 @@ class CaptureStepRunner(LiveStepRunner):
         self._wait_settled(extra_ms=160)
 
         if has_say:
-            if self.page.url != url_before:
-                post_png = self._render_annotated_png(None, self._next_step_index)
-                self._commit_capture(action="press", say=say, png_bytes=post_png, bbox=None)
+            bbox_after = self._measure_box(target) if target is not None else None
+            if bbox_after is not None or self.page.url != url_before or target is None:
+                post_png = self._render_annotated_png(bbox_after, self._next_step_index)
+                self._commit_capture(action="press", say=say, png_bytes=post_png, bbox=bbox_after)
             else:
-                bbox_after = self._measure_box(target) if target is not None else None
-                if bbox_after is not None or target is None:
-                    post_png = self._render_annotated_png(bbox_after, self._next_step_index)
-                    self._commit_capture(action="press", say=say, png_bytes=post_png, bbox=bbox_after)
-                else:
-                    assert pre_png is not None
-                    self._commit_capture(action="press", say=say, png_bytes=pre_png, bbox=bbox_before)
+                assert pre_png is not None
+                self._commit_capture(action="press", say=say, png_bytes=pre_png, bbox=bbox_before)
 
     def select(
         self,

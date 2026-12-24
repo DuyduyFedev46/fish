@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from guide_video.dsl import Session
+from guide_video.sessions._demo_polish import polish_cms_pages
 
 SESSION = Session(
     code="E13",
@@ -16,6 +17,7 @@ SESSION = Session(
 
 
 def steps(s) -> None:
+    polish_cms_pages(s)
     s.say("Chào anh chị, phần này hướng dẫn chỉnh sửa trang chính sách, banner trang chủ và bài viết Góc bếp ngay trong ERP.")
     s.goto(
         "/content/",

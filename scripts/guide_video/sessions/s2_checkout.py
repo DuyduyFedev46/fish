@@ -6,6 +6,7 @@ Mã nghiệp vụ: BR-BH-03/05/17/22/27/29/30, BR-DM-17..24, BR-TT-01, RC-1, b�
 """
 
 from guide_video.dsl import Session
+from guide_video.sessions._demo_polish import polish_cms_pages
 
 SESSION = Session(
     code="S2",
@@ -19,6 +20,7 @@ SESSION = Session(
 
 
 def steps(s):
+    polish_cms_pages(s)
     s.goto("/shop/", say="Chào bạn, mình cùng đặt thử một đơn hải sản và thanh toán trên Shop Cá Về nhé.")
     s.click(
         role=("button", "Thêm 0,5 kg Cá thu vào giỏ"),
@@ -99,6 +101,19 @@ def steps(s):
         say="Mình chọn Tỉnh Lâm Đồng trong danh sách kết quả.",
         zoom=True,
     )
+    if getattr(s, "config", None) is not None:
+        s.page.evaluate(
+            """() => {
+              const el = document.querySelector('#f-addr-province') || document.querySelector('#f-addr-ward');
+              if (el) {
+                const card = el.closest('section, fieldset, div');
+                const anchor = el;
+                const top = anchor.getBoundingClientRect().top + window.scrollY - 90;
+                window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+              }
+            }"""
+        )
+        s.page.wait_for_timeout(140)
     s.click(
         css="#f-addr-ward",
         say="Tiếp theo, mình mở danh sách Phường xã thuộc tỉnh vừa chọn.",

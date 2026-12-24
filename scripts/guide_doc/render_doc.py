@@ -39,7 +39,10 @@ MERMAID_CDN_URL = f"https://cdn.jsdelivr.net/npm/mermaid@{MERMAID_VERSION}/dist/
 MERMAID_CACHE_DIR = Path("/tmp/cave-guide-doc-cache")
 MERMAID_CACHE_PATH = MERMAID_CACHE_DIR / f"mermaid-{MERMAID_VERSION}.min.js"
 
-FORBIDDEN_HTML_REGEX = re.compile(r"(run\.app|web\.app|cave_erp_token|QaVideoPass)", re.IGNORECASE)
+FORBIDDEN_HTML_REGEX = re.compile(
+    r"(run\.app|web\.app|cave_erp_token|QaVideoPass|cdn\.jsdelivr|\[QA\]|legal-vn|Lộc xác nhận|TODO)",
+    re.IGNORECASE,
+)
 
 
 def _ensure_tool_venv_and_reexec() -> None:
@@ -126,46 +129,44 @@ def render_mermaid_diagrams(browser: Any, diagrams: dict[str, str], mermaid_js_p
             wait_until="domcontentloaded",
         )
         page.add_script_tag(path=str(mermaid_js_path))
-        page.evaluate(
-            """() => {
-              window.mermaid.initialize({
-                startOnLoad: false,
-                securityLevel: "strict",
-                theme: "base",
-                flowchart: {
-                  htmlLabels: true,
-                  curve: "basis",
-                  nodeSpacing: 34,
-                  rankSpacing: 38,
-                  padding: 12,
-                  useMaxWidth: true
-                },
-                themeVariables: {
-                  fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                  fontSize: "13.5px",
-                  primaryColor: "#EFF6FF",
-                  primaryTextColor: "#0F172A",
-                  primaryBorderColor: "#1F66D1",
-                  secondaryColor: "#FEF3C7",
-                  secondaryTextColor: "#78350F",
-                  secondaryBorderColor: "#D97706",
-                  tertiaryColor: "#F8FAFC",
-                  lineColor: "#334155"
-                }
-              });
-            }"""
-        )
 
         rendered: dict[str, str] = {}
         for idx, (diagram_key, source_code) in enumerate(diagrams.items(), start=1):
             svg_id = f"cave_flow_{idx}"
+            is_master = diagram_key == "master_flow"
             try:
                 svg_markup = page.evaluate(
-                    """async ([id, code]) => {
+                    """async ([id, code, isMaster]) => {
+                      window.mermaid.initialize({
+                        startOnLoad: false,
+                        securityLevel: "strict",
+                        theme: "base",
+                        flowchart: {
+                          htmlLabels: true,
+                          curve: "basis",
+                          nodeSpacing: isMaster ? 18 : 32,
+                          rankSpacing: isMaster ? 20 : 36,
+                          padding: isMaster ? 9 : 11,
+                          wrappingWidth: isMaster ? 290 : 210,
+                          useMaxWidth: true
+                        },
+                        themeVariables: {
+                          fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+                          fontSize: isMaster ? "22px" : "14px",
+                          primaryColor: "#EFF6FF",
+                          primaryTextColor: "#0F172A",
+                          primaryBorderColor: "#1F66D1",
+                          secondaryColor: "#FEF3C7",
+                          secondaryTextColor: "#78350F",
+                          secondaryBorderColor: "#D97706",
+                          tertiaryColor: "#F8FAFC",
+                          lineColor: "#334155"
+                        }
+                      });
                       const out = await window.mermaid.render(id, code);
                       return out && out.svg ? out.svg : "";
                     }""",
-                    [svg_id, source_code],
+                    [svg_id, source_code, is_master],
                 )
                 if isinstance(svg_markup, str) and "<svg" in svg_markup:
                     rendered[diagram_key] = svg_markup
@@ -287,6 +288,7 @@ def build_document_html(
     date_display = generated_at_vn.strftime("%d/%m/%Y %H:%M (giờ Việt Nam)")
     total_images = sum(len(m.get("steps") or []) for m in section_manifests.values())
     total_rules = sum(len(ch.rules) for ch in chapters)
+    unique_rule_codes = len({rule.code for ch in chapters for rule in ch.rules})
 
     toc_items: list[str] = []
     chapter_blocks: list[str] = []
@@ -721,8 +723,13 @@ def build_document_html(
     .diagram-svg svg {{
       max-width: 100%;
       height: auto !important;
-      max-height: 460px;
+      max-height: 520px;
       display: inline-block;
+    }}
+    .master-overview-card .diagram-svg svg {{
+      width: 100%;
+      max-width: 780px;
+      max-height: none;
     }}
     .mermaid-fallback {{
       text-align: left;
@@ -971,7 +978,7 @@ def build_document_html(
     }}
     .rules-list li {{
       display: grid;
-      grid-template-columns: 96px minmax(0, 1fr);
+      grid-template-columns: 126px minmax(0, 1fr);
       gap: 10px;
       align-items: baseline;
       font-size: 13.6px;
@@ -1016,8 +1023,24 @@ def build_document_html(
         page-break-after: always;
       }}
       .master-overview-card {{
-        margin-bottom: 18px;
-        padding: 18px 20px;
+        margin-bottom: 0;
+        padding: 4px 6px;
+        border: 0;
+        break-after: page;
+        page-break-after: always;
+      }}
+      .master-overview-card h2 {{
+        margin: 0 0 8px;
+        font-size: 16pt;
+      }}
+      .master-overview-card .diagram-box {{
+        margin: 4px 0 0;
+        padding: 10px 8px 6px;
+      }}
+      .master-overview-card .diagram-svg svg {{
+        width: 100%;
+        max-width: 100%;
+        max-height: 930px;
       }}
       .toc-card {{
         padding: 18px 20px;
@@ -1055,7 +1078,7 @@ def build_document_html(
         gap: 14px;
       }}
       .diagram-svg svg {{
-        max-height: 340px;
+        max-height: 480px;
       }}
     }}
   </style>
@@ -1082,7 +1105,7 @@ def build_document_html(
       <div class="cover-stats">
         <span class="stat-pill"><strong>{len(chapters)}</strong> chương vận hành</span>
         <span class="stat-pill"><strong>{total_images}</strong> ảnh chụp màn hình thật có khoanh đỏ</span>
-        <span class="stat-pill"><strong>{total_rules}</strong> quy tắc nghiệp vụ gắn mã gốc</span>
+        <span class="stat-pill"><strong>{total_rules}</strong> mục quy tắc (<strong>{unique_rule_codes}</strong> mã)</span>
       </div>
       <div class="cover-meta-grid">
         <div class="meta-cell">
@@ -1225,11 +1248,15 @@ def main() -> None:
     selected_chapters: list[ChapterSpec] = []
     if args.chapters:
         seen_codes: set[str] = set()
-        for raw_ch in args.chapters:
-            for ch in resolve_chapters(raw_ch):
-                if ch.code not in seen_codes:
-                    seen_codes.add(ch.code)
-                    selected_chapters.append(ch)
+        try:
+            for raw_ch in args.chapters:
+                for ch in resolve_chapters(raw_ch):
+                    if ch.code not in seen_codes:
+                        seen_codes.add(ch.code)
+                        selected_chapters.append(ch)
+        except ValueError as exc:
+            print(f"[error] {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
         selected_chapters.sort(key=lambda c: c.index)
     else:
         selected_chapters = list(CHAPTERS)

@@ -6,6 +6,7 @@ Mã nghiệp vụ: BR-ND-03/09/18, BR-BH-23/30, bất biến 1 và 9.
 """
 
 from guide_video.dsl import Session
+from guide_video.sessions._demo_polish import polish_cms_pages
 
 SESSION = Session(
     code="S5",
@@ -19,6 +20,7 @@ SESSION = Session(
 
 
 def steps(s):
+    polish_cms_pages(s)
     s.goto("/", say="Chào bạn, mình cùng xem các chính sách mua hàng, Góc bếp và cách liên hệ Cá Về nhé.")
     s.scroll(
         css="footer",

@@ -1,7 +1,7 @@
-"""Nội dung chữ, sơ đồ luồng Mermaid, danh sách kịch bản chụp ảnh, quy tắc BR-* và phụ lục của tài liệu HDSD Cá Về.
+"""Nội dung chữ, sơ đồ luồng Mermaid, danh sách kịch bản chụp ảnh, quy tắc nghiệp vụ và phụ lục của tài liệu HDSD Cá Về.
 
-Mọi quy tắc nghiệp vụ trích đúng mã ``BR-*`` và ý từ ``doc/business-process-spec.md``, ``doc/decisions.md``,
-``doc/features/2026-12-12-shop-category-rename/02-stories.md`` và ``doc/thuat-ngu-va-trang-thai.md``.
+Mọi quy tắc nghiệp vụ trích đúng mã và ý từ ``doc/business-process-spec.md``, ``doc/decisions.md``, ``AGENTS.md`` (bất biến),
+các hồ sơ tính năng đã duyệt trong ``doc/features/`` (kèm đường dẫn nguồn ngắn ngay sau câu quy tắc) và ``doc/thuat-ngu-va-trang-thai.md``.
 Không chứa dữ liệu cá nhân thật, không chứa URL môi trường thật hay khoá bí mật.
 """
 
@@ -67,19 +67,17 @@ class ChapterSpec:
 
 
 MASTER_FLOWCHART = """flowchart TD
-  A["1. Cài đặt ban đầu: nhân sự, nhóm hàng, món, giá, CMS"] --> B["2. Mua hàng tại cảng và ghi nhận phiếu nhập lô"]
-  B --> C["3. Quản lý kho theo lô, mở bán lô lên Shop"]
-  C --> D["4. Khách xem món, săn Hot deal, đặt đơn và quét mã QR"]
-  D --> E{"Tiền chuyển khoản về đủ trong hạn giữ chỗ?"}
-  E -- "Quá hạn chưa trả" --> F["Hệ thống tự huỷ đơn, nhả hàng và lượt mã"]
-  E -- "Đủ tiền" --> G["5. Gọi xác nhận, kho soạn hàng, in tem và đi giao"]
-  G --> H{"Giao hàng thành công?"}
-  H -- "Khách nhận hàng" --> I["Đơn hoàn tất"]
-  H -- "Không giao được" --> J["Mang hàng về kho chờ Quản lý hoặc Chủ duyệt"]
-  G -- "Đơn huỷ sau khi đã trả tiền" --> K["6. Lập phiếu hoàn tiền, Chủ chuyển khoản trả khách"]
-  I --> L["Chủ chốt lô đã hết và xem báo cáo lãi lỗ"]
-  J --> L
-  K --> L
+  A["1. Cài đặt nhân sự, nhóm hàng, món, giá và nội dung"] --> B["2. Mua hải sản tại cảng, lập phiếu nhập lô"]
+  B --> C["3. Quản lý kho theo lô, mở bán lên Shop"]
+  C --> D["4. Khách chọn món, đặt đơn và quét mã QR"]
+  D --> E{"Đủ tiền đúng hạn?"}
+  E -- "Quá hạn" --> F["Tự huỷ đơn, nhả hàng về kho"]
+  E -- "Đủ tiền" --> G["5. Gọi xác nhận, soạn lô, in tem và giao"]
+  G --> H{"Giao thành công?"}
+  H -- "Đã giao" --> I["Đơn hoàn tất"]
+  H -- "Thất bại / Huỷ" --> J["6. Duyệt hàng hoàn, Chủ hoàn tiền"]
+  I --> K["Chủ chốt lô đã hết, xem báo cáo lãi lỗ"]
+  J --> K
 """
 
 
@@ -175,7 +173,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             RuleItem("BR-PQ-11", "Không nhân viên nào tạo tay được Đơn hàng hay Hoá đơn bán; chúng chỉ do Hệ thống tự sinh khi khách đặt trên Shop và khi xác nhận thanh toán."),
             RuleItem("BR-PQ-04", "Mọi thao tác duyệt, mở bán, chốt lô, huỷ đơn, đổi nhóm hàng, đặt khuyến mãi đều tự động ghi Nhật ký hoạt động (ai làm, lúc nào, giá trị trước và sau)."),
             RuleItem("BR-PQ-06", "Nhật ký hoạt động chỉ được phép ghi nối thêm, không ai sửa hay xoá được kể cả Chủ vựa."),
-            RuleItem("BR-PQ-12", "Kiểm soát ẩn giá vốn và che dữ liệu cá nhân khách hàng nằm ngay tại máy chủ dữ liệu (tầng phân quyền số 3), không phụ thuộc vào việc ẩn nút trên màn hình."),
+            RuleItem("BR-PQ-12", "Kiểm soát phạm vi dòng và cột dữ liệu bắt buộc nằm ở tầng truy vấn và bộ tuần tự hoá (queryset và serializer) trên máy chủ; ẩn nút trên giao diện không phải là phân quyền."),
         ),
     ),
     # =========================================================================
@@ -265,18 +263,20 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         ),
         rules=(
             RuleItem("BR-PQ-01", "Nhân viên nghỉ việc chỉ chuyển trạng thái sang Đã nghỉ và khoá đăng nhập ngay lập tức; tuyệt đối không xoá tài khoản để giữ nguyên tên người thực hiện trên chứng từ cũ (BR-PQ-02, BR-PQ-03)."),
-            RuleItem("BR-DM-34", "Danh mục cấp 1 trên Shop hiện theo thứ tự Chủ đặt (mặc định Hot deal đứng đầu khi có món giảm giá, tiếp theo Tươi sống, Cấp đông, Ngâm tương; trong Tươi sống có Combo, Cá, Hải sản). Nhóm rỗng không có món tự ẩn trên Shop."),
-            RuleItem("BR-DM-35", "Cây nhóm hàng tối đa 2 cấp; khách bấm nhóm cha trên Shop sẽ thấy toàn bộ món của nhóm cha lẫn các nhóm con; mỗi mặt hàng thuộc đúng một nhóm."),
-            RuleItem("BR-DM-36", "Tên nhóm và câu mô tả mục phải đúng sự thật bảo quản hàng hoá: mục Tươi sống chỉ xếp hàng trong ngày giữ lạnh tủ mát, hàng cấp đông xếp vào Cấp đông; không tạo nhóm trùng tên mục ảo Hot deal."),
-            RuleItem("BR-DM-01", "Mặt hàng thường (SIMPLE) bán và trừ kho theo kg; combo (BUNDLE) bán theo số nguyên từng combo hoặc đơn vị hiển thị do Chủ đặt như 'hũ' (BR-DM-43), nhưng kho vẫn trừ theo kg từng thành phần (BR-DM-06)."),
+            RuleItem("BR-DM-34", "Danh mục cấp 1 trên Shop hiện theo thứ tự Chủ đặt (mặc định Hot deal đứng đầu khi có món giảm giá, tiếp theo Tươi sống, Cấp đông, Ngâm tương; trong Tươi sống có Combo, Cá, Hải sản). Nhóm rỗng không có món tự ẩn trên Shop (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-35", "Cây nhóm hàng tối đa 2 cấp; khách bấm nhóm cha trên Shop sẽ thấy toàn bộ món của nhóm cha lẫn các nhóm con; mỗi mặt hàng thuộc đúng một nhóm (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-36", "Tên nhóm và câu mô tả mục phải đúng sự thật bảo quản hàng hoá: mục Tươi sống chỉ xếp hàng trong ngày giữ lạnh tủ mát, hàng cấp đông xếp vào Cấp đông; không tạo nhóm trùng tên mục ảo Hot deal (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-01", "Mặt hàng thường (SIMPLE) bán và trừ kho theo kg; combo (BUNDLE) bán theo số nguyên từng combo hoặc đơn vị hiển thị do Chủ đặt như 'hũ' (BR-DM-43, hồ sơ danh mục 12/12), nhưng kho vẫn trừ theo kg từng thành phần (BR-DM-06)."),
             RuleItem("BR-DM-02", "Giá bán luôn lấy từ bảng giá hiệu lực tại thời điểm đặt đơn, không nhập giá tay trên đơn; hai mức giá cùng món không được chồng ngày hiệu lực (BR-DM-03)."),
             RuleItem("BR-DM-04", "Combo có giá bán độc lập, không lồng combo trong combo (BR-DM-05); sửa định mức thành phần combo không làm đổi các đơn khách đã đặt trước đó (BR-DM-07)."),
             RuleItem("BR-DM-25", "Các ô chữ hiển thị công khai trên Shop (tên, mô tả, quy cách, bảo quản, nguồn hàng) cấm ghi số điện thoại, giá tiền, mã lô, ngày nhập lô hoặc tên tàu/nhà cung cấp."),
             RuleItem("BR-DM-31", "Nhập mặt hàng từ file Excel luôn kiểm toàn bộ file và xem trước thay đổi; có một dòng lỗi thì không ghi dòng nào. Nhập Excel chỉ cập nhật danh mục và giá bán, không bao giờ đụng tới tồn kho hay lô hàng (BR-DM-27, BR-DM-29, BR-DM-32)."),
             RuleItem("BR-DM-17", "Mã giảm giá là mã công khai, không xoá chỉ tắt; mỗi đơn áp tối đa 1 mã và không cộng dồn với ưu đãi tự động — hệ thống tự chọn một mức giảm có lợi hơn cho khách (BR-DM-08, BR-DM-18)."),
             RuleItem("BR-DM-21", "Trần giảm của mã không vượt quá 50% tiền hàng và không vượt mức giảm tối đa của mã; mã đang chạy chỉ sửa được theo hướng có lợi hơn cho khách, tắt sớm phải chọn lý do (BR-DM-22, BR-DM-23)."),
-            RuleItem("BR-ND-20", "Các trang pháp lý bắt buộc (Chính sách quyền riêng tư, Điều kiện giao dịch, Đổi trả hoàn tiền, Giao hàng, Thanh toán, Giải quyết khiếu nại, Thông tin người bán) không thể gỡ khi đang là bản hiệu lực và lưu đầy đủ lịch sử phiên bản (BR-ND-16, BR-ND-21)."),
-            RuleItem("BR-ND-13", "Trước khi đăng bài hoặc trang CMS, người đăng phải xác nhận đủ 5 mục tự kiểm; hệ thống tự quét cảnh báo nếu nội dung chứa chuỗi giống số điện thoại, từ khoá giá vốn hoặc cam kết chưa được phép (BR-ND-03, BR-ND-15, BR-ND-18)."),
+            RuleItem("BR-ND-16", "Trang được đánh dấu bắt buộc mở bán không thể gỡ khỏi web khi đang là bản hiệu lực, chỉ sửa và đăng lại; mỗi phiên bản đều lưu ngày hiệu lực để tra cứu lịch sử (nguồn: hồ sơ doc/features/2026-09-28-cms-viet-bai/01-analysis.md)."),
+            RuleItem("BR-ND-20", "Bảy trang pháp lý bắt buộc trên Shop gồm Chính sách quyền riêng tư, Điều kiện giao dịch chung, Đổi trả và hoàn tiền, Giao hàng, Thanh toán, Cơ chế giải quyết khiếu nại và Thông tin người bán (nguồn: hồ sơ doc/features/2026-10-06-shop-giao-dien-moi/)."),
+            RuleItem("BR-ND-03", "Điều kiện đăng nội dung CMS: bắt buộc đủ tiêu đề, đường dẫn tĩnh (slug), thân bài, mô tả tìm kiếm, và chuyên mục kèm ảnh bìa có mô tả ảnh đối với bài viết Góc bếp (nguồn: hồ sơ doc/features/2026-09-28-cms-viet-bai/01-analysis.md)."),
+            RuleItem("BR-ND-13", "Trước khi đăng bài hoặc trang CMS, người đăng phải xác nhận đủ 5 mục tự kiểm; máy quét tự cảnh báo nếu nội dung chứa từ khoá giá vốn, chuỗi giống số điện thoại hoặc cam kết chưa kiểm chứng, và ghi Nhật ký hoạt động không chép thân bài theo BR-ND-15 (nguồn: hồ sơ doc/features/2026-09-28-cms-viet-bai/01-analysis.md)."),
         ),
     ),
     # =========================================================================
@@ -460,13 +460,13 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
         ),
         rules=(
-            RuleItem("BR-DM-37", "Giá khuyến mãi có hạn (tính từ 00:00 từ ngày tới 23:59 tới ngày theo giờ Việt Nam) là giá bán duy nhất của món ở mọi nơi trên Shop, giỏ và đơn; hết hạn hoặc kết thúc sớm thì tự về giá niêm yết mà không làm sửa bảng giá niêm yết."),
-            RuleItem("BR-DM-38", "Hot deal là mục tự động gom các món đang bán có kỳ khuyến mãi hôm nay (luôn đứng đầu khi có món, tự ẩn khi rỗng). Giá gạch và % giảm (làm tròn xuống) chỉ hiện khi suốt 7 ngày liền trước đợt món giữ đúng một giá niêm yết và không có kỳ giảm nào khác; tuyệt đối không tự suy khuyến mãi từ lô cận hạn."),
-            RuleItem("BR-DM-39", "Giá khuyến mãi phải là số nguyên đồng lớn hơn 0, thấp hơn giá niêm yết trong suốt kỳ và không chồng ngày với kỳ khác của cùng món; giảm trên 50% hệ thống hiện câu nhắc kiểm lại; kỳ khuyến mãi không bao giờ xoá."),
-            RuleItem("BR-DM-40", "Khách vẫn dùng được mã giảm giá trên món đang Hot deal, nhưng tổng mức giảm của cả đơn (khuyến mãi món cộng mã hoặc ưu đãi) không vượt quá 50% tổng tiền hàng tính theo giá niêm yết — phần vượt sẽ tự cắt vào mã giảm giá."),
-            RuleItem("BR-DM-41", "Nếu khuyến mãi vừa hết hạn hoặc giá đổi ngay giữa lúc khách xem giỏ và lúc bấm Đặt hàng, hệ thống không tự tạo đơn theo số tiền khác mà dừng lại báo giá mới để khách xác nhận; đơn đã tạo thành công thì giữ nguyên giá lúc đặt (BR-BH-08)."),
-            RuleItem("BR-DM-42", "Cảnh báo 'Giá khuyến mãi thấp hơn giá vốn bình quân lô đang bán' chỉ trả về và hiển thị cho tài khoản có quyền xem giá vốn; người không có quyền không thấy cờ này dưới bất kỳ hình thức nào."),
-            RuleItem("BR-DM-44", "Kỳ khuyến mãi đang chạy chỉ sửa được theo hướng có lợi hơn cho khách (hạ thêm giá hoặc kéo dài ngày kết thúc); kết thúc sớm bắt buộc chọn lý do (Hết hàng hoặc Lý do khác kèm ghi chú) và ghi Nhật ký hoạt động."),
+            RuleItem("BR-DM-37", "Giá khuyến mãi có hạn (tính từ 00:00 từ ngày tới 23:59 tới ngày theo giờ Việt Nam) là giá bán duy nhất của món ở mọi nơi trên Shop, giỏ và đơn; hết hạn hoặc kết thúc sớm thì tự về giá niêm yết mà không làm sửa bảng giá niêm yết (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-38", "Hot deal là mục tự động gom các món đang bán có kỳ khuyến mãi hôm nay (luôn đứng đầu khi có món, tự ẩn khi rỗng). Giá gạch và % giảm (làm tròn xuống) chỉ hiện khi suốt 7 ngày liền trước đợt món giữ đúng một giá niêm yết và không có kỳ giảm nào khác; tuyệt đối không tự suy khuyến mãi từ lô cận hạn (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-39", "Giá khuyến mãi phải là số nguyên đồng lớn hơn 0, thấp hơn giá niêm yết trong suốt kỳ và không chồng ngày với kỳ khác của cùng món; giảm trên 50% hệ thống hiện câu nhắc kiểm lại; kỳ khuyến mãi không bao giờ xoá (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-40", "Khách vẫn dùng được mã giảm giá trên món đang Hot deal, nhưng tổng mức giảm của cả đơn (khuyến mãi món cộng mã hoặc ưu đãi) không vượt quá 50% tổng tiền hàng tính theo giá niêm yết — phần vượt sẽ tự cắt vào mã giảm giá (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-41", "Nếu khuyến mãi vừa hết hạn hoặc giá đổi ngay giữa lúc khách xem giỏ và lúc bấm Đặt hàng, hệ thống không tự tạo đơn theo số tiền khác mà dừng lại báo giá mới để khách xác nhận; đơn đã tạo thành công thì giữ nguyên giá lúc đặt theo BR-BH-08 (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-42", "Cảnh báo 'Giá khuyến mãi thấp hơn giá vốn bình quân lô đang bán' chỉ trả về và hiển thị cho tài khoản có quyền xem giá vốn; người không có quyền không thấy cờ này dưới bất kỳ hình thức nào (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
+            RuleItem("BR-DM-44", "Kỳ khuyến mãi đang chạy chỉ sửa được theo hướng có lợi hơn cho khách (hạ thêm giá hoặc kéo dài ngày kết thúc); kết thúc sớm bắt buộc chọn lý do (Hết hàng hoặc Lý do khác kèm ghi chú) và ghi Nhật ký hoạt động (nguồn: hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md)."),
             RuleItem("BR-BH-22", "Mặt hàng thường đặt tối thiểu từ 0,5 kg theo bước 0,5 kg; combo/hũ đặt theo số nguyên từ 1. Trần chống đơn ảo mỗi đơn trực tuyến: tối đa 20 kg/dòng món lẻ, 10 combo/dòng, tổng tạm tính 10.000.000 đ, tối đa 2 đơn giữ chỗ mở trên mỗi số điện thoại (BR-BH-31)."),
             RuleItem("BR-BH-23", "Shop chỉ công bố 3 mức tồn (Còn hàng, Sắp hết, Hết hàng — đuôi lô dưới mức đặt tối thiểu tự báo Hết hàng), không lộ số ký tồn (BR-BH-01); món hết xếp cuối kèm nút Liên hệ chúng tôi; món 'Sắp có' không hiện giá và chặn tạo đơn ở máy chủ."),
             RuleItem("BR-BH-05", "Ngay lúc khách bấm Đặt hàng, hệ thống khoá dòng lô (BR-BH-02), chọn lô bán được có hạn dùng sớm nhất theo FEFO (combo giữ chỗ đồng thời mọi thành phần, BR-BH-07) và chốt cứng phân bổ lô đó — lúc tiền về không chọn lại lô (BR-BH-11)."),
@@ -541,10 +541,15 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         ),
         rules=(
             RuleItem("BR-BH-06", "Một dòng đơn có thể lấy từ nhiều lô; hệ thống bắt buộc lưu bảng phân bổ từng dòng ↔ mã lô ↔ số ký ↔ giá vốn để tính chuẩn lãi lỗ. Đơn quá hạn giữ chỗ chưa thanh toán được tiến trình nền nhả kho và nhả lượt mã an toàn, không lặp (BR-BH-04, BR-DM-20)."),
-            RuleItem("BR-TT-02", "Thông báo biến động số dư ngân hàng đi qua cổng tiếp nhận riêng vào hệ thống và chống trùng theo mã giao dịch ngân hàng (BR-TT-03); doanh thu và giá vốn được ghi nhận ngay thời điểm xác nhận thanh toán đủ (BR-TT-06, BR-BH-21)."),
+            RuleItem("BR-TT-02", "Thông báo biến động số dư từ bên thứ ba bắt buộc đi qua cổng tiếp nhận riêng (FastAPI adapter) rồi mới gọi API nội bộ, không nối thẳng vào lõi hệ thống."),
+            RuleItem("BR-TT-03", "Xử lý thông báo thanh toán luôn chống trùng lặp (idempotent) theo mã giao dịch ngân hàng để cổng thanh toán gửi lại nhiều lần cũng không cộng tiền hai lần."),
+            RuleItem("BR-TT-06", "Doanh thu và giá vốn theo lô phân bổ được ghi nhận ngay tại thời điểm xác nhận thanh toán đủ tiền về tài khoản, không chờ tới lúc giao xong (kèm BR-BH-21)."),
             RuleItem("BR-TT-04", "Khoản chuyển thiếu tiền, chuyển thừa, sai nội dung hoặc tiền về sau khi đơn đã tự huỷ (BR-TT-05) không bao giờ tự kích hoạt lại đơn mà vào Hàng chờ thanh toán; chỉ Chủ vựa có quyền đối chiếu sao kê để xác nhận tay hoặc ghi tay tiền về muộn (BR-TT-07, BR-TT-18)."),
-            RuleItem("BR-GH-01", "Người giao là nhân sự nội bộ được gán trên phiếu; khối lượng xuất soạn đúng theo số ký khách đã đặt trên dòng phiếu (BR-GH-03); tem in dán thùng chỉ hiện 4 số cuối số điện thoại người nhận để bảo mật."),
-            RuleItem("BR-GH-06", "Nhân viên giao chỉ nhìn thấy và cập nhật trạng thái các phiếu gán cho mình, không sửa được dòng hàng, không thấy giá vốn; số điện thoại khách ẩn lúc chờ lấy và tự ẩn lại sau 7 ngày kể từ khi giao xong."),
+            RuleItem("BR-GH-01", "Người giao trên mỗi phiếu là nhân viên nội bộ có hồ sơ số điện thoại liên hệ để điều phối trong khu vực giao hàng."),
+            RuleItem("BR-GH-03", "Khối lượng xuất kho khi soạn đơn bằng đúng số ký khách đã đặt trên từng dòng phiếu; chênh lệch hao hụt thực tế được theo dõi qua kiểm kê định kỳ (BR-KK-06)."),
+            RuleItem("Tem giao hàng", "Tem in dán thùng hàng giao cho khách chỉ hiển thị 4 số cuối số điện thoại người nhận (dạng xxxxxx4567) để bảo vệ thông tin cá nhân trên đường vận chuyển (nguồn: doc/decisions.md 10/10)."),
+            RuleItem("BR-GH-06", "Nhân viên giao chỉ nhìn thấy và chỉ cập nhật được trạng thái của các phiếu giao gán cho mình; không sửa được dòng hàng và không xem được giá vốn."),
+            RuleItem("SR-PII-02", "Trên màn hình của Nhân viên giao, số điện thoại khách ẩn lúc phiếu đang chờ lấy hàng và dữ liệu khách tự ẩn lại sau 7 ngày kể từ ngày giao xong hoặc huỷ phiếu (nguồn: hồ sơ doc/features/2026-10-01-pham-vi-du-lieu-khach/)."),
             RuleItem("BR-GH-04", "Giao thất bại là trạng thái tạm có đếm số lần thử (sau 2 lần hệ thống nhắc Quản lý/Chủ quyết định giao lại hay huỷ); một phiếu giao chỉ có một kết cục cuối cùng, phiếu của đơn đã huỷ sẽ chặn mọi thao tác giao tiếp (BR-GH-24)."),
             RuleItem("BR-GH-05", "Xác nhận Đã giao xong là điểm không thể quay lui; ngay khi phiếu giao cuối cùng của đơn hoàn tất, Hệ thống tự động chuyển đơn hàng sang Hoàn tất trong cùng giao dịch (BR-BH-18)."),
         ),
@@ -767,7 +772,8 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         ),
         rules=(
             RuleItem("BR-PQ-10", "Không xoá bất kỳ chứng từ, mặt hàng, mã giảm giá hay tài khoản nhân sự nào đã phát sinh dữ liệu — mọi điều chỉnh đều đi qua chuyển trạng thái và lưu vết Nhật ký hoạt động."),
-            RuleItem("BR-PQ-12", "Giá vốn chỉ dành cho Chủ vựa; dữ liệu cá nhân khách hàng (họ tên, số điện thoại, địa chỉ) tuyệt đối không xuất hiện trên trang công khai, thanh địa chỉ URL, ghi chú tự do không đúng chỗ hay công cụ bên ngoài."),
+            RuleItem("BR-PQ-12", "Mọi giới hạn phạm vi dữ liệu theo vai trò đều do máy chủ kiểm ở queryset và serializer; giao diện chỉ ẩn nút cho gọn, không thay thế kiểm tra quyền ở máy chủ."),
+            RuleItem("Bất biến 1 & 9", "Giá vốn chỉ dành riêng cho Chủ vựa; dữ liệu cá nhân khách hàng (họ tên, số điện thoại, địa chỉ) tuyệt đối không xuất hiện trên trang công khai, thanh địa chỉ URL, nhật ký hệ thống hay công cụ AI bên ngoài (kèm BR-BH-26, BR-DM-25; nguồn: AGENTS.md)."),
             RuleItem("BR-BH-05", "Luôn lấy đúng mã lô hệ thống đã chốt theo nguyên tắc hạn dùng sớm ra trước (FEFO) trên phiếu soạn hàng, không tự ý lấy thùng của lô nhập sau."),
             RuleItem("BR-BC-03", "Số liệu báo cáo của tháng đã qua và lô đã chốt là bất biến; mọi khoản huỷ đơn, hoàn tiền phát sinh lúc nào sẽ được hạch toán vào đúng kỳ phát sinh lúc đó."),
         ),
