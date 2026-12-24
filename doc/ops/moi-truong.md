@@ -363,3 +363,6 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   mới, 4 hũ "(mẫu)", lô `NT-MUC-TP-261224-27455`, 2 kỳ khuyến mãi tới 31/12). Production: cây danh mục mới chưa dựng (Lộc dựng bằng tài khoản Chủ,
   CR-13-AC9/AC10); CMS câu chữ E2 chưa nạp (trang đã sửa tay, chờ Lộc xác nhận `06-marketing.md`; nên thêm mục Hot deal ở Chính sách thanh toán
   trước khi chạy khuyến mãi thật).
+- **2026-12-24 tối — Bật cài app ERP production (EI-1)** (Duy: "golive hết đi"). ERP build `NEXT_PUBLIC_PWA_MODE=production` từ main `f01944d`,
+  `check-pwa-build --mode production` + `check-no-mock` xanh, không còn URL staging/localhost. Manifest "Cá Về Quản lý" / "CV Quản lý", `/sw.js` no-cache.
+  Rollback: build lại vắng cờ (`--mode off`); gỡ khẩn lớp chạy nền trên máy đã cài theo mục cờ ERP ở trên (`scripts/sw-kill.js`).
