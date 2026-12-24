@@ -68,8 +68,10 @@ export function parseStoredCart(raw: string | null): CartEntry[] {
     const price = Number(e.price);
     if (typeof e.item_code !== "string" || !e.item_code) continue;
     if (!Number.isFinite(qty) || qty <= 0) continue;
-    // Giỏ cũ ghi unit "Kg"; chỉ "combo" là combo.
-    const unit: SaleUnit = typeof e.unit === "string" && e.unit.toLowerCase() === "combo" ? "combo" : "kg";
+    // Giỏ cũ ghi unit "Kg" hoặc "Combo" -> chuẩn về chữ thường; giữ nguyên đơn vị hiển thị mới như "hũ" (CR-10).
+    const rawUnit = typeof e.unit === "string" ? e.unit.trim() : "";
+    const lowerUnit = rawUnit.toLowerCase();
+    const unit: SaleUnit = !rawUnit || lowerUnit === "kg" ? "kg" : lowerUnit === "combo" ? "combo" : rawUnit;
     lines.push({
       item_code: e.item_code,
       name: typeof e.name === "string" ? e.name : e.item_code,
@@ -115,13 +117,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addItem = useCallback((item: CartEntryInput, qty: number) => {
-    if (!(qty > 0)) return;
+    if (!(qty > 0) || !item.price) return;
     setLines((prev) => {
       const existing = prev.find((l) => l.item_code === item.item_code);
       if (existing) {
         return prev.map((l) =>
           l.item_code === item.item_code
-            ? { ...l, qty: Math.round((l.qty + qty) * 1000) / 1000, price: item.price, name: item.name }
+            ? { ...l, qty: Math.round((l.qty + qty) * 1000) / 1000, price: item.price, name: item.name, unit: item.unit }
             : l
         );
       }

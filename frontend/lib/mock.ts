@@ -96,8 +96,12 @@ type MockSeedItem = {
   item_code: string;
   name: string;
   item_type: "SIMPLE" | "BUNDLE";
+  /** Đơn vị hiển thị cho BUNDLE (mặc định `"combo"`, ví dụ `"hũ"`, CR-10). */
+  display_unit?: string;
+  /** Trạng thái mở bán (mặc định `"available"`; `"coming_soon"` không có giá và không nhận đặt, CR-11). */
+  availability?: "available" | "coming_soon";
   group: MockSeedGroup;
-  price: number;
+  price: number | null;
   /** Giá niêm yết gốc để tính trần tổng giảm 50% (CR-9, chỉ dùng nội bộ trong mock, không ra wire khi không có giá gạch). */
   list_price?: number;
   /** Giá gạch khi đủ 7 ngày giá cũ không đổi trước đợt giảm (L4, CR-7). */
@@ -131,6 +135,20 @@ const MOCK_TEXT: Record<string, { short_note: string; spec: string; storage: str
   },
   "CA-THU-KHUC": { short_note: "Cắt khúc dày 2–3 cm", spec: "", storage: "Cấp đông, giữ ngăn đá", origin: "", description: "" },
   "TOM-SU-TUOI": { short_note: "Size 30–35 con/kg", spec: "", storage: "", origin: "", description: "" },
+  "HU-CA-HOI": {
+    short_note: "Hũ thuỷ tinh 500 g",
+    spec: "Hũ 500 g",
+    storage: "Giữ ngăn mát tủ lạnh",
+    origin: "Chế biến tại bếp Cá Về",
+    description: "Cá hồi cắt lát ngâm nước tương nấu chín để nguội.",
+  },
+  "HU-GHE-NGAM": {
+    short_note: "Hũ thuỷ tinh 500 g",
+    spec: "Hũ 500 g",
+    storage: "Giữ ngăn mát tủ lạnh, dùng trong 5 ngày",
+    origin: "Ghẹ xanh Phan Thiết, chế biến tại bếp Cá Về",
+    description: "Ghẹ xanh sơ chế kỹ, ngâm nước tương nấu chín để nguội.",
+  },
 };
 
 function promotionEndIsoInVietnam(daysAhead = 0): string {
@@ -140,21 +158,46 @@ function promotionEndIsoInVietnam(daysAhead = 0): string {
 
 function toWireItem(seed: MockSeedItem): CatalogItem {
   const isBundle = seed.item_type === "BUNDLE";
+  const unit: SaleUnit = isBundle ? (seed.display_unit || "combo") : "kg";
+  const comingSoon = seed.availability === "coming_soon" || seed.price === null;
+  if (comingSoon) {
+    return {
+      item_code: seed.item_code,
+      name: seed.name,
+      item_type: seed.item_type,
+      unit,
+      price: null,
+      compare_at_price: null,
+      discount_percent: null,
+      is_hot_deal: false,
+      hot_deal_rank: null,
+      promotion_ends_at: null,
+      availability: "coming_soon",
+      stock_level: "out",
+      min_qty: isBundle ? "1" : "0.5",
+      qty_step: isBundle ? "1" : "0.5",
+      group: { slug: seed.group.slug, name: seed.group.name, parent_slug: seed.group.parent_slug },
+      short_note: MOCK_TEXT[seed.item_code]?.short_note ?? "",
+      image: seed.image,
+    };
+  }
+  const salePrice = seed.price as number;
   const isHotDeal = Boolean(seed.is_hot_deal);
   const compareAt =
-    isHotDeal && seed.compare_at_price && seed.compare_at_price > seed.price ? seed.compare_at_price : null;
-  const discountPercent = compareAt ? Math.floor(((compareAt - seed.price) * 100) / compareAt) : null;
+    isHotDeal && seed.compare_at_price && seed.compare_at_price > salePrice ? seed.compare_at_price : null;
+  const discountPercent = compareAt ? Math.floor(((compareAt - salePrice) * 100) / compareAt) : null;
   return {
     item_code: seed.item_code,
     name: seed.name,
     item_type: seed.item_type,
-    unit: isBundle ? "combo" : "kg",
-    price: String(seed.price),
+    unit,
+    price: String(salePrice),
     compare_at_price: compareAt ? String(compareAt) : null,
     discount_percent: discountPercent,
     is_hot_deal: isHotDeal,
     hot_deal_rank: isHotDeal ? (seed.hot_deal_rank ?? null) : null,
     promotion_ends_at: isHotDeal ? promotionEndIsoInVietnam(seed.promotion_days_ahead ?? 0) : null,
+    availability: "available",
     stock_level: stockLevelOf(seed.mock_stock),
     min_qty: isBundle ? "1" : "0.5",
     qty_step: isBundle ? "1" : "0.5",
@@ -188,7 +231,13 @@ const GROUP_COMBO = seedGroup("combo", "Combo", 1, "tuoi-song");
 const GROUP_FISH = seedGroup("ca", "Cá", 2, "tuoi-song");
 const GROUP_SEAFOOD = seedGroup("hai-san", "Hải sản", 3, "tuoi-song");
 const GROUP_FROZEN = seedGroup("cap-dong", "Cấp đông", 2, null);
-const GROUP_MARINATED = seedGroup("ngam-tuong", "Ngâm tương", 3, null);
+const GROUP_MARINATED = seedGroup(
+  "ngam-tuong",
+  "Ngâm tương",
+  3,
+  null,
+  "Các món ngâm tương do Cá Về tự làm sẽ mở bán sớm. Hiện chưa nhận đặt."
+);
 const GROUP_EMPTY_SHRIMP = seedGroup("tom", "Tôm", 0, null);
 
 const MOCK_GROUPS: MockSeedGroup[] = [
@@ -323,13 +372,30 @@ const MOCK_CATALOG: MockSeedItem[] = [
     item_code: "HU-CA-HOI",
     name: "Hũ cá hồi ngâm tương 500 g",
     item_type: "BUNDLE",
+    display_unit: "hũ",
+    availability: "coming_soon",
     group: GROUP_MARINATED,
-    price: 180000,
-    mock_stock: 10,
-    // CR-4-AC1: là BUNDLE ở mục Ngâm tương, không được lọt vào mục Combo.
+    price: null,
+    mock_stock: 0,
+    // CR-11-AC1, AC2 (02b §3.1 & §6.1): món BUNDLE đơn vị "hũ" ở trạng thái "Sắp có", không giá, không nhận đặt.
     image: mockImage("rgb(140 80 20)", "Hu ca hoi", true),
     bundle_components: [
       { item_code: "CA-HOI-NA-UY", name: "Cá hồi Na Uy phi lê", qty_per_bundle: "0.5", unit: "kg" },
+    ],
+  },
+  {
+    item_code: "HU-GHE-NGAM",
+    name: "Hũ ghẹ ngâm tương 500 g",
+    item_type: "BUNDLE",
+    display_unit: "hũ",
+    availability: "available",
+    group: GROUP_MARINATED,
+    price: 195000,
+    mock_stock: 10,
+    // CR-4-AC1, CR-10-AC2 (02b §6.1): 1 hũ đang bán theo "đ/hũ", là BUNDLE ở mục Ngâm tương nhưng không lọt vào mục Combo.
+    image: mockImage("rgb(120 65 25)", "Hu ghe", true),
+    bundle_components: [
+      { item_code: "GHEO-BIEN", name: "Ghẹ biển", qty_per_bundle: "0.5", unit: "kg" },
     ],
   },
 ];
@@ -970,7 +1036,7 @@ function mockCartTotals(items: { item_code: string; qty: string }[]): { saleSubt
   let listTotal = 0;
   for (const line of items) {
     const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
-    if (!item) return null;
+    if (!item || item.availability === "coming_soon" || item.price === null) return null;
     const qty = Number(line.qty);
     const listRate = item.list_price ?? item.price;
     saleSubtotal += Math.round(item.price * qty);
@@ -1009,7 +1075,12 @@ export async function mockCheckVoucher(input: VoucherCheckInput): Promise<Vouche
   }
   if (!input.items?.length) throw new ApiError("Giỏ hàng đang trống.", 400, "VALIDATION", { code: "VALIDATION", fields: { items: "Giỏ hàng đang trống" } });
   const totals = mockCartTotals(input.items);
-  if (totals === null) throw new ApiError("Có món không còn bán.", 400, "VALIDATION", { code: "VALIDATION", fields: { items: "Có món không còn bán" } });
+  if (totals === null) {
+    throw new ApiError("Có món không còn bán. Quay lại giỏ để cập nhật.", 400, "VALIDATION", {
+      code: "VALIDATION",
+      fields: { items: "Có món không còn bán. Quay lại giỏ để cập nhật." },
+    });
+  }
   const { saleSubtotal, listTotal } = totals;
   const ev = evaluateMockVoucher(code === "MANGLOI" ? "GIAM50K" : code, saleSubtotal);
   const promoApplied = ev.reason === "BETTER_PROMO";
@@ -1161,7 +1232,7 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
   let listTotal = 0;
   for (const line of payload.items) {
     const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
-    if (!item) continue;
+    if (!item || item.availability === "coming_soon" || item.price === null) continue;
     const qty = Number(line.qty);
     const listRate = item.list_price ?? item.price;
     saleSubtotal += Math.round(item.price * qty);
@@ -1190,12 +1261,12 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
   }
 
   // So giá khách thấy (`expected_rate`) với giá bán hôm nay (CR-8, 02b §3.2 bước 7, trước OUT_OF_STOCK).
-  // Món không có trong danh mục bỏ qua bước này để bước 8 báo OUT_OF_STOCK.
+  // Món không có trong danh mục hoặc "Sắp có" bỏ qua bước này để bước 8 báo OUT_OF_STOCK (CR-8-AC7, CR-11-AC3).
   const priceChangedLines: PriceChangedLine[] = [];
   for (const line of payload.items) {
     if (line.expected_rate === undefined) continue;
     const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
-    if (!item) continue;
+    if (!item || item.availability === "coming_soon" || item.price === null) continue;
     const expected = Number(line.expected_rate);
     if (expected !== item.price) {
       priceChangedLines.push({
@@ -1222,7 +1293,7 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
     const item = MOCK_CATALOG.find((i) => i.item_code === line.item_code);
     const qty = Number(line.qty);
     const minStock = item?.item_type === "BUNDLE" ? 1 : MOCK_MIN_STOCK;
-    if (!item || item.mock_stock < minStock) {
+    if (!item || item.availability === "coming_soon" || item.price === null || item.mock_stock < minStock) {
       short.push({ item_code: line.item_code, stock_level: "out" });
       continue;
     }
@@ -1235,7 +1306,7 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
     lines.push({
       item_code: item.item_code,
       name: item.name,
-      unit: item.item_type === "BUNDLE" ? "combo" : "kg",
+      unit: item.item_type === "BUNDLE" ? (item.display_unit || "combo") : "kg",
       qty,
       amount,
     });

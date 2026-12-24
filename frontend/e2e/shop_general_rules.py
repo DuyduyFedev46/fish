@@ -32,7 +32,7 @@ COST_KEYS = {"purchase_rate", "landed_unit_cost", "unit_cost", "rate", "batch_id
 # `rate` ở chỗ khác vẫn bị coi là rò giá nhập.
 ALLOWED_COST_PATHS = {"/lines/rate"}
 PII_KEYS = {"phone", "address", "delivery_address", "customer", "recipient", "full_name", "email"}
-STOCK_TEXT = re.compile(r"còn\s*[\d.,]+\s*(kg|combo)", re.I)
+STOCK_TEXT = re.compile(r"còn\s*[\d.,]+\s*(kg|combo|hũ)", re.I)
 
 
 def keys_of(obj, path=""):
@@ -96,6 +96,7 @@ endpoints["POST /api/shop/orders/ (OUT_OF_STOCK short)"] = create_order_api([("C
 stock_set("CA-HOI-NU", 0)
 endpoints["POST /api/shop/orders/ (OUT_OF_STOCK out)"] = create_order_api([("CA-HOI-NU", "1"), ("MUC-ONG", "1")])
 stock_set("CA-HOI-NU", 20)
+endpoints["POST /api/shop/orders/ (CR-11 OUT_OF_STOCK coming_soon)"] = create_order_api([("HU-CA-HOI", "1")])
 endpoints["POST /api/shop/orders/ (INVALID_QTY)"] = create_order_api([("CA-THU", "0.5")])
 endpoints["POST /api/shop/orders/ (VALIDATION)"] = api("POST", "/api/shop/orders/", {"items": []})
 # CR-8-AC10 & CR-9-AC10: quét luôn phản hồi PRICE_CHANGED và kiểm mã có trần giảm 50%
@@ -153,12 +154,24 @@ lv = {i["item_code"]: i["stock_level"] for i in catalog["items"]}
 R.ok("G1 catalog: stock_level chỉ in/low/out; có đủ 3 mức trong dữ liệu mẫu", set(lv.values()) == {"in", "low", "out"}, lv)
 expected_group_keys = {"slug", "name", "parent_slug", "sort_order", "description", "item_count"}
 expected_item_group_keys = {"slug", "name", "parent_slug"}
-expected_promo_item_keys = {
+expected_catalog_item_keys = {
+    "item_code",
+    "name",
+    "item_type",
+    "unit",
+    "price",
     "compare_at_price",
     "discount_percent",
     "is_hot_deal",
     "hot_deal_rank",
     "promotion_ends_at",
+    "availability",
+    "stock_level",
+    "min_qty",
+    "qty_step",
+    "group",
+    "short_note",
+    "image",
 }
 forbidden_promo_item_keys = {
     "below_cost_warning",
@@ -168,17 +181,41 @@ forbidden_promo_item_keys = {
     "created_by_name",
     "end_reason",
     "end_reason_note",
+    "sale_status",
+    "display_unit",
+    "self_declaration_no",
+    "self_declaration_date",
 }
 R.ok(
-    "CR-2-AC9/CR-7-AC14 catalog: gốc đúng 3 khoá (groups, hot_deal_count, items), groups[] đúng 6 khoá, items[] có đủ 5 khoá khuyến mãi công khai và không khoá nội bộ",
+    "CR-2-AC9/CR-7-AC14/CR-11-AC11 catalog: gốc đúng 3 khoá, groups[] đúng 6 khoá, items[] đúng 17 khoá contract (có availability), không lộ số tự công bố hay khoá nội bộ",
     set(catalog.keys()) == {"groups", "hot_deal_count", "items"}
     and isinstance(catalog.get("hot_deal_count"), int)
     and bool(catalog.get("groups"))
     and all(set(g.keys()) == expected_group_keys for g in catalog["groups"])
     and all(set(i["group"].keys()) == expected_item_group_keys for i in catalog["items"])
-    and all(expected_promo_item_keys.issubset(set(i.keys())) for i in catalog["items"])
-    and all(not (forbidden_promo_item_keys & set(i.keys())) for i in catalog["items"]),
+    and all(set(i.keys()) == expected_catalog_item_keys for i in catalog["items"])
+    and all(not (forbidden_promo_item_keys & set(i.keys())) for i in catalog["items"])
+    and "01/CAVE/2026" not in json.dumps(catalog, ensure_ascii=False)
+    and "01/CAVE/2026" not in json.dumps(endpoints.get("GET /api/shop/catalog/HU-GHE-NGAM/", (None, {}))[1], ensure_ascii=False),
     (list(catalog.keys()), [list(i.keys()) for i in catalog.get("items", [])[:1]]),
+)
+by_item_code = {i["item_code"]: i for i in catalog["items"]}
+by_group_slug = {g["slug"]: g for g in catalog["groups"]}
+R.ok(
+    "CR-10-AC1/AC5 & CR-11-AC1/AC10 catalog: HU-CA-HOI là coming_soon (price=null, stock_level=out, unit=hũ), HU-GHE-NGAM là available (195000, unit=hũ), ẩn thành phẩm SIMPLE không giá",
+    "CA-HOI-NGAM-TP" not in by_item_code
+    and "GHE-NGAM-TP" not in by_item_code
+    and by_group_slug.get("ngam-tuong", {}).get("item_count") == 2
+    and by_item_code.get("HU-CA-HOI", {}).get("availability") == "coming_soon"
+    and by_item_code.get("HU-CA-HOI", {}).get("price") is None
+    and by_item_code.get("HU-CA-HOI", {}).get("compare_at_price") is None
+    and by_item_code.get("HU-CA-HOI", {}).get("is_hot_deal") is False
+    and by_item_code.get("HU-CA-HOI", {}).get("stock_level") == "out"
+    and by_item_code.get("HU-CA-HOI", {}).get("unit") == "hũ"
+    and by_item_code.get("HU-GHE-NGAM", {}).get("availability") == "available"
+    and by_item_code.get("HU-GHE-NGAM", {}).get("price") == "195000"
+    and by_item_code.get("HU-GHE-NGAM", {}).get("unit") == "hũ",
+    (by_group_slug.get("ngam-tuong"), by_item_code.get("HU-CA-HOI"), by_item_code.get("HU-GHE-NGAM")),
 )
 st_pc, body_pc = endpoints["POST /api/shop/orders/ (CR-8 PRICE_CHANGED)"]
 R.ok(
@@ -229,7 +266,8 @@ R.ok("G3 ERP: Chủ dùng được (200)", s_own == 200, s_own)
 
 # ============================================================ G4 BE: số lượng sai
 before = order_count()
-bad_qty = [("CA-THU", "0.3"), ("CA-THU", "1.25"), ("COMBO-BEP-NHA", "1.5"), ("COMBO-BEP-NHA", "0"), ("CA-THU", "0"),
+bad_qty = [("CA-THU", "0.3"), ("CA-THU", "1.25"), ("COMBO-BEP-NHA", "1.5"), ("COMBO-BEP-NHA", "0"),
+           ("HU-GHE-NGAM", "1.5"), ("HU-GHE-NGAM", "0"), ("CA-THU", "0"),
            ("CA-THU", "-1"), ("CA-THU", "abc"), ("CA-THU", "1e30"), ("CA-THU", "NaN")]
 res = []
 for item, qty in bad_qty:
@@ -241,12 +279,14 @@ R.ok("G4 BE: mã lỗi là INVALID_QTY hoặc VALIDATION (không 500)", all(r[3]
 reserved_before = manage_shell("from apps.inventory.models import Batch\nfrom django.db.models import Sum\nprint(Batch.objects.aggregate(s=Sum('qty_reserved'))['s'])")
 s_ok_05, _ = create_order_api([("CA-THU", "0.5")])
 s_ok_1, _ = create_order_api([("CA-THU", "1")])
-R.ok("G4 BE: đúng bước hợp lệ (0,5 kg và 1 kg) đặt được", s_ok_05 == 201 and s_ok_1 == 201, (s_ok_05, s_ok_1))
+s_ok_jar, _ = create_order_api([("HU-GHE-NGAM", "2")])
+R.ok("G4/CR-10 BE: đúng bước hợp lệ (0,5 kg, 1 kg và 2 hũ) đặt được", s_ok_05 == 201 and s_ok_1 == 201 and s_ok_jar == 201, (s_ok_05, s_ok_1, s_ok_jar))
 
 # ============================================================ UI: quét chữ/aria-label G1, G2; hex; popup; axe
-ROUTES = ["/", "/shop/", "/shop/?deal=hot", "/shop/?group=tuoi-song", "/shop/?group=ca", "/shop/?group=combo", "/shop/?group=tom",
+ROUTES = ["/", "/shop/", "/shop/?deal=hot", "/shop/?group=tuoi-song", "/shop/?group=ca", "/shop/?group=combo", "/shop/?group=ngam-tuong", "/shop/?group=tom",
           "/shop/?q=muc", "/shop/item/?code=CA-THU", "/shop/item/?code=GHE-XANH", "/shop/item/?code=MUC-ONG", "/shop/item/?code=TOM-SU-1",
-          "/shop/item/?code=COMBO-BEP-NHA", "/shop/cart/", "/shop/checkout/", "/shop/orders/", "/about/", "/blog/",
+          "/shop/item/?code=COMBO-BEP-NHA", "/shop/item/?code=HU-CA-HOI", "/shop/item/?code=HU-GHE-NGAM",
+          "/shop/cart/", "/shop/checkout/", "/shop/orders/", "/about/", "/blog/",
           "/pages/?slug=doi-tra", "/pages/?slug=lien-he", "/pages/?slug=cach-mua-hang", "/khong-co/"]
 
 
@@ -380,7 +420,8 @@ with sync_playwright() as p:
             else:
                 axe_src = Path(AXE).read_text()
                 viol_all = {}
-                for r in ["/", "/shop/", "/shop/?group=tuoi-song", "/shop/item/?code=CA-THU", "/shop/cart/", "/shop/checkout/", "/shop/orders/",
+                for r in ["/", "/shop/", "/shop/?group=tuoi-song", "/shop/?group=ngam-tuong", "/shop/item/?code=CA-THU",
+                          "/shop/item/?code=HU-CA-HOI", "/shop/item/?code=HU-GHE-NGAM", "/shop/cart/", "/shop/checkout/", "/shop/orders/",
                           f"/shop/orders/?code={o['order_code']}", "/about/", "/blog/", "/pages/?slug=doi-tra", "/pages/?slug=lien-he", "/khong-co/"]:
                     goto(page, r, 800)
                     page.evaluate(axe_src)
@@ -388,7 +429,7 @@ with sync_playwright() as p:
                     serious = [v for v in res_axe if v["impact"] in ("serious", "critical")]
                     if serious:
                         viol_all[r] = serious
-                R.ok("axe-core 360: 0 lỗi serious/critical trên 12 trang chính", not viol_all, json.dumps(viol_all, ensure_ascii=False)[:600])
+                R.ok("axe-core 360: 0 lỗi serious/critical trên 16 trang chính (gồm Ngâm tương, hũ đang bán & Sắp có)", not viol_all, json.dumps(viol_all, ensure_ascii=False)[:600])
 
         # ---------------- GUI-04: giỏ hỏng trong localStorage (giá "abc" và null)
         corrupt_cart = [
@@ -642,7 +683,9 @@ with sync_playwright() as p:
                 it["image"] = valid_img(it["name"])
             else:
                 it["image"] = None
-        template_item = cat_gui07["items"][0]
+        template_item = next(i for i in cat_gui07["items"] if i["price"] is not None)
+        cat_gui07["groups"] = [g for g in cat_gui07["groups"] if g["slug"] not in ("ngam-tuong", "mon-kho", "mon-khac")]
+        cat_gui07["items"] = [i for i in cat_gui07["items"] if i["group"]["slug"] not in ("ngam-tuong", "mon-kho", "mon-khac")]
         cat_gui07["groups"].extend(
             [
                 {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None, "sort_order": 3, "description": "", "item_count": 1},
@@ -1319,7 +1362,7 @@ R.ok("G8 (ghi nhận) grep rộng chỉ còn khớp tên kiểu contract hiện 
 geo_patterns = ["navigator." + "geolocation", "Vị trí " + "của tôi", "maps." + "googleapis", "GOOGLE_" + "MAPS", "maps." + "vietmap.vn", "unpkg" + ".com"]
 geo_hits = {pat: grep(pat, ["components", "app", "features", "lib"]) for pat in geo_patterns}
 R.ok("SHOP-3-04 AC4 không có Geolocation, 'Vị trí của tôi', Google Maps hay CDN bản đồ ngoài trong mã nguồn FE",
-     not any(geo_hits.values()), {k: v[:3] for k, v in geo_hits.values() if False} or {k: v[:3] for k, v in geo_hits.items() if v})
+     not any(geo_hits.values()), {k: v[:3] for k, v in geo_hits.items() if v})
 
 # CR-7-AC15 (L9) & 02b §8 R7: không có cụm chữ quảng cáo cấm và không viết cứng tên nhóm DB ngoài mock/test/e2e
 forbidden_claims = ["rẻ nhất", "giá sốc nhất thị trường", "xả kho", "cận hạn"]
@@ -1336,4 +1379,16 @@ group_name_hits = {
 }
 R.ok("02b R7 không viết cứng tên nhóm DB ('Tươi sống', 'Cấp đông', 'Ngâm tương') trong components/features (trừ mock)",
      not any(group_name_hits.values()), {k: v[:3] for k, v in group_name_hits.items() if v})
+
+# CR-11-AC8 (05-phap-ly §3.4): chữ công khai của món "Sắp có" và mô tả mục Ngâm tương không chứa chữ công dụng/sức khoẻ/ATTP cấm
+soon_banned = ("an toàn", "sạch", "đạt chuẩn", "đã kiểm nghiệm", "tốt cho sức khoẻ", "chữa", "bổ")
+soon_texts_to_check = [by_group_slug.get("ngam-tuong", {}).get("description", "")]
+for it in catalog["items"]:
+    if it.get("availability") == "coming_soon":
+        soon_detail_body = endpoints.get(f"GET /api/shop/catalog/{it['item_code']}/", (None, {}))[1] or {}
+        for fld in ("name", "short_note", "description", "spec", "storage", "origin"):
+            soon_texts_to_check.append(str(soon_detail_body.get(fld) or it.get(fld) or ""))
+joined_soon_text = " ".join(soon_texts_to_check).lower()
+soon_claim_leaks = [w for w in soon_banned if re.search(r"(?<!\w)" + re.escape(w) + r"(?!\w)", joined_soon_text)]
+R.ok("CR-11-AC8 món Sắp có & mô tả mục Ngâm tương không có câu chữ công dụng/sức khoẻ/ATTP cấm", not soon_claim_leaks, soon_claim_leaks)
 R.finish()

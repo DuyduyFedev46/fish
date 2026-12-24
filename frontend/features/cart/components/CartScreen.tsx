@@ -25,6 +25,7 @@ import { focusSoon } from "@/components/ui/focusSoon";
 import { useToast } from "@/components/ui/Toast";
 import { useCart } from "@/components/CartContext";
 import { itemHref, toCardItem } from "@/features/catalog/cardItem";
+import { isComingSoon } from "@/features/catalog/catalogView";
 import { groupIconOf } from "@/features/catalog/groupIcon";
 import { qtyFixesToPersist, reconcileCart } from "../reconcile";
 import { DELIVERY_ETA_TEXT } from "../deliveryEta";
@@ -117,9 +118,12 @@ export default function CartScreen() {
     [cart]
   );
 
-  // Mã giảm giá (3b): kiểm với các dòng còn hàng; số giảm và tổng lấy từ máy chủ.
+  // Mã giảm giá (3b): kiểm với các dòng còn hàng và đang mở bán; số giảm và tổng lấy từ máy chủ.
   const voucherItems = useMemo(
-    () => result.lines.filter((l) => l.status !== "out").map((l) => ({ item_code: l.entry.item_code, qty: qtyToApiString(l.qty) })),
+    () =>
+      result.lines
+        .filter((l) => l.status !== "out" && l.status !== "coming-soon")
+        .map((l) => ({ item_code: l.entry.item_code, qty: qtyToApiString(l.qty) })),
     [result.lines]
   );
   const voucher = useVoucher(voucherItems, cart.ready && loadState !== "loading");
@@ -165,21 +169,26 @@ export default function CartScreen() {
 
   function proceed() {
     if (result.outCount > 0) {
-      const first = result.lines.find((l) => l.status === "out");
+      const first = result.lines.find((l) => l.status === "out" || l.status === "coming-soon");
       if (first) {
         focusSoon(document.querySelector<HTMLElement>(`[data-line-remove="${CSS.escape(first.entry.item_code)}"]`));
       }
       return;
     }
-    // Ghi giá mới vào giỏ rồi sang bước nhận hàng.
-    const prices = new Map(result.lines.map((l) => [l.entry.item_code, l.unitPrice]));
-    cart.updateEntries((prev) => prev.map((e) => ({ ...e, price: prices.get(e.item_code) ?? e.price })));
+    // Ghi giá và đơn vị mới vào giỏ rồi sang bước nhận hàng.
+    const synced = new Map(result.lines.map((l) => [l.entry.item_code, { price: l.unitPrice, unit: l.entry.unit }]));
+    cart.updateEntries((prev) =>
+      prev.map((e) => {
+        const next = synced.get(e.item_code);
+        return next ? { ...e, price: next.price, unit: next.unit } : e;
+      })
+    );
     router.push("/shop/checkout/");
   }
 
-  // Gợi ý khi giỏ trống: một món kg còn hàng và một combo còn hàng.
+  // Gợi ý khi giỏ trống: một món kg còn hàng và một combo/hũ đang bán còn hàng.
   const suggestions = useMemo(() => {
-    const items = (catalog ?? []).filter((i) => i.stock_level !== "out");
+    const items = (catalog ?? []).filter((i) => !isComingSoon(i) && i.stock_level !== "out");
     const simple = items.find((i) => i.item_type === "SIMPLE");
     const combo = items.find((i) => i.item_type === "BUNDLE");
     return [simple, combo].filter((x): x is CatalogItem => !!x);
@@ -263,6 +272,7 @@ export default function CartScreen() {
                   hotline={hotline}
                   quantityInCart={0}
                   onAdd={(qty) => {
+                    if (it.price === null) return;
                     cart.addItem({ item_code: it.item_code, name: it.name, unit: it.unit, price: it.price }, qty);
                     toast.show({ message: `Đã thêm ${formatQty(qty)} ${it.unit} ${it.name} vào giỏ` });
                   }}
@@ -328,7 +338,10 @@ export default function CartScreen() {
                     previousUnitPrice: l.previousUnitPrice,
                     compareAtUnitPrice: l.compareAtUnitPrice,
                     image: it?.image,
-                    group: groupIconOf(it?.group.slug ?? "", l.entry.unit === "combo" ? "BUNDLE" : "SIMPLE"),
+                    group: groupIconOf(
+                      it?.group.slug ?? "",
+                      it?.item_type ?? (l.entry.unit !== "kg" ? "BUNDLE" : "SIMPLE")
+                    ),
                     minQty: l.rule.minQty,
                     qtyStep: l.rule.step,
                   }}
@@ -364,7 +377,19 @@ export default function CartScreen() {
             total={total}
             discount={quote && voucher.code ? { code: voucher.code, amount: quote.discount_amount } : undefined}
             voucher={{ field: voucherFields, note: voucherNote }}
-            notice={result.outCount > 0 ? { id: NOTICE_ID, text: "Bỏ món đã hết để đặt hàng." } : undefined}
+            notice={
+              result.outCount > 0
+                ? {
+                    id: NOTICE_ID,
+                    text:
+                      result.comingSoonCount === 0
+                        ? "Bỏ món đã hết để đặt hàng."
+                        : result.comingSoonCount === result.outCount
+                          ? "Bỏ món chưa nhận đặt để đặt hàng."
+                          : "Bỏ món đã hết hoặc chưa nhận đặt để đặt hàng.",
+                  }
+                : undefined
+            }
             cta={{
               label: "Tiếp tục: nhập thông tin nhận hàng",
               labelDesktop: "Tiếp tục",

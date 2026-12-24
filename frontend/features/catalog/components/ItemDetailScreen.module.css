@@ -2,6 +2,10 @@
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 
+.pageNoBar {
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
 .crumbs {
   display: none;
 }
@@ -209,7 +213,8 @@
 }
 
 @media (min-width: 768px) {
-  .page {
+  .page,
+  .pageNoBar {
     max-width: var(--container-max);
     margin: 0 auto;
     padding: var(--space-5) var(--space-6) var(--space-12);

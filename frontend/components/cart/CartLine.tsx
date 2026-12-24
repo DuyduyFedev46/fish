@@ -15,7 +15,7 @@ import { cx } from "../ui/cx";
 import { contactTarget } from "../shopLinks";
 import s from "./CartLine.module.css";
 
-export type CartLineStatus = "ok" | "price-changed" | "out";
+export type CartLineStatus = "ok" | "price-changed" | "out" | "coming-soon";
 
 export interface CartLineProps {
   line: {
@@ -53,6 +53,7 @@ export default function CartLine({
   onRemoveNow,
 }: CartLineProps) {
   const out = status === "out";
+  const comingSoon = status === "coming-soon";
   const lineTotal = String(Math.round((Number(line.unitPrice) || 0) * line.qty));
   const image = (
     <ImageFrame
@@ -61,7 +62,7 @@ export default function CartLine({
       group={line.group}
       ratio="1/1"
       squareSize={68}
-      dimmed={out}
+      dimmed={out || comingSoon}
       className={s.image}
     />
   );
@@ -91,6 +92,37 @@ export default function CartLine({
           >
             Liên hệ
           </Button>
+          <Button
+            variant="secondary"
+            data-line-remove={line.itemCode}
+            aria-label={`Bỏ ${line.name} khỏi giỏ`}
+            onClick={onRemoveNow}
+          >
+            Bỏ khỏi giỏ
+          </Button>
+        </div>
+      </li>
+    );
+  }
+
+  if (comingSoon) {
+    return (
+      <li className={cx(s.line, s.out)}>
+        <span className={s.imageCell}>{image}</span>
+        <div className={s.outText}>
+          <Link href={href} className={s.name} data-line-name={line.itemCode}>
+            {line.name}
+            <span className="visually-hidden">, sắp có, chưa nhận đặt</span>
+          </Link>
+          <span className={cx(s.outInfo, "num")}>
+            {formatQty(line.qty)} {line.unit} · không tính vào tổng
+          </span>
+          <span className={s.comingSoonFlag}>
+            <Icon name="clock" size={16} strokeWidth={2} />
+            Sắp có, chưa nhận đặt
+          </span>
+        </div>
+        <div className={cx(s.outActions, s.comingSoonActions)}>
           <Button
             variant="secondary"
             data-line-remove={line.itemCode}

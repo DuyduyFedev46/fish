@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { GroupIcon, ItemImage, Money, SaleUnit, StockLevel } from "@/lib/types";
+import type { GroupIcon, ItemAvailability, ItemImage, Money, SaleUnit, StockLevel } from "@/lib/types";
 import Button from "../ui/Button";
 import Icon from "../ui/Icon";
 import { cx } from "../ui/cx";
@@ -14,7 +14,8 @@ export interface ProductCardItem {
   itemCode: string;
   name: string;
   unit: SaleUnit;
-  price: Money;
+  /** `null` khi món "Sắp có" chưa mở bán (CR-11). */
+  price: Money | null;
   /** Giá gạch niêm yết khi đủ điều kiện 7 ngày (L4, CR-7); không đủ điều kiện thì `null` hoặc vắng. */
   compareAtPrice?: Money | null;
   /** Phần trăm giảm nguyên dương từ API (`discount_percent`, CR-7). */
@@ -23,15 +24,17 @@ export interface ProductCardItem {
   isHotDeal?: boolean;
   /** Dòng hạn khuyến mãi đã đổi sang giờ VN (`"Đến 23:59 21/12"`). */
   promotionEndsText?: string | null;
+  /** Trạng thái mở bán (CR-11); vắng = `"available"`. */
+  availability?: ItemAvailability;
   /** Chỉ mức tồn, không có prop số kg (BR-BH-23). */
   stockLevel: StockLevel;
   shortNote?: string;
   image?: ItemImage | null;
   group: GroupIcon;
   isCombo: boolean;
-  /** `min_qty` từ API (kg: 1, combo: 1). */
+  /** `min_qty` từ API (kg: 1, combo/hũ: 1). */
   minQty: number;
-  /** `qty_step` từ API (kg: 0,5, combo: 1). */
+  /** `qty_step` từ API (kg: 0,5, combo/hũ: 1). */
   qtyStep: number;
 }
 
@@ -68,11 +71,12 @@ export default function ProductCard({
   onChangeQty,
   onRequestRemove,
 }: ProductCardProps) {
-  const out = item.stockLevel === "out";
+  const comingSoon = item.availability === "coming_soon" || item.price === null;
+  const out = !comingSoon && item.stockLevel === "out";
   const titleId = `pc-${variant}-${item.itemCode}`;
-  const compareAt = item.compareAtPrice ?? undefined;
-  const hotBadgeOnly = Boolean(item.isHotDeal && !compareAt);
-  const promoEnds = item.isHotDeal && item.promotionEndsText ? item.promotionEndsText : null;
+  const compareAt = comingSoon ? undefined : (item.compareAtPrice ?? undefined);
+  const hotBadgeOnly = Boolean(!comingSoon && item.isHotDeal && !compareAt);
+  const promoEnds = !comingSoon && item.isHotDeal && item.promotionEndsText ? item.promotionEndsText : null;
 
   const image = (
     <ImageFrame
@@ -85,7 +89,7 @@ export default function ProductCard({
       className={variant === "rail" ? s.railImage : undefined}
       topLeft={variant !== "row" && item.isCombo ? <ComboTag /> : undefined}
       topRight={
-        variant !== "row" && item.stockLevel !== "in" ? <StockBadge level={item.stockLevel} /> : undefined
+        !comingSoon && variant !== "row" && item.stockLevel !== "in" ? <StockBadge level={item.stockLevel} /> : undefined
       }
     />
   );
@@ -100,18 +104,26 @@ export default function ProductCard({
               {item.name}
             </span>
             {item.shortNote ? <span className={s.note}>{item.shortNote}</span> : null}
-            <PriceTag
-              amount={item.price}
-              unit={item.unit}
-              size="rail"
-              tone={out ? "muted" : "default"}
-              previousAmount={compareAt}
-              previousKind="compare"
-              discountPercent={item.discountPercent}
-              hotDealBadge={hotBadgeOnly}
-            />
-            {promoEnds ? <span className={cx(s.promoEnd, "num")}>{promoEnds}</span> : null}
-            {item.stockLevel !== "in" ? <StockBadge level={item.stockLevel} placement="inline" /> : null}
+            {comingSoon ? (
+              <span className={s.statusRow}>
+                <StockBadge level={item.stockLevel} availability="coming_soon" placement="inline" />
+              </span>
+            ) : (
+              <>
+                <PriceTag
+                  amount={item.price}
+                  unit={item.unit}
+                  size="rail"
+                  tone={out ? "muted" : "default"}
+                  previousAmount={compareAt}
+                  previousKind="compare"
+                  discountPercent={item.discountPercent}
+                  hotDealBadge={hotBadgeOnly}
+                />
+                {promoEnds ? <span className={cx(s.promoEnd, "num")}>{promoEnds}</span> : null}
+                {item.stockLevel !== "in" ? <StockBadge level={item.stockLevel} placement="inline" /> : null}
+              </>
+            )}
           </span>
           <span className={s.chevron}>
             <Icon name="chevron-right" size={18} strokeWidth={2} />
@@ -133,27 +145,38 @@ export default function ProductCard({
             {item.name}
           </Link>
         </h3>
-        <PriceTag
-          amount={item.price}
-          unit={item.unit}
-          size="card"
-          tone={out ? "muted" : "default"}
-          previousAmount={compareAt}
-          previousKind="compare"
-          discountPercent={item.discountPercent}
-          hotDealBadge={hotBadgeOnly}
-        />
-        {promoEnds ? <p className={cx(s.promoEnd, "num")}>{promoEnds}</p> : null}
-        <p className={s.note}>{item.shortNote ?? ""}</p>
-        <AddToCart
-          item={item}
-          variant="card"
-          quantityInCart={quantityInCart}
-          hotline={hotline}
-          onAdd={(q) => onAdd?.(q)}
-          onChangeQty={(q) => onChangeQty?.(q)}
-          onRequestRemove={() => onRequestRemove?.()}
-        />
+        {comingSoon ? (
+          <>
+            <div className={s.statusRow}>
+              <StockBadge level={item.stockLevel} availability="coming_soon" placement="inline" />
+            </div>
+            {item.shortNote ? <p className={s.note}>{item.shortNote}</p> : null}
+          </>
+        ) : (
+          <>
+            <PriceTag
+              amount={item.price}
+              unit={item.unit}
+              size="card"
+              tone={out ? "muted" : "default"}
+              previousAmount={compareAt}
+              previousKind="compare"
+              discountPercent={item.discountPercent}
+              hotDealBadge={hotBadgeOnly}
+            />
+            {promoEnds ? <p className={cx(s.promoEnd, "num")}>{promoEnds}</p> : null}
+            <p className={s.note}>{item.shortNote ?? ""}</p>
+            <AddToCart
+              item={item}
+              variant="card"
+              quantityInCart={quantityInCart}
+              hotline={hotline}
+              onAdd={(q) => onAdd?.(q)}
+              onChangeQty={(q) => onChangeQty?.(q)}
+              onRequestRemove={() => onRequestRemove?.()}
+            />
+          </>
+        )}
       </article>
     );
   }
@@ -169,40 +192,51 @@ export default function ProductCard({
           {item.name}
         </Link>
       </h3>
-      <PriceTag
-        amount={item.price}
-        unit={item.unit}
-        size="rail"
-        tone={out ? "muted" : "default"}
-        previousAmount={compareAt}
-        previousKind="compare"
-        discountPercent={item.discountPercent}
-        hotDealBadge={hotBadgeOnly}
-      />
-      {promoEnds ? <p className={cx(s.promoEnd, "num")}>{promoEnds}</p> : null}
-      <p className={s.note}>{item.shortNote ?? ""}</p>
-      {out ? (
-        <Button
-          href={contactTarget(hotline)}
-          variant="secondary"
-          fullWidth
-          className={s.buy}
-          iconStart={<Icon name="phone" size={18} />}
-          aria-label={`Liên hệ Cá Về hỏi hàng ${item.name}`}
-        >
-          Liên hệ chúng tôi
-        </Button>
+      {comingSoon ? (
+        <>
+          <div className={s.statusRow}>
+            <StockBadge level={item.stockLevel} availability="coming_soon" placement="inline" />
+          </div>
+          {item.shortNote ? <p className={s.note}>{item.shortNote}</p> : null}
+        </>
       ) : (
-        <Button
-          href={href}
-          variant="primary"
-          shape="pill"
-          fullWidth
-          className={s.buy}
-          aria-label={`Chọn mua ${item.name}`}
-        >
-          Chọn mua
-        </Button>
+        <>
+          <PriceTag
+            amount={item.price}
+            unit={item.unit}
+            size="rail"
+            tone={out ? "muted" : "default"}
+            previousAmount={compareAt}
+            previousKind="compare"
+            discountPercent={item.discountPercent}
+            hotDealBadge={hotBadgeOnly}
+          />
+          {promoEnds ? <p className={cx(s.promoEnd, "num")}>{promoEnds}</p> : null}
+          <p className={s.note}>{item.shortNote ?? ""}</p>
+          {out ? (
+            <Button
+              href={contactTarget(hotline)}
+              variant="secondary"
+              fullWidth
+              className={s.buy}
+              iconStart={<Icon name="phone" size={18} />}
+              aria-label={`Liên hệ Cá Về hỏi hàng ${item.name}`}
+            >
+              Liên hệ chúng tôi
+            </Button>
+          ) : (
+            <Button
+              href={href}
+              variant="primary"
+              shape="pill"
+              fullWidth
+              className={s.buy}
+              aria-label={`Chọn mua ${item.name}`}
+            >
+              Chọn mua
+            </Button>
+          )}
+        </>
       )}
     </article>
   );

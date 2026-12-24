@@ -7,15 +7,16 @@ import { isValidQty, parseQtyRule, snapUp, type QtyRule } from "@/lib/quantity";
 /** Tên hiện cho món có mã không còn trong danh mục (giỏ bị sửa tay); không hiện mã thô làm tên (TD-06). */
 export const MISSING_ITEM_NAME = "Món không còn bán";
 
-export type ReconcileEntry = { item_code: string; name: string; unit: "kg" | "combo"; price: string; qty: number };
+export type ReconcileEntry = { item_code: string; name: string; unit: string; price: string; qty: number };
 export type ReconcileItem = {
   item_code: string;
-  price: string;
+  price: string | null;
   compare_at_price?: string | null;
+  availability?: "available" | "coming_soon";
   stock_level: "in" | "low" | "out";
   min_qty: string;
   qty_step: string;
-  unit: "kg" | "combo";
+  unit: string;
 };
 
 export type ReconciledLine = {
@@ -23,8 +24,8 @@ export type ReconciledLine = {
   /** Số lượng đã làm tròn lên mức hợp lệ. */
   qty: number;
   qtyAdjusted: boolean;
-  status: "ok" | "price-changed" | "out";
-  /** Giá hiện hành (giá lúc thêm nếu chưa có catalog). */
+  status: "ok" | "price-changed" | "out" | "coming-soon";
+  /** Giá hiện hành (giá lúc thêm nếu chưa có catalog hoặc món Sắp có). */
   unitPrice: string;
   /** Giá cũ lúc thêm vào giỏ khi `status === "price-changed"`. */
   previousUnitPrice?: string;
@@ -36,20 +37,24 @@ export type ReconciledLine = {
 export type Reconciled = {
   lines: ReconciledLine[];
   adjustedCount: number;
+  /** Tổng số dòng không đặt được lúc này (hết hàng hoặc chuyển sang "Sắp có"). */
   outCount: number;
+  /** Số dòng chuyển sang trạng thái "Sắp có, chưa nhận đặt" (CR-11-AC5). */
+  comingSoonCount: number;
   priceChangedCount: number;
-  /** Tạm tính các món còn hàng theo giá hiện hành (số nguyên đồng). */
+  /** Tạm tính các món còn hàng đang bán theo giá hiện hành (số nguyên đồng). */
   subtotal: number;
 };
 
 /**
  * `catalog` null = chưa so được giá (đang tải hoặc lỗi): giữ giá cũ, chỉ chỉnh số lượng.
- * Món không còn trong catalog (ngưng bán, mất giá) coi như đã hết.
+ * Món không còn trong catalog coi như đã hết; món chuyển sang "Sắp có" đánh dấu `coming-soon` và không tính tạm tính (CR-11-AC5).
  */
 export function reconcileCart(entries: ReconcileEntry[], catalog: ReconcileItem[] | null): Reconciled {
   const byCode = new Map((catalog ?? []).map((i) => [i.item_code, i]));
   let adjustedCount = 0;
   let outCount = 0;
+  let comingSoonCount = 0;
   let priceChangedCount = 0;
   let subtotal = 0;
 
@@ -66,26 +71,39 @@ export function reconcileCart(entries: ReconcileEntry[], catalog: ReconcileItem[
     let compareAtUnitPrice: string | undefined;
     let shown = entry;
     if (catalog) {
-      if (!item || item.stock_level === "out") {
+      if (!item) {
         status = "out";
-        if (!item) shown = { ...entry, name: MISSING_ITEM_NAME };
+        shown = { ...entry, name: MISSING_ITEM_NAME };
       } else {
-        unitPrice = item.price;
-        if (Number(item.price) !== Number(entry.price)) {
-          status = "price-changed";
-          previousUnitPrice = entry.price;
-        } else if (item.compare_at_price && Number(item.compare_at_price) > Number(item.price)) {
-          compareAtUnitPrice = item.compare_at_price;
+        if (item.unit && item.unit !== entry.unit) {
+          shown = { ...entry, unit: item.unit };
+        }
+        if (item.availability === "coming_soon" || item.price === null) {
+          status = "coming-soon";
+        } else if (item.stock_level === "out") {
+          status = "out";
+        } else {
+          unitPrice = item.price;
+          if (Number(item.price) !== Number(entry.price)) {
+            status = "price-changed";
+            previousUnitPrice = entry.price;
+          } else if (item.compare_at_price && Number(item.compare_at_price) > Number(item.price)) {
+            compareAtUnitPrice = item.compare_at_price;
+          }
         }
       }
     }
-    if (status === "out") outCount += 1;
-    else subtotal += Math.round((Number(unitPrice) || 0) * qty);
+    if (status === "out" || status === "coming-soon") {
+      outCount += 1;
+      if (status === "coming-soon") comingSoonCount += 1;
+    } else {
+      subtotal += Math.round((Number(unitPrice) || 0) * qty);
+    }
     if (status === "price-changed") priceChangedCount += 1;
     return { entry: shown, qty, qtyAdjusted, status, unitPrice, previousUnitPrice, compareAtUnitPrice, rule };
   });
 
-  return { lines, adjustedCount, outCount, priceChangedCount, subtotal };
+  return { lines, adjustedCount, outCount, comingSoonCount, priceChangedCount, subtotal };
 }
 
 /**

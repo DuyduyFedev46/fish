@@ -19,6 +19,7 @@ import {
   filterAndSort,
   groupRepresentativeImage,
   hotDealRepresentativeImage,
+  isComingSoon,
   matchesGroup,
   topLevelGroups,
 } from "@/features/catalog/catalogView";
@@ -118,7 +119,8 @@ export default function HomeScreen() {
     const topGroups = topLevelGroups(catalog?.groups ?? []);
     const simple = items.filter((i) => i.item_type === "SIMPLE" && i.stock_level !== "out").slice(0, RAIL_LIMIT);
     const combos = outLast(items.filter((i) => matchesGroup(i, "combo"))).slice(0, COMBO_LIMIT);
-    const featuredCombo = combos.find((c) => c.stock_level !== "out") ?? combos[0];
+    const pricedCombos = combos.filter((c) => !isComingSoon(c));
+    const featuredCombo = pricedCombos.find((c) => c.stock_level !== "out") ?? pricedCombos[0];
     return { items, hotDealCount, hotDeals, hotDealImage, topGroups, simple, combos, featuredCombo };
   }, [catalog]);
 
@@ -130,14 +132,14 @@ export default function HomeScreen() {
       <div className={cx("container", s.page)}>
         <section className={s.hero} aria-label="Khuyến mãi">
           <HomeBanner slides={slides} headingRef={headingRef} minQtyKg={effectiveMinQtyKg} />
-          {view.featuredCombo ? (
+          {view.featuredCombo && view.featuredCombo.price !== null ? (
             <div className={s.sideTiles}>
               <Link href={itemHref(view.featuredCombo.item_code)} className={cx(s.tile, s.tileCombo)}>
                 <span className={s.tileText}>
                   <span className={s.tileEyebrow}>Combo nấu nhanh</span>
                   <span className={s.tileTitle}>{view.featuredCombo.name}</span>
                   <span className={cx(s.tilePrice, "num")}>
-                    {formatPriceVnd(view.featuredCombo.price)} <span className={s.tileUnit}>/ combo</span>
+                    {formatPriceVnd(view.featuredCombo.price)} <span className={s.tileUnit}>/ {view.featuredCombo.unit}</span>
                     {view.featuredCombo.compare_at_price ? (
                       <>
                         {" "}

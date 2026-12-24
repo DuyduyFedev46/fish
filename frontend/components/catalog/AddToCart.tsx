@@ -42,7 +42,8 @@ function CardAction({ item, quantityInCart, hotline, onAdd, onChangeQty, onReque
   const rootRef = useRef<HTMLDivElement>(null);
   const touched = useRef(false);
   const prev = useRef(quantityInCart);
-  const out = item.stockLevel === "out";
+  const comingSoon = item.availability === "coming_soon" || item.price === null;
+  const out = !comingSoon && item.stockLevel === "out";
 
   // Nút cũ biến mất khi đổi qua lại, nên tiêu điểm phải được dời (không để rơi về <body>).
   useEffect(() => {
@@ -57,6 +58,8 @@ function CardAction({ item, quantityInCart, hotline, onAdd, onChangeQty, onReque
       focusSoon(rootRef.current?.querySelector<HTMLElement>("[data-add]"));
     }
   }, [quantityInCart]);
+
+  if (comingSoon) return null;
 
   if (out) {
     return (
@@ -114,7 +117,10 @@ function DetailAction({
   const [selected, setSelected] = useState(rule.minQty);
   const headingId = useId();
   const hintId = useId();
-  const out = item.stockLevel === "out";
+  const comingSoon = item.availability === "coming_soon" || item.price === null;
+  const out = !comingSoon && item.stockLevel === "out";
+
+  if (comingSoon) return null;
 
   if (out) {
     return (
@@ -150,7 +156,7 @@ function DetailAction({
     <div className={s.detailBox}>
       <div className={s.select}>
         <h2 id={headingId} className={s.selectTitle}>
-          {isKg ? "Chọn số kg" : "Số combo"}
+          {isKg ? "Chọn số kg" : `Số ${item.unit}`}
         </h2>
         {presets.length > 0 ? (
           <div className={s.presets} role="group" aria-labelledby={headingId}>
