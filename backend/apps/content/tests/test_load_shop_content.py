@@ -420,6 +420,7 @@ class LoadShopContentHomeBlockTests(LoadShopContentBase):
         self.assertTrue(1 <= len(headings) <= 3)
         self.assertEqual(blocks[0], {"type": "heading", "level": 2, "text": "Mua theo lô tại cảng"})
         self.assertEqual(blocks[1]["type"], "paragraph")
+        self.assertEqual(_inline_text(blocks[1]["children"]), "Hải sản tươi và cấp đông, giá theo kg, mua từ 1 kg.")
         self.assertNotIn("href", json.dumps(blocks[1]))
         button = blocks[2]
         self.assertEqual(button["type"], "paragraph")
@@ -427,7 +428,7 @@ class LoadShopContentHomeBlockTests(LoadShopContentBase):
         self.assertEqual(len(links), 1)
         self.assertEqual(_inline_text(button["children"]).strip(), links[0]["text"])
         self.assertTrue(links[0]["href"].startswith("/") and not links[0]["href"].startswith("//"))
-        self.assertEqual(data["excerpt"], "Hải sản cấp đông theo lô · mua từ 1 kg · giao tận nhà")
+        self.assertEqual(data["excerpt"], "Hải sản tươi và cấp đông theo lô · mua từ 1 kg · giao tận nhà")
 
     @override_settings(SHOP_MIN_QTY_KG="0.5")
     def test_shop_5_03_strip_text_reads_min_qty_from_settings(self):
@@ -446,7 +447,7 @@ class LoadShopContentHomeBlockTests(LoadShopContentBase):
             self.assertIn("bold", item[0].get("marks", []))
             self.assertTrue(_inline_text(item[1:]).strip())
             titles.append(item[0]["text"])
-        self.assertEqual(titles, ["Cấp đông theo lô", "Giao tận nhà", "Quét mã QR"])
+        self.assertEqual(titles, ["Tươi và cấp đông", "Giao tận nhà", "Quét mã QR"])
         self.assertIn("Đã gồm giao hàng", _inline_text(items[1]))
         self.assertNotIn("cân đúng", json.dumps(blocks, ensure_ascii=False).lower())
 
@@ -618,3 +619,181 @@ class LoadShopContentMinQtyTextTests(LoadShopContentBase):
         self.assertIn("cach-mua-hang", out)
         self.assertEqual(page.body["blocks"][0]["children"][0]["text"], "Đoạn Lộc sửa.")
         self.assertIn("từ 1 kg", page.excerpt)  # trang bị bỏ qua giữ nguyên, kể cả tóm tắt
+
+
+class LoadShopContentCategoryRenameCopyTests(LoadShopContentBase):
+    """CR-12 (06-marketing.md, 05-phap-ly.md §1.5 & §2, BR-DM-25, BR-DM-36, BR-DM-40, L9):
+    câu chữ công khai 'hải sản tươi và cấp đông', giữ bài mẹo rã đông, mục Hot deal trong Chính sách thanh toán,
+    và không ghi đè bản đã sửa tay / đã đăng khác bản nạp."""
+
+    TEMPERATURE_RE = re.compile(r"\d+\s*[–\-~]?\s*\d*\s*°\s*c\b", re.IGNORECASE)
+
+    def _entry_full_text(self, slug: str) -> str:
+        entry = Entry.objects.get(slug=slug)
+        return " ".join(
+            [entry.title, entry.excerpt, entry.seo_title, entry.seo_description, json.dumps(entry.body, ensure_ascii=False)]
+        )
+
+    def test_cr12_ac2_fresh_and_frozen_copy_replaces_all_frozen_claims_and_keeps_thawing_guides(self):
+        """CR-12-AC2 (BR-DM-36): các trang/chuyên mục/bài nấu không còn khẳng định mọi hàng là cấp đông hay
+        'cất ngay vào ngăn đá' cho mọi đơn; hai bài và chuyên mục mẹo rã đông giữ nguyên."""
+        self.run_cmd("--publish")
+
+        how_to_buy = Entry.objects.get(slug="cach-mua-hang")
+        self.assertIn("hải sản tươi và cấp đông", how_to_buy.seo_description)
+        how_to_buy_body = json.dumps(how_to_buy.body, ensure_ascii=False)
+        self.assertIn(
+            "Hải sản tươi và cấp đông, mua theo từng lô tại cảng. Khi nhận hàng, hàng tươi chưa nấu ngay bạn giữ ngăn mát, hàng cấp đông giữ ngăn đá; xem mục Bảo quản trên trang từng món.",
+            how_to_buy_body,
+        )
+        self.assertNotIn("cất ngay vào ngăn đá", how_to_buy_body.lower())
+
+        about = Entry.objects.get(slug="gioi-thieu")
+        self.assertIn("bán hải sản tươi và cấp đông theo kg từ 0,5 kg", about.excerpt)
+        self.assertIn("bán hải sản tươi và cấp đông theo kg, giao tận nhà ở Phan Thiết", about.seo_description)
+        about_body = json.dumps(about.body, ensure_ascii=False)
+        self.assertIn("Cá Về mua hải sản theo từng lô tại cảng, bán hải sản tươi và cấp đông theo kg, giao tận nhà bạn.", about_body)
+        self.assertIn("Giữ lạnh theo lô.", about_body)
+        self.assertIn("Bảo quản theo từng loại hàng", about_body)
+        self.assertIn(
+            "Hàng tươi chưa nấu ngay bạn giữ ngăn mát; hàng cấp đông cất vào ngăn đá. Cách bảo quản ghi riêng ở từng món, hạn dùng ghi theo từng lô.",
+            about_body,
+        )
+        self.assertNotIn("Giữ đông theo lô", about_body)
+        self.assertNotIn("Cấp đông theo lô, rã đông là nấu", about_body)
+        self.assertNotIn("Cất ngay vào ngăn đá nếu chưa nấu", about_body)
+        self.assertIn("Rã đông đúng", about_body)
+
+        commitments = Entry.objects.get(slug="home-commitments")
+        self.assertEqual(
+            commitments.excerpt,
+            "Hải sản tươi và cấp đông theo lô, giao tận nhà ở Phan Thiết, thanh toán bằng chuyển khoản quét mã QR.",
+        )
+
+        thaw_cat = Category.objects.get(slug="ra-dong")
+        self.assertEqual(thaw_cat.description, "Cách rã đông từng loại hải sản cấp đông trước khi nấu.")
+        steam_cat = Category.objects.get(slug="mon-hap")
+        self.assertEqual(steam_cat.description, "Món hấp đơn giản từ cá, mực, tôm tươi và cấp đông.")
+
+        # Hai bài mẹo rã đông giữ nguyên hướng dẫn cho hàng cấp đông.
+        self.assertIn("Rã đông cá cấp đông trong ngăn mát", Entry.objects.get(slug="ra-dong-ca-dung-cach").seo_description)
+        self.assertIn("Cách rã đông tôm cấp đông trong ngăn mát", Entry.objects.get(slug="ra-dong-tom").seo_description)
+
+        # Ba bài món nấu không còn mặc định nguyên liệu chỉ là hàng cấp đông.
+        squid = self._entry_full_text("muc-ong-hap-chien-hay-xao")
+        self.assertNotIn("Mực ống cấp đông nấu món gì", squid)
+        self.assertIn("Mực ống tươi đã làm sạch chỉ cần rửa lại là nấu được; nếu là mực cấp đông thì rã đông trong ngăn mát trước.", squid)
+        for slug in ("ca-thu-hap-gung-hanh", "ca-thu-chien-sa-ot"):
+            txt = self._entry_full_text(slug)
+            self.assertNotIn("cá thu cắt khúc cấp đông", txt)
+            self.assertIn("500 g cá thu cắt khúc (nếu dùng hàng cấp đông thì rã đông trước)", txt)
+
+    def test_cr12_ac3_payment_policy_includes_hot_deal_section_and_discount_cap_sentence(self):
+        """CR-12-AC3 (05-phap-ly §1.5, Q-L2, BR-DM-40): trang Chính sách thanh toán có mục '6. Hot deal' kèm câu trần 50%."""
+        self.run_cmd("--publish")
+        payment = Entry.objects.get(page_role="payment")
+        self.assertEqual(payment.slug, "thanh-toan")
+        headings = [b["text"] for b in payment.body["blocks"] if b["type"] == "heading" and b.get("level") == 2]
+        self.assertEqual(
+            headings,
+            [
+                "1. Hình thức thanh toán",
+                "2. Thời gian giữ hàng",
+                "3. Xác nhận thanh toán",
+                "4. Số tiền chưa khớp",
+                "5. Mã giảm giá",
+                "6. Hot deal",
+                "7. Hoá đơn",
+            ],
+        )
+        body_text = json.dumps(payment.body, ensure_ascii=False)
+        self.assertIn("Mã không cộng dồn với ưu đãi tự động khác; Cá Về tự chọn mức có lợi hơn cho bạn. Riêng món đang Hot deal vẫn dùng được mã theo mục 6.", body_text)
+        self.assertIn(
+            "Hot deal là giá giảm của từng món trong thời gian ghi kèm món. Giá cũ hiển thị là giá Cá Về bán ngay trước đợt giảm. Đơn đặt trong thời gian Hot deal giữ giá Hot deal; nếu Hot deal kết thúc trước khi bạn bấm Đặt hàng, Shop báo giá mới trước khi tạo đơn. Mã giảm giá dùng được cùng Hot deal; tổng giảm của đơn tối đa 50% giá niêm yết.",
+            body_text,
+        )
+
+    def test_cr12_ac4_published_manual_edit_not_overwritten_even_if_draft_restored_to_loaded_version(self):
+        """CR-12-AC4: bài trên CMS đã có phiên bản đăng sửa tay khác bản nạp (kể cả cùng người chạy lệnh và nháp vừa khôi phục về v1)
+        -> chạy lại load_shop_content không --overwrite phải bỏ qua, giữ nguyên phiên bản đang đăng và chuyên mục đã có."""
+        from apps.content.entries.services import publish_entry, restore_entry_version
+
+        self.run_cmd("--publish")
+        steam_cat = Category.objects.get(slug="mon-hap")
+        Category.objects.filter(pk=steam_cat.pk).update(description="Mô tả chuyên mục Chủ sửa trên ERP.")
+
+        page = Entry.objects.get(slug="thanh-toan")
+        manual_body = {"type": "doc", "blocks": [{"type": "paragraph", "children": [{"text": "Chính sách Chủ đã sửa và đăng trên ERP."}]}]}
+        page = save_draft(entry=page, data={"body": manual_body}, actor=self.author)
+        publish_entry(entry=page, actor=self.author, row_version=page.row_version, checklist_confirmed=True)
+        page.refresh_from_db()
+        self.assertEqual(page.published_version.version, 2)
+
+        # Khôi phục bản nháp về v1 (trùng hash lần nạp đầu, cùng updated_by = self.author) trong khi bản đang đăng trên Shop vẫn là v2.
+        restore_entry_version(entry=page, actor=self.author, version_no=1, row_version=page.row_version)
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for name in ("categories.json", "pages.json", "posts.json"):
+            shutil.copy(SOURCE_DIR / name, tmp / name)
+        pages_data = json.loads((tmp / "pages.json").read_text(encoding="utf-8"))
+        for spec in pages_data["pages"]:
+            if spec["slug"] == "thanh-toan":
+                spec["body"].append("Dòng mới trong tệp nguồn.")
+        (tmp / "pages.json").write_text(json.dumps(pages_data, ensure_ascii=False), encoding="utf-8")
+
+        out = self.run_cmd("--publish", "--source", str(tmp))
+        page.refresh_from_db()
+        steam_cat.refresh_from_db()
+        self.assertIn("bỏ qua: đã sửa: thanh-toan", out)
+        self.assertEqual(EntryVersion.objects.filter(entry=page).count(), 2)
+        self.assertIn(
+            "Chính sách Chủ đã sửa và đăng trên ERP.",
+            json.dumps(page.published_version.body, ensure_ascii=False),
+        )
+        self.assertEqual(steam_cat.description, "Mô tả chuyên mục Chủ sửa trên ERP.")
+
+    def test_cr12_ac5_modified_entries_and_categories_pass_public_text_and_claim_filters(self):
+        """CR-12-AC5 (BR-DM-25, L9, 05-phap-ly §2): mọi câu chữ nạp sẵn qua public_text_error, public_claim_error,
+        máy quét CMS và không ghi nhiệt độ cụ thể."""
+        from apps.catalog.items.public_text import public_claim_error, public_text_error
+        from apps.content.body.scan import scan_entry_warnings
+
+        self.run_cmd("--publish")
+        for cat in Category.objects.all():
+            for text in (cat.name, cat.description):
+                self.assertIsNone(public_text_error(text), f"{cat.slug}: {text}")
+                self.assertIsNone(public_claim_error(text), f"{cat.slug}: {text}")
+                self.assertIsNone(self.TEMPERATURE_RE.search(text), f"{cat.slug}: {text}")
+
+        cr12_slugs = (
+            "cach-mua-hang",
+            "gioi-thieu",
+            "thanh-toan",
+            "home-banner",
+            "home-commitments",
+            "ra-dong-ca-dung-cach",
+            "ra-dong-tom",
+            "muc-ong-hap-chien-hay-xao",
+            "ca-thu-hap-gung-hanh",
+            "ca-thu-chien-sa-ot",
+        )
+        for slug in cr12_slugs:
+            entry = Entry.objects.get(slug=slug)
+            self.assertEqual(scan_entry_warnings(entry), [], slug)
+            texts = [entry.title, entry.excerpt, entry.seo_title, entry.seo_description]
+            for block in entry.body.get("blocks", []):
+                if block.get("text"):
+                    texts.append(block["text"])
+                for child in block.get("children", []):
+                    if child.get("text"):
+                        texts.append(child["text"])
+                for item in block.get("items", []):
+                    for child in item:
+                        if child.get("text"):
+                            texts.append(child["text"])
+            for text in texts:
+                self.assertIsNone(public_text_error(text), f"{slug}: {text}")
+                self.assertIsNone(public_claim_error(text), f"{slug}: {text}")
+                self.assertIsNone(self.TEMPERATURE_RE.search(text), f"{slug}: {text}")
+

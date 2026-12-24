@@ -145,5 +145,5 @@ export function fallbackStripText(minQtyKg: unknown): string {
   const raw = typeof minQtyKg === "string" || typeof minQtyKg === "number" ? String(minQtyKg).trim() : "";
   if (!/^\d+(\.\d+)?$/.test(raw)) return "";
   const kg = String(Number(raw)).replace(".", ",");
-  return `Hải sản cấp đông theo lô · mua từ ${kg} kg · giao tận nhà`;
+  return `Hải sản tươi và cấp đông theo lô · mua từ ${kg} kg · giao tận nhà`;
 }

@@ -1301,3 +1301,165 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 
 - Khi điều phối viên gộp `C-ERP` cùng `C-BE` và `D-BE`, `GET /api/sales/orders/{id}/` thật (`NEXT_PUBLIC_USE_MOCK=0`) trả `list_unit_price` và `unit` trên từng phần tử `lines` đúng tên khoá `OrderLineWithPricing` đã nối sẵn; điều phối viên chạy E2E trên cổng 8000/3000/3100 theo quy định của `02c`.
 - Câu hỏi mở 🔴: Không.
+
+---
+
+## Lô E2 — Hiện thực chữ công khai "hải sản tươi và cấp đông", mục "Hot deal" Chính sách thanh toán và giữ bản đăng sửa tay CMS (`CR-12` phần sửa file)
+
+> Vai: `mkt-brand` (Gemini 4 Carbon) · Ngày: 2026-12-21 · Story/AC phụ trách: **CR-12-AC2**, **CR-12-AC3** (bản nạp sẵn & dữ liệu giả), **CR-12-AC4**, **CR-12-AC5**, **CR-12-AC6** (`02c-giao-viec.md:64, 190-192`).
+
+### 1. Đã làm gì (TDD: đỏ trước, xanh sau)
+
+- **Bước RED trước khi sửa nội dung/mã nguồn:**
+  - Cập nhật và viết mới kiểm thử ở `backend/apps/content/tests/test_load_shop_content.py` (`LoadShopContentHomeBlockTests` và `LoadShopContentCategoryRenameCopyTests` phủ `CR-12-AC2…AC5`), `frontend/scripts/test-home-content.mjs` (45 ca, phủ cả đồng bộ 1–1 `features/content/mock.ts`), `frontend/e2e/shop_content_pages.py` (kiểm ở cả `360` và `1280` cho `/`, `/about/`, `/pages/?slug=cach-mua-hang`, `/pages/?slug=thanh-toan`, `/blog/`).
+  - Xác nhận chạy đỏ đúng lý do trước khi sửa code/JSON (`test_load_shop_content.py`: 5 ca FAIL đúng câu chữ cũ và lỗ hổng ghi đè bản đã đăng khi nháp khôi phục về v1; `test-home-content.mjs`: 10/45 ca FAIL đúng câu chữ cũ).
+- **Áp đúng bảng chữ đã duyệt ở `06-marketing.md` (Mục 2, Mục 3, Mục 5.1) theo từng `file:dòng` sau sửa:**
+  - `backend/apps/content/management/shop_content/pages.json`:
+    - `:9` (`cach-mua-hang.seo_description`), `:32` (`cach-mua-hang` hỏi đáp *"Cá Về bán hàng gì?"* — tách ngăn mát / ngăn đá, bỏ *"cất ngay vào ngăn đá"*).
+    - `:56, 58, 64, 68, 76, 78` (`gioi-thieu` — *"hải sản tươi và cấp đông"*, *"2. **Giữ lạnh theo lô.**"*, *"## Bảo quản theo từng loại hàng"*, tách ngăn mát / ngăn đá, giữ nguyên thẻ *"### Rã đông đúng"* ở `:79-80`).
+    - `:158` (`thanh-toan` mục `## 5. Mã giảm giá` làm rõ *"ưu đãi tự động khác"* + dẫn mục 6), `:162-163` (thêm mục `## 6. Hot deal` kèm câu bắt buộc *"Mã giảm giá dùng được cùng Hot deal; tổng giảm của đơn tối đa 50% giá niêm yết."* theo `05-phap-ly.md` §1.5, `BR-DM-40`), `:164` (đánh số lại `## 7. Hoá đơn`).
+    - `:284, 291` (`home-banner.excerpt` và câu phụ slide 1), `:299, 304` (`home-commitments.excerpt` và mục đầu `"- **Tươi và cấp đông** Mua theo lô tại cảng, mỗi lô có hạn dùng riêng."`).
+  - `backend/apps/content/management/shop_content/categories.json`: giữ nguyên `:7` (`Rã đông`), đổi `:12` (`Món hấp` → *"Món hấp đơn giản từ cá, mực, tôm tươi và cấp đông."*).
+  - `backend/apps/content/management/shop_content/posts.json`: giữ nguyên 2 bài mẹo rã đông `ra-dong-ca-dung-cach` (`:10, 12, 26`) và `ra-dong-tom` (`:36, 46`); cập nhật 3 bài món nấu `muc-ong-hap-chien-hay-xao` (`:56, 58`), `ca-thu-hap-gung-hanh` (`:75, 78`), `ca-thu-chien-sa-ot` (`:96, 99`).
+  - `backend/apps/content/management/commands/load_shop_content.py:321` (`CR-12-AC4`): bổ sung điều kiện `or (entry.published_version_id is not None and entry.published_version.content_hash != last_hash)` vào biến `edited` trong `Command._process_one`, chặn trường hợp bài đã sửa tay và đăng phiên bản mới trên ERP nhưng bản nháp tình cờ được khôi phục về hash lần nạp đầu của cùng `--author` bị lệnh `load_shop_content --publish` (không `--overwrite`) ghi đè bản đang đăng.
+  - Chữ giao diện, chân trang, `/about/` và metadata SEO trên Shop FE:
+    - `frontend/features/home/homeBlocks.ts:148` (`fallbackStripText`).
+    - `frontend/features/content/components/KitchenListView.tsx:25, 27` (`LEAD`, `LIST_DESCRIPTION`).
+    - `frontend/components/ShopFooter.tsx:213` (câu giới thiệu chân trang F1).
+    - `frontend/app/about/AboutScreen.tsx:272` (huy hiệu trên tiêu đề H1 `/about/`).
+    - `frontend/app/layout.tsx:23, 27`, `frontend/app/page.tsx:7, 9`, `frontend/app/about/page.tsx:10`, `frontend/app/shop/layout.tsx:6, 7`, `frontend/app/install-app/page.tsx:8`, `frontend/lib/siteUrl.ts:29` (chỉ sửa chuỗi metadata/SEO và `alt` ảnh OG mặc định; mọi `title` ≤ 60 ký tự, `description` ≤ 160 ký tự).
+  - Đồng bộ dữ liệu giả 1–1 tại `frontend/features/content/mock.ts:25, 40, 199, 270, 271, 281, 315, 365, 376, 791, 814-827, 1631, 1645, 1713, 1734, 1810, 1831, 1905, 1906, 1911, 1920, 1921, 1929` (giữ nguyên các dòng bài/chuyên mục rã đông `:20, 1409, 1423, 1522, 1544, 1609`).
+  - Không chạy lệnh nạp CMS trên staging hay production.
+
+### 2. Giả định, đối chiếu thiết kế và ghi chú `shop_general_rules.py` cho điều phối viên
+
+- **Lệch thiết kế:** Không.
+- **Ghi chú bàn giao `frontend/e2e/shop_general_rules.py` (lô E2 KHÔNG đụng tệp này vì lô C-SHOP đang giữ):**
+  Trên nhánh hiện tại (sau khi `A-SHOP` gộp), đoạn kiểm banner trang chủ `GUI-10` trước đây ở dòng `~703–728` nay nằm ở **`frontend/e2e/shop_general_rules.py:747, 759, 760, 772`**. Trong lô E2 bộ `general_rules` vẫn chạy xanh `207/207` vì `DEFAULT_BANNER_TITLE` thuộc lô E3; khi chạy **lô E3** (sửa `frontend/features/home/components/HomeScreen.tsx:38`), điều phối viên / dev lô E3 cần đổi 4 dòng sau trong `frontend/e2e/shop_general_rules.py`:
+  1. Dòng **`747`** (`GUI-10` ca CMS 404):
+     - Cũ: `and "Cá Về: hải sản cấp đông theo lô" in h1_404.inner_text()`
+     - Mới: `and "Cá Về: hải sản tươi và cấp đông theo lô" in h1_404.inner_text()`
+  2. Dòng **`759`** (`GUI-10` ca slide có ảnh — mock `banner_with_img["description"]`):
+     - Cũ: `"description": "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",`
+     - Mới: `"description": "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",`
+  3. Dòng **`760`** (`GUI-10` ca slide có ảnh — mock `banner_with_img["excerpt"]`):
+     - Cũ: `"excerpt": "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",`
+     - Mới: `"excerpt": "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",`
+  4. Dòng **`772`** (`GUI-10` ca slide có ảnh — mock đoạn câu phụ slide 1):
+     - Cũ: `{"type": "paragraph", "children": [{"text": "Hải sản cấp đông, giá theo kg, mua từ 0,5 kg."}]},`
+     - Mới: `{"type": "paragraph", "children": [{"text": "Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg."}]},`
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- **Trong repo:**
+  - `apps.content.models.entries.Entry`, `EntryVersion`: `backend/apps/content/models/entries.py:8`, `backend/apps/content/models/entries.py:95`
+  - `apps.content.models.categories.Category`: `backend/apps/content/models/categories.py:4`
+  - `apps.content.entries.services.GOLIVE_PAGE_ROLES`, `calculate_content_hash`, `save_draft`, `missing_fields`, `publish_entry`, `restore_entry_version`: `backend/apps/content/entries/services.py:18`, `31`, `70`, `304`, `403`, `722`
+  - `apps.content.categories.services.create_category`: `backend/apps/content/categories/services.py:8`
+  - `apps.content.body.scan.get_phone_allowlist`, `get_blocked_claims`, `scan_entry_warnings`: `backend/apps/content/body/scan.py:48`, `102`, `203`
+  - `apps.catalog.items.public_text.public_text_error`, `public_claim_error`: `backend/apps/catalog/items/public_text.py:28`, `74`
+  - `setPageMeta`, `setPageDescription`: `frontend/features/content/pageMeta.ts:19`, `37`
+  - `Report`, `shots_dir`, `api`: `frontend/e2e/shop_e2e_lib.py:50`, `56`, `83`
+- **Thư viện ngoài:**
+  - Django (`backend/.venv/lib/python3.11/site-packages/django/`): `CommandError`, `BaseCommand` (`django/core/management/base.py:23, 191`), `call_command` (`django/core/management/__init__.py:83`), `TestCase` (`django/test/testcases.py:1366`), `override_settings` (`django/test/utils.py:468`)
+  - Django REST Framework (`backend/.venv/lib/python3.11/site-packages/rest_framework/`): `APIClient` (`rest_framework/test.py:267`)
+  - Next.js (`frontend/node_modules/next/`): `Metadata`, `Viewport` (`next/dist/types.d.ts:18`, `next/dist/lib/metadata/types/metadata-interface.d.ts:55`), `Link` (`next/dist/client/link.d.ts:100`)
+  - React (`frontend/node_modules/@types/react/index.d.ts`): `useState` (`:1883`), `useEffect` (`:2045`), `useCallback` (`:2069`), `useId` (`:2158`)
+  - TypeScript (`frontend/node_modules/typescript/lib/typescript.d.ts`): `transpileModule` (`:11397`)
+  - Playwright Python (`/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/`): `sync_playwright` (`sync_api/__init__.py:88`)
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py collectstatic --noinput`:
+```text
+0 static files copied to '/Users/dangthiduyen/orca/workspaces/loc/claude-cr-e2/backend/staticfiles', 154 unmodified, 403 post-processed.
+```
+
+- `cd backend && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py test --parallel 1 && DJANGO_SECRET_KEY=test DJANGO_DEBUG=1 .venv/bin/python manage.py makemigrations --check --dry-run`:
+```text
+......DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH2
+....DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+DW-26: không có người dùng nhóm owner đang hoạt động, bỏ qua chuyển Chủ txn QA-ORPH
+.............................................................................................................  accounts: đã đổi tên 5 Group (giữ id)
+  accounts: đã đổi tên 5 Group (giữ id)
+...........s......................ss...........................................................................ssss.ss............ssssssssss.......
+----------------------------------------------------------------------
+Ran 4326 tests in 270.783s
+
+OK (skipped=19)
+Destroying test database for alias 'default'...
+System check identified some issues:
+
+WARNINGS:
+?: (content.W001) Thiếu cấu hình người bán: SELLER_NAME, SELLER_BUSINESS_TYPE, SELLER_REG_NO, SELLER_TAX_CODE, SELLER_ADDRESS, SELLER_PHONE, SELLER_EMAIL
+	HINT: Đặt các biến SELLER_* trong môi trường hoặc .env trước khi go-live.
+No changes detected
+```
+
+- `cd frontend && npm ci && npx tsc --noEmit && node scripts/test-catalog-view.mjs && node scripts/test-cart-reconcile.mjs && node scripts/test-voucher.mjs && node scripts/test-quantity.mjs && node scripts/test-home-content.mjs && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build && node scripts/check-no-mock.mjs`:
+```text
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    7.39 kB         142 kB
+├ ○ /_not-found                            574 B         104 kB
+├ ○ /about                                4.3 kB         139 kB
+├ ○ /blog                                9.33 kB         147 kB
+├ ○ /install-app                         5.57 kB         136 kB
+├ ○ /pages                               5.39 kB         139 kB
+├ ○ /shop                                10.5 kB         145 kB
+├ ○ /shop/cart                           10.5 kB         149 kB
+├ ○ /shop/checkout                       22.7 kB         157 kB
+├ ○ /shop/item                           6.24 kB         141 kB
+└ ○ /shop/orders                         15.8 kB         150 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/255-0e5ac6cd71b0e266.js       46.7 kB
+  ├ chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB
+  └ other shared chunks (total)          2.06 kB
+
+○  (Static)  prerendered as static content
+
+check-no-mock: 4 file mock, 26 chuỗi seed, 75 file build (out/)
+check-no-mock: XANH — không thấy seed mock nào trong bản build.
+```
+
+- E2E Shop (đã chạy xanh trước khi máy ngủ; ở lượt làm tiếp, điều phối viên chỉ dẫn không chạy lại E2E trên worktree và sẽ chạy lại sau khi gộp): `SHOP_E2E_SHOTS=/tmp/shop_e2e_shots_cr12 python3 frontend/e2e/run_shop_e2e.py --skip-build --suite general_rules --suite full_flow --suite content_pages`:
+```text
+PASS [1280] HTML trang bài không có khoá giá vốn/nội bộ
+PASS [1280] chỉ gọi tới localhost (không bên thứ ba)
+PASS [1280] đổi giá món (165.000 → 170.000) mà không đăng lại bài → thẻ hiện giá mới
+PASS [1280] món hết hàng: thẻ hiện 'Liên hệ chúng tôi', không nút thêm
+PASS [1280] món ngưng bán: thẻ ẩn, mã hàng thô không lộ, bài vẫn đọc được
+PASS [1280] console sạch lỗi JS, không dialog
+PASS [360] 14 link độc (javascript:, //, \\, data:, file:, ký tự điều khiển, dài 2100) không thành thẻ <a>
+PASS [360] link https hợp lệ: target=_blank + rel nofollow noopener noreferrer
+PASS [360] chữ '<img onerror>' và '<script>' hiện nguyên văn, không thành thẻ thật
+PASS [360] bấm hết link độc: vẫn ở origin gốc, 0 request tới evil.example, không dialog/__x/pageerror/tab mới
+PASS [1280] 14 link độc (javascript:, //, \\, data:, file:, ký tự điều khiển, dài 2100) không thành thẻ <a>
+PASS [1280] link https hợp lệ: target=_blank + rel nofollow noopener noreferrer
+PASS [1280] chữ '<img onerror>' và '<script>' hiện nguyên văn, không thành thẻ thật
+PASS [1280] bấm hết link độc: vẫn ở origin gốc, 0 request tới evil.example, không dialog/__x/pageerror/tab mới
+== content_pages: 68 PASS, 0 FAIL, 0 SKIP
+
+======== TỔNG KẾT
+PASS  general_rules: 207 đạt, 0 lỗi, 1 bỏ qua
+PASS  full_flow: 155 đạt, 0 lỗi, 0 bỏ qua
+PASS  content_pages: 68 đạt, 0 lỗi, 0 bỏ qua
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Việc còn lại & câu hỏi 🔴
+
+- **Câu hỏi 🔴:** Không có.
+- **Việc còn lại cho lô sau:**
+  - **Lô E3:** đổi `DEFAULT_BANNER_TITLE` tại `frontend/features/home/components/HomeScreen.tsx:38` sang `"Cá Về: hải sản tươi và cấp đông theo lô"` và cập nhật 4 dòng kiểm E2E tại `frontend/e2e/shop_general_rules.py:747, 759, 760, 772` như ghi ở Mục 2 trên.
+  - **Lô F (`CR-12-AC4`, `CR-13`):** mở màn **ERP → Nội dung** trên staging (rồi production sau khi Duy duyệt) sửa tay và bấm **Đăng bản sửa** cho các bài/trang/chuyên mục đã có theo bảng `06-marketing.md`; **không** chạy `load_shop_content --overwrite` trên staging hay production.

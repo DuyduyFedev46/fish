@@ -318,6 +318,7 @@ class Command(BaseCommand):
                 last_hash is None
                 or entry.updated_by_id != self.author.pk
                 or entry.draft_hash != last_hash
+                or (entry.published_version_id is not None and entry.published_version.content_hash != last_hash)
             )
             if edited and not self.overwrite:
                 role = data.get("page_role") if kind == "page" else None

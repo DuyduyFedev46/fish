@@ -22,7 +22,7 @@ export const MOCK_CATEGORIES: PublicCategory[] = [
   {
     "slug": "mon-hap",
     "name": "Món hấp",
-    "description": "Món hấp đơn giản từ cá, mực, tôm cấp đông."
+    "description": "Món hấp đơn giản từ cá, mực, tôm tươi và cấp đông."
   },
   {
     "slug": "mon-chien",
@@ -37,7 +37,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
     "slug": "cach-mua-hang",
     "title": "Cách mua hàng",
     "seo_title": "Cách mua hàng ở Cá Về",
-    "description": "Năm bước đặt hải sản cấp đông ở Cá Về: chọn món từ 0,5 kg, đặt hàng, chuyển khoản quét mã QR và nhận hàng tận nhà.",
+    "description": "Năm bước đặt hải sản tươi và cấp đông ở Cá Về: chọn món từ 0,5 kg, đặt hàng, chuyển khoản quét mã QR và nhận hàng tận nhà.",
     "excerpt": "Chọn món từ 0,5 kg, đặt hàng, quét mã QR để thanh toán, rồi nhận hàng tận nhà.",
     "category": null,
     "cover_image": null,
@@ -196,7 +196,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "type": "paragraph",
           "children": [
             {
-              "text": "Hải sản cấp đông, mua theo từng lô tại cảng. Nhận hàng xong, bạn cất ngay vào ngăn đá nếu chưa nấu."
+              "text": "Hải sản tươi và cấp đông, mua theo từng lô tại cảng. Khi nhận hàng, hàng tươi chưa nấu ngay bạn giữ ngăn mát, hàng cấp đông giữ ngăn đá; xem mục Bảo quản trên trang từng món."
             }
           ]
         },
@@ -267,8 +267,8 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
     "slug": "gioi-thieu",
     "title": "Giới thiệu Cá Về",
     "seo_title": "Giới thiệu Cá Về — Từ cảng về bếp nhà bạn",
-    "description": "Cá Về mua hải sản theo từng lô tại cảng, bán hàng cấp đông theo kg và giao tận nhà ở Phan Thiết. Xem cách chúng tôi mua, bảo quản và giao hàng.",
-    "excerpt": "Cá Về mua hải sản theo từng lô tại cảng, bán hàng cấp đông theo kg từ 0,5 kg và giao tận nhà bạn ở Phan Thiết.",
+    "description": "Cá Về mua hải sản theo từng lô tại cảng, bán hải sản tươi và cấp đông theo kg, giao tận nhà ở Phan Thiết. Xem cách chúng tôi mua, bảo quản và giao hàng.",
+    "excerpt": "Cá Về mua hải sản theo từng lô tại cảng, bán hải sản tươi và cấp đông theo kg từ 0,5 kg, giao tận nhà bạn ở Phan Thiết.",
     "category": null,
     "cover_image": null,
     "body": {
@@ -278,7 +278,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "type": "paragraph",
           "children": [
             {
-              "text": "Cá Về mua hải sản theo từng lô tại cảng, bán hàng cấp đông theo kg và giao tận nhà bạn."
+              "text": "Cá Về mua hải sản theo từng lô tại cảng, bán hải sản tươi và cấp đông theo kg, giao tận nhà bạn."
             }
           ]
         },
@@ -312,7 +312,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
             ],
             [
               {
-                "text": "Giữ đông theo lô.",
+                "text": "Giữ lạnh theo lô.",
                 "marks": [
                   "bold"
                 ]
@@ -362,7 +362,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
         {
           "type": "heading",
           "level": 2,
-          "text": "Cấp đông theo lô, rã đông là nấu"
+          "text": "Bảo quản theo từng loại hàng"
         },
         {
           "type": "heading",
@@ -373,7 +373,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "type": "paragraph",
           "children": [
             {
-              "text": "Cất ngay vào ngăn đá nếu chưa nấu. Hạn dùng ghi theo từng lô."
+              "text": "Hàng tươi chưa nấu ngay bạn giữ ngăn mát; hàng cấp đông cất vào ngăn đá. Cách bảo quản ghi riêng ở từng món, hạn dùng ghi theo từng lô."
             }
           ]
         },
@@ -788,7 +788,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "items": [
             [
               {
-                "text": "Mỗi đơn dùng tối đa 1 mã giảm giá. Mã không cộng dồn với ưu đãi khác; Cá Về tự chọn mức có lợi hơn cho bạn."
+                "text": "Mỗi đơn dùng tối đa 1 mã giảm giá. Mã không cộng dồn với ưu đãi tự động khác; Cá Về tự chọn mức có lợi hơn cho bạn. Riêng món đang Hot deal vẫn dùng được mã theo mục 6."
               }
             ],
             [
@@ -811,7 +811,20 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
         {
           "type": "heading",
           "level": 2,
-          "text": "6. Hoá đơn"
+          "text": "6. Hot deal"
+        },
+        {
+          "type": "paragraph",
+          "children": [
+            {
+              "text": "Hot deal là giá giảm của từng món trong thời gian ghi kèm món. Giá cũ hiển thị là giá Cá Về bán ngay trước đợt giảm. Đơn đặt trong thời gian Hot deal giữ giá Hot deal; nếu Hot deal kết thúc trước khi bạn bấm Đặt hàng, Shop báo giá mới trước khi tạo đơn. Mã giảm giá dùng được cùng Hot deal; tổng giảm của đơn tối đa 50% giá niêm yết."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 2,
+          "text": "7. Hoá đơn"
         },
         {
           "type": "paragraph",
@@ -1615,7 +1628,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
     "slug": "muc-ong-hap-chien-hay-xao",
     "title": "Mực ống: hấp, chiên hay xào?",
     "seo_title": "Mực ống: hấp, chiên hay xào? | Cá Về",
-    "description": "Mực ống cấp đông nấu món gì: hấp gừng hành, chiên giòn hay xào lửa lớn. Cách cắt mực cho từng món.",
+    "description": "Mực ống nấu món gì: hấp gừng hành, chiên giòn hay xào lửa lớn. Cách sơ chế và cắt mực cho từng món.",
     "excerpt": "Mỗi cách nấu hợp với một kiểu cắt mực. Gợi ý nhanh để chọn món cho bữa tối.",
     "category": {
       "slug": "mon-hap",
@@ -1629,7 +1642,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "type": "paragraph",
           "children": [
             {
-              "text": "Mực ống đã làm sạch chỉ cần rã đông, rửa lại là nấu được. Cách cắt quyết định món nào hợp hơn."
+              "text": "Mực ống tươi đã làm sạch chỉ cần rửa lại là nấu được; nếu là mực cấp đông thì rã đông trong ngăn mát trước. Cách cắt quyết định món nào hợp hơn."
             }
           ]
         },
@@ -1697,7 +1710,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
     "slug": "ca-thu-hap-gung-hanh",
     "title": "Cá thu hấp gừng hành",
     "seo_title": "Cá thu hấp gừng hành | Cá Về",
-    "description": "Cách làm cá thu hấp gừng hành cho 2–3 người từ cá thu cắt khúc cấp đông: nguyên liệu và 4 bước làm.",
+    "description": "Cách làm cá thu hấp gừng hành cho 2–3 người từ cá thu cắt khúc: nguyên liệu và 4 bước làm.",
     "excerpt": "Món hấp nhẹ cho bữa tối, không cần dầu chiên, làm trong khoảng nửa giờ.",
     "category": {
       "slug": "mon-hap",
@@ -1718,7 +1731,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "items": [
             [
               {
-                "text": "500 g cá thu cắt khúc, đã rã đông"
+                "text": "500 g cá thu cắt khúc (nếu dùng hàng cấp đông thì rã đông trước)"
               }
             ],
             [
@@ -1794,7 +1807,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
     "slug": "ca-thu-chien-sa-ot",
     "title": "Cá thu chiên sả ớt",
     "seo_title": "Cá thu chiên sả ớt | Cá Về",
-    "description": "Cách làm cá thu chiên sả ớt cho 2–3 người từ cá thu cắt khúc cấp đông: nguyên liệu và 3 bước làm.",
+    "description": "Cách làm cá thu chiên sả ớt cho 2–3 người từ cá thu cắt khúc: nguyên liệu và 3 bước làm.",
     "excerpt": "Ướp sả ớt, chiên vàng hai mặt. Món đậm vị cho bữa cơm nhà.",
     "category": {
       "slug": "mon-chien",
@@ -1815,7 +1828,7 @@ export const MOCK_ENTRY_MAP: Record<string, PublicEntryDetail> = {
           "items": [
             [
               {
-                "text": "500 g cá thu cắt khúc, đã rã đông"
+                "text": "500 g cá thu cắt khúc (nếu dùng hàng cấp đông thì rã đông trước)"
               }
             ],
             [
@@ -1889,13 +1902,13 @@ MOCK_ENTRY_MAP["home-banner"] = {
   ...HOME_PAGE_BASE,
   slug: "home-banner",
   title: "Banner trang chủ",
-  description: "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
-  excerpt: "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
+  description: "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
+  excerpt: "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
   body: {
     type: "doc",
     blocks: [
       { type: "heading", level: 2, text: "Mua theo lô tại cảng" },
-      { type: "paragraph", children: [{ text: "Hải sản cấp đông, giá theo kg, mua từ 0,5 kg." }] },
+      { type: "paragraph", children: [{ text: "Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg." }] },
       { type: "paragraph", children: [{ text: "Xem hàng đang có", href: "/shop/" }] },
     ],
   },
@@ -1904,8 +1917,8 @@ MOCK_ENTRY_MAP["home-commitments"] = {
   ...HOME_PAGE_BASE,
   slug: "home-commitments",
   title: "Cam kết trang chủ",
-  description: "Cấp đông theo lô, giao tận nhà ở Phan Thiết, thanh toán bằng chuyển khoản quét mã QR.",
-  excerpt: "Cấp đông theo lô, giao tận nhà ở Phan Thiết, thanh toán bằng chuyển khoản quét mã QR.",
+  description: "Hải sản tươi và cấp đông theo lô, giao tận nhà ở Phan Thiết, thanh toán bằng chuyển khoản quét mã QR.",
+  excerpt: "Hải sản tươi và cấp đông theo lô, giao tận nhà ở Phan Thiết, thanh toán bằng chuyển khoản quét mã QR.",
   body: {
     type: "doc",
     blocks: [
@@ -1913,7 +1926,7 @@ MOCK_ENTRY_MAP["home-commitments"] = {
         type: "list",
         ordered: false,
         items: [
-          [{ text: "Cấp đông theo lô", marks: ["bold"] }, { text: " Mua tại cảng, mỗi lô có hạn dùng riêng." }],
+          [{ text: "Tươi và cấp đông", marks: ["bold"] }, { text: " Mua theo lô tại cảng, mỗi lô có hạn dùng riêng." }],
           [{ text: "Giao tận nhà", marks: ["bold"] }, { text: " Đã gồm giao hàng ở Phan Thiết, không trả thêm khi nhận hàng." }],
           [{ text: "Quét mã QR", marks: ["bold"] }, { text: " Chuyển khoản bằng app ngân hàng, tiền về đủ là đơn tự xác nhận." }],
         ],
