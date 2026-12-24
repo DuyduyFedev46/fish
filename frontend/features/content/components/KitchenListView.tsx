@@ -22,9 +22,9 @@ import s from "./KitchenListView.module.css";
 
 const PAGE_SIZE = 12;
 // Chữ giao diện (06-marketing B7 G1, ĐÃ ĐỐI CHIẾU): CMS không có chỗ cho đoạn giới thiệu danh sách.
-const LEAD = "Mẹo rã đông và cách nấu hải sản cấp đông.";
+const LEAD = "Mẹo sơ chế, rã đông và nấu hải sản tươi và cấp đông.";
 const LIST_TITLE = "Góc bếp | Cá Về";
-const LIST_DESCRIPTION = "Góc bếp Cá Về: mẹo rã đông và cách nấu hải sản cấp đông tại nhà.";
+const LIST_DESCRIPTION = "Góc bếp Cá Về: mẹo sơ chế, rã đông và cách nấu hải sản tươi và cấp đông tại nhà.";
 
 type ListState =
   | { kind: "loading" }

@@ -26,7 +26,7 @@ export const DEFAULT_OPEN_GRAPH_IMAGES = SITE_METADATA_BASE
         url: "/brand/og-image.png",
         width: 1200,
         height: 630,
-        alt: "Cá Về — Hải sản cấp đông theo lô, giao tận nhà",
+        alt: "Cá Về — Hải sản tươi và cấp đông theo lô, giao tận nhà",
       },
     ]
   : undefined;

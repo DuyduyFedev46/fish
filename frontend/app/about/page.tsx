@@ -7,7 +7,7 @@ import { DEFAULT_OPEN_GRAPH_IMAGES } from "@/lib/siteUrl";
 // Không ngoặc vuông, không "Lô mới", "miễn phí giao", "tươi sống" (UI-RULES §6.4).
 const TITLE = "Giới thiệu Cá Về — Từ cảng về bếp nhà bạn";
 const DESCRIPTION =
-  "Cá Về mua hải sản theo từng lô tại cảng, bán hàng cấp đông theo kg và giao tận nhà ở Phan Thiết. Xem cách chúng tôi mua, bảo quản và giao hàng.";
+  "Cá Về mua hải sản theo từng lô tại cảng, bán hải sản tươi và cấp đông theo kg, giao tận nhà ở Phan Thiết. Xem cách chúng tôi mua, bảo quản và giao hàng.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },

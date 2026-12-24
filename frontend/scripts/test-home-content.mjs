@@ -51,10 +51,19 @@ const t = (text, extra = {}) => ({ text, ...extra });
 
 // ---- Banner ----
 const seeded = {
-  blocks: [h2("Mua theo lô tại cảng"), p(t("Hải sản cấp đông, giá theo kg, mua từ 0,5 kg.")), p(t("Xem hàng đang có", { href: "/shop/" }))],
+  blocks: [
+    h2("Mua theo lô tại cảng"),
+    p(t("Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg.")),
+    p(t("Xem hàng đang có", { href: "/shop/" })),
+  ],
 };
 eq("banner nạp sẵn", blocks.parseBanner(seeded), [
-  { title: "Mua theo lô tại cảng", subtitle: "Hải sản cấp đông, giá theo kg, mua từ 0,5 kg.", button: { label: "Xem hàng đang có", href: "/shop/" }, image: null },
+  {
+    title: "Mua theo lô tại cảng",
+    subtitle: "Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg.",
+    button: { label: "Xem hàng đang có", href: "/shop/" },
+    image: null,
+  },
 ]);
 eq("banner rỗng", blocks.parseBanner({ blocks: [] }), []);
 eq("banner null", blocks.parseBanner(null), []);
@@ -88,12 +97,12 @@ eq(
 );
 
 // ---- Dải chữ ----
-eq("dải chữ gọn khoảng trắng", blocks.stripTextOf("  Hải sản   cấp đông "), "Hải sản cấp đông");
+eq("dải chữ gọn khoảng trắng", blocks.stripTextOf("  Hải sản   tươi và cấp đông "), "Hải sản tươi và cấp đông");
 eq("dải chữ rỗng", blocks.stripTextOf(""), "");
 eq("dải chữ không phải chuỗi", blocks.stripTextOf(null), "");
-eq("dự phòng 1 kg", blocks.fallbackStripText("1"), "Hải sản cấp đông theo lô · mua từ 1 kg · giao tận nhà");
-eq("dự phòng 0,5 kg", blocks.fallbackStripText("0.5"), "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà");
-eq("dự phòng 1.50 -> 1,5", blocks.fallbackStripText("1.50"), "Hải sản cấp đông theo lô · mua từ 1,5 kg · giao tận nhà");
+eq("dự phòng 1 kg", blocks.fallbackStripText("1"), "Hải sản tươi và cấp đông theo lô · mua từ 1 kg · giao tận nhà");
+eq("dự phòng 0,5 kg", blocks.fallbackStripText("0.5"), "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà");
+eq("dự phòng 1.50 -> 1,5", blocks.fallbackStripText("1.50"), "Hải sản tươi và cấp đông theo lô · mua từ 1,5 kg · giao tận nhà");
 eq("dự phòng thiếu số -> ẩn", blocks.fallbackStripText(undefined), "");
 eq("dự phòng số lạ -> ẩn", blocks.fallbackStripText("abc"), "");
 
@@ -105,7 +114,7 @@ const commitBody = {
       type: "list",
       ordered: false,
       items: [
-        li("Cấp đông theo lô", "Mua tại cảng, mỗi lô có hạn dùng riêng."),
+        li("Tươi và cấp đông", "Mua theo lô tại cảng, mỗi lô có hạn dùng riêng."),
         li("Giao tận nhà", "Đã gồm giao hàng ở Phan Thiết, không trả thêm khi nhận hàng."),
         li("Quét mã QR", "Chuyển khoản bằng app ngân hàng."),
       ],
@@ -113,7 +122,7 @@ const commitBody = {
   ],
 };
 eq("cam kết nạp sẵn", blocks.parseCommitments(commitBody), [
-  { title: "Cấp đông theo lô", detail: "Mua tại cảng, mỗi lô có hạn dùng riêng.", icon: "snowflake" },
+  { title: "Tươi và cấp đông", detail: "Mua theo lô tại cảng, mỗi lô có hạn dùng riêng.", icon: "snowflake" },
   { title: "Giao tận nhà", detail: "Đã gồm giao hàng ở Phan Thiết, không trả thêm khi nhận hàng.", icon: "truck" },
   { title: "Quét mã QR", detail: "Chuyển khoản bằng app ngân hàng.", icon: "qr" },
 ]);
@@ -163,6 +172,66 @@ eq("tóm tắt: lần sau tải lại (L3)", (await summary.getPolicySummaries()
 const before = globalThis.__calls.length;
 await summary.getPolicySummaries();
 eq("tóm tắt: có trang -> cache", globalThis.__calls.length, before);
+
+// ---- CR-12-AC2, AC3, AC6: mock nội dung đồng bộ 1-1 với shop_content/*.json ----
+const contentMock = await import(b64(wire(tr("features/content/mock.ts"))));
+const mockCategories = contentMock.MOCK_CATEGORIES;
+const mockEntriesList = Object.values(contentMock.MOCK_ENTRY_MAP);
+const entryByTitle = (title) => mockEntriesList.find((e) => e.title === title);
+eq(
+  "CR-12-AC2 mock chuyên mục Rã đông giữ nguyên",
+  mockCategories.find((c) => c.name === "Rã đông")?.description,
+  "Cách rã đông từng loại hải sản cấp đông trước khi nấu."
+);
+eq(
+  "CR-12-AC2 mock chuyên mục Món hấp: tươi và cấp đông",
+  mockCategories.find((c) => c.name === "Món hấp")?.description,
+  "Món hấp đơn giản từ cá, mực, tôm tươi và cấp đông."
+);
+eq(
+  "CR-12-AC2 mock home-banner excerpt",
+  contentMock.MOCK_ENTRY_MAP["home-banner"].excerpt,
+  "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà"
+);
+eq(
+  "CR-12-AC2 mock home-commitments tiêu đề đầu",
+  blocks.parseCommitments(contentMock.MOCK_ENTRY_MAP["home-commitments"].body)[0]?.title,
+  "Tươi và cấp đông"
+);
+const mockAboutJson = JSON.stringify(entryByTitle("Giới thiệu Cá Về"));
+eq(
+  "CR-12-AC2 mock gioi-thieu đổi sang tươi và cấp đông, bỏ cất ngay ngăn đá",
+  mockAboutJson.includes("bán hải sản tươi và cấp đông theo kg") &&
+    mockAboutJson.includes("Giữ lạnh theo lô.") &&
+    mockAboutJson.includes("Bảo quản theo từng loại hàng") &&
+    !mockAboutJson.includes("Cất ngay vào ngăn đá nếu chưa nấu"),
+  true
+);
+const paymentEntry = contentMock.mockGetPublicEntry(contentMock.mockGetPageByRole("payment").slug);
+const mockPaymentHeadings = paymentEntry.body.blocks
+  .filter((b) => b.type === "heading" && b.level === 2)
+  .map((b) => b.text);
+eq("CR-12-AC3 mock thanh-toan có mục 6. Hot deal và 7. Hoá đơn", mockPaymentHeadings.slice(-3), [
+  "5. Mã giảm giá",
+  "6. Hot deal",
+  "7. Hoá đơn",
+]);
+eq(
+  "CR-12-AC3 mock thanh-toan có câu trần tổng giảm 50%",
+  JSON.stringify(paymentEntry.body).includes(
+    "Mã giảm giá dùng được cùng Hot deal; tổng giảm của đơn tối đa 50% giá niêm yết."
+  ),
+  true
+);
+eq(
+  "CR-12-AC2 mock giữ bài mẹo rã đông và cập nhật 3 bài nấu",
+  entryByTitle("Rã đông cá đúng cách để thịt không bở")?.description.includes("Rã đông cá cấp đông") &&
+    entryByTitle("Rã đông tôm mà vẫn giữ vị ngọt")?.description.includes("Cách rã đông tôm cấp đông") &&
+    !entryByTitle("Mực ống: hấp, chiên hay xào?")?.description.includes("cấp đông") &&
+    !entryByTitle("Cá thu hấp gừng hành")?.description.includes("cấp đông") &&
+    !entryByTitle("Cá thu chiên sả ớt")?.description.includes("cấp đông"),
+  true
+);
 
 console.log(`test-home-content: ${n - fail}/${n} đạt, ${fail} sai`);
 process.exit(fail ? 1 : 0);

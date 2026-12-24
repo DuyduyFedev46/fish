@@ -269,7 +269,7 @@ export default function AboutScreen() {
         <section className={s.hero} aria-labelledby="about-title">
           <div className={[s.inner, heroItem ? s.heroWithCard : ""].filter(Boolean).join(" ")}>
             <div className={s.heroMain}>
-              <span className={s.badge}>Hải sản cấp đông theo lô</span>
+              <span className={s.badge}>Hải sản tươi và cấp đông theo lô</span>
               <h1 id="about-title" className={s.heroTitle}>
                 Từ cảng về bếp nhà bạn
               </h1>

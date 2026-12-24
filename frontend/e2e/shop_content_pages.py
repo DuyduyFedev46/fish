@@ -39,11 +39,40 @@ with sync_playwright() as p:
         dialogs = []
         page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
 
-        # ---- /about/ + 404
+        # ---- Trang chủ (CR-12-AC2: dải tin, banner CMS, cam kết, chân trang) + /about/ + 404
+        goto(page, "/", 900)
+        home_txt = page.inner_text("body")
+        footer_txt = page.inner_text("footer")
+        strip_ok = width < 768 or "Hải sản tươi và cấp đông theo lô · mua từ" in home_txt
+        R.ok(
+            f"{tag} CR-12-AC2 trang chủ: dải tin, câu phụ banner, cam kết và chân trang dùng 'tươi và cấp đông', không khẳng định mọi hàng cấp đông",
+            strip_ok
+            and "Hải sản tươi và cấp đông, giá theo kg" in home_txt
+            and "Tươi và cấp đông" in home_txt
+            and "Hải sản tươi và cấp đông theo lô, giá tính theo kg, giao tận nhà." in footer_txt
+            and "Cấp đông theo lô" not in home_txt
+            and "Hải sản cấp đông theo lô, giá tính theo kg" not in footer_txt,
+            home_txt[:240],
+        )
+        snap(page, "cr12-home", width, "content")
+
         goto(page, "/about/", 900)
         body = page.inner_text("main")
         R.ok(f"{tag} /about/: có H1, nút 'Xem hàng đang có' → /shop/, không cụm cấm", page.locator("h1").count() == 1
              and page.get_by_role("link", name=re.compile("Xem hàng đang có")).count() >= 1 and not any(b in body.lower() for b in BLOCKED), body[:200])
+        R.ok(
+            f"{tag} CR-12-AC2 /about/: huy hiệu, mở đầu, giữ lạnh theo lô và bảo quản tách ngăn mát / ngăn đá; còn mục Rã đông đúng",
+            "Hải sản tươi và cấp đông theo lô" in body
+            and "bán hải sản tươi và cấp đông theo kg" in body
+            and "Giữ lạnh theo lô." in body
+            and "Bảo quản theo từng loại hàng" in body
+            and "Hàng tươi chưa nấu ngay bạn giữ ngăn mát; hàng cấp đông cất vào ngăn đá." in body
+            and "Rã đông đúng" in body
+            and "Hải sản cấp đông theo lô" not in body
+            and "Giữ đông theo lô" not in body
+            and "Cất ngay vào ngăn đá nếu chưa nấu" not in body,
+            body[:260],
+        )
         snap(page, "about", width, "content")
         page.goto(SHOP + "/khong-co-trang-nay/")
         page.wait_for_load_state("networkidle")
@@ -73,9 +102,31 @@ with sync_playwright() as p:
         R.ok(f"{tag} Liên hệ: không form/ô nhập, không ô giữ chỗ '[…]'", page.locator("main form, main input, main textarea").count() == 0 and "[" not in mt, mt[:200])
         goto(page, "/pages/?slug=cach-mua-hang", 900)
         mt = page.inner_text("main")
+        mt_all = page.locator("main").text_content() or ""
         R.ok(f"{tag} Cách mua: ≥ 5 bước, hỏi đáp <details>, có mức tối thiểu / bước 0,5 kg / 30 phút",
              page.locator("main ol > li").count() >= 5 and page.locator("main details").count() >= 1
              and all(w in mt for w in ("0,5 kg", "30 phút")) and ("1 kg" in mt or "0,5 kg" in mt), mt[:200])
+        R.ok(
+            f"{tag} CR-12-AC2 Cách mua: hỏi đáp nêu 'Hải sản tươi và cấp đông', tách ngăn mát/ngăn đá, bỏ 'cất ngay vào ngăn đá'",
+            "Hải sản tươi và cấp đông, mua theo từng lô tại cảng." in mt_all
+            and "hàng tươi chưa nấu ngay bạn giữ ngăn mát, hàng cấp đông giữ ngăn đá" in mt_all
+            and "cất ngay vào ngăn đá" not in mt_all.lower(),
+            mt_all[:260],
+        )
+        snap(page, "how-to-buy", width, "content")
+
+        goto(page, "/pages/?slug=thanh-toan", 900)
+        pay_txt = page.inner_text("main")
+        pay_h2 = page.eval_on_selector_all("main h2", "els => els.map(e => e.textContent.trim())")
+        R.ok(
+            f"{tag} CR-12-AC3 Chính sách thanh toán: có mục '6. Hot deal', '7. Hoá đơn' và câu trần tổng giảm 50% giá niêm yết",
+            "6. Hot deal" in pay_h2
+            and "7. Hoá đơn" in pay_h2
+            and "ưu đãi tự động khác" in pay_txt
+            and "Mã giảm giá dùng được cùng Hot deal; tổng giảm của đơn tối đa 50% giá niêm yết." in pay_txt,
+            (pay_h2, pay_txt[:260]),
+        )
+        snap(page, "payment-policy", width, "content")
         for slug in ("doi-tra", "giao-hang", "thanh-toan", "quyen-rieng-tu", "dieu-khoan", "khieu-nai", "thong-tin-nguoi-ban", "lien-he", "cach-mua-hang"):
             goto(page, f"/pages/?slug={slug}", 500)
             t = page.inner_text("main").lower()
@@ -87,7 +138,19 @@ with sync_playwright() as p:
 
         # ---- Góc bếp
         goto(page, "/blog/", 900)
+        blog_txt = page.inner_text("main")
+        blog_descs = page.eval_on_selector_all('meta[name="description"]', "els => els.map(e => e.getAttribute('content') || '')")
         R.ok(f"{tag} Góc bếp: tiêu đề tab không lặp thương hiệu", page.title().count("Cá Về") == 1, page.title())
+        R.ok(
+            f"{tag} CR-12-AC2 Góc bếp: câu dẫn và meta description mở cho 'hải sản tươi và cấp đông', vẫn còn 2 bài mẹo rã đông",
+            "Mẹo sơ chế, rã đông và nấu hải sản tươi và cấp đông." in blog_txt
+            and any("hải sản tươi và cấp đông tại nhà" in d for d in blog_descs)
+            and all("hải sản cấp đông theo kg" not in d.lower() and "cách nấu hải sản cấp đông tại nhà" not in d.lower() for d in blog_descs)
+            and "Rã đông cá đúng cách để thịt không bở" in blog_txt
+            and "Rã đông tôm mà vẫn giữ vị ngọt" in blog_txt
+            and "Mẹo rã đông và cách nấu hải sản cấp đông." not in blog_txt,
+            (blog_descs, blog_txt[:240]),
+        )
         cats = page.eval_on_selector_all('nav[aria-label="Chuyên mục"] a[href*="category="]', "els => els.map(e => e.getAttribute('href'))")
         R.ok(f"{tag} Góc bếp: có chip chuyên mục", len(cats) >= 1, cats)
         if cats:
@@ -102,7 +165,7 @@ with sync_playwright() as p:
         reqs_before = len(watch.requests)
         goto(page, f"/blog/?slug={SLUG}", 1200)
         R.ok(f"{tag} bài: tiêu đề + tác giả 'Cá Về' + ngày; title có '| Cá Về' một lần; meta description", "Cá thu hấp gừng hành" in page.inner_text("body")
-             and "Cá Về" in page.inner_text("article") and page.title().count("Cá Về") == 1 and bool(page.locator('meta[name="description"]').get_attribute("content")))
+             and "Cá Về" in page.inner_text("article") and page.title().count("Cá Về") == 1 and bool(page.locator('meta[name="description"]').first.get_attribute("content")))
         links = page.eval_on_selector_all('a[href*="/shop/item/"]', "els => els.map(e => e.getAttribute('href'))")
         qs = parse_qs(urlparse(links[0]).query) if links else {}
         R.ok(f"{tag} thẻ món: link sang trang món có UTM đúng (caveve_web / bai_viet / slug bài)",

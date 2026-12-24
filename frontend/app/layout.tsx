@@ -20,11 +20,11 @@ const inter = Inter({
 export const metadata: Metadata = {
   ...(SITE_METADATA_BASE ? { metadataBase: SITE_METADATA_BASE } : {}),
   title: {
-    default: "Cá Về — Hải sản cấp đông theo lô, giao tận nhà",
+    default: "Cá Về — Hải sản tươi và cấp đông theo lô, giao tận nhà",
     template: "%s | Cá Về",
   },
   description:
-    "Hải sản cấp đông theo kg, từ 0,5 kg: cá, tôm, mực, cua ghẹ và combo nấu nhanh. Thanh toán quét mã QR, giao tận nhà.",
+    "Hải sản tươi và cấp đông theo kg, từ 0,5 kg: cá, tôm, mực, cua ghẹ và combo nấu nhanh. Thanh toán quét mã QR, giao tận nhà.",
   icons: {
     icon: [
       { url: "/brand/favicon.ico" },

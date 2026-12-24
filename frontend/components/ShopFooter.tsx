@@ -210,7 +210,7 @@ export default function ShopFooter(props: ShopFooterProps) {
       <div className={cx("container", s.top)}>
         <div className={s.intro}>
           <LogoSlot size={36} tone="brand" />
-          <p className={s.sentence}>Hải sản cấp đông theo lô, giá tính theo kg, giao tận nhà.</p>
+          <p className={s.sentence}>Hải sản tươi và cấp đông theo lô, giá tính theo kg, giao tận nhà.</p>
           {/* Điện thoại: hai nút to. */}
           {hotline || zaloUrl ? (
             <div className={s.contactButtons}>
