@@ -1407,3 +1407,107 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 
 - **Việc còn lại**: Sau khi gộp lô `B-BE` + `C-BE` + `C-SHOP`, điều phối viên / `qa-tester` chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow` trên cổng cố định `8000/3000/3100` để thu bộ ảnh chụp 360 px và 1280 px trên BE thật (`01b-hot-deal`, `01c-hot-deal-detail`, `40-cr8-price-changed`, `41-cr9-voucher-capped`).
 - **Câu hỏi 🔴**: Không có.
+
+## Lô D-SHOP — Đơn vị hiển thị "hũ" và trạng thái "Sắp có" trên Shop (`CR-10`, `CR-11`)
+
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-24 · Story/AC phụ trách: **CR-10** (AC1, AC2, AC3, AC5, AC7), **CR-11** (AC1, AC2, AC3, AC4, AC5, AC8, AC10, AC11) (`02-stories.md`, `02b-tech-design.md` §3.1, §6.1, §7, `02c-giao-viec.md` dòng 62, 183–187, `05-phap-ly.md` §3.4).
+
+### 1. Những gì đã thực hiện
+
+- **Hợp đồng kiểu dữ liệu, quy tắc số lượng & mock (`frontend/lib/{types.ts, quantity.ts, mock.ts}`)**:
+  - `types.ts`: mở rộng `SaleUnit = "kg" | "combo" | (string & {})`, thêm `ItemAvailability = "available" | "coming_soon"`, đổi `CatalogItem.price` sang `Money | null` và thêm `availability: ItemAvailability` (đủ 17 khoá `items[]` theo `02b` §3.1). Không chứa bất kỳ khoá giá vốn, mã lô, tồn kg hay số bản tự công bố nào.
+  - `quantity.ts`: `parseQtyRule` coi mọi đơn vị khác `"kg"` (như `"combo"`, `"hũ"`) đếm theo số nguyên từ `1`, bước `1` (`BR-DM-43`, `02b` §6.1).
+  - `mock.ts`: thêm mô tả mục Ngâm tương chuẩn `05-phap-ly.md` §3.4, dựng 1 hũ `"Sắp có"` (`HU-CA-HOI`: `availability: "coming_soon"`, `price: null`, `stock_level: "out"`, `unit: "hũ"`, nhãn `"Ảnh minh hoạ"`) và 1 hũ đang bán (`HU-GHE-NGAM`: `availability: "available"`, `price: "195000"`, `unit: "hũ"`), không thêm bất kỳ câu công dụng/sức khoẻ nào (`CR-11-AC8`); `mockCheckVoucher` và `mockCreateOrder` chặn món `"Sắp có"` đúng thứ tự `02b` §3.2 & §3.4 (bỏ qua bước 7 `PRICE_CHANGED`, bước 8 trả `400 OUT_OF_STOCK` với `stock_level = "out"`, kiểm mã trả `400 VALIDATION`).
+- **Mô hình thuần danh mục, giỏ hàng & đặt lại (`frontend/features/catalog/{catalogView.ts, cardItem.ts, useSearchSuggest.ts}`, `frontend/components/CartContext.tsx`, `frontend/features/cart/{reconcile.ts, useCartActions.ts}`, `frontend/features/checkout/reorder.ts`)**:
+  - `catalogView.ts`: thêm `isComingSoon` (`availability === "coming_soon" || price === null`), `capitalizeSaleUnit` (`"kg" → "Kg"`, `"combo" → "Combo"`, `"hũ" → "Hũ"`), đưa món `"Sắp có"` xuống cuối trong `rankItems` và cả hai chiều sắp theo giá (`compareItemPrice`, `null` luôn đứng cuối), loại món `"Sắp có"` khỏi mục Hot deal và `promotionDetailNote`.
+  - `cardItem.ts` & `useSearchSuggest.ts`: truyền `availability`, giữ `price: null` cho thẻ món `"Sắp có"`, chỉ bật huy hiệu `isCombo` khi `item_type === "BUNDLE" && unit === "combo"` (hũ bán theo `"hũ"` không bị gắn chữ `"Combo"`), gợi ý tìm kiếm hiện `"Sắp có"` thay cho giá.
+  - `CartContext.tsx`, `useCartActions.ts`: `parseStoredCart` giữ nguyên đơn vị hiển thị mới như `"hũ"` (vẫn chuẩn hoá `"Kg"` / `"Combo"` cũ), `addItem` và `useCartActions.add` chặn thêm món không có giá hoặc `"Sắp có"`.
+  - `reconcile.ts`: thêm trạng thái dòng giỏ `"coming-soon"` và bộ đếm `comingSoonCount` cho giỏ cũ còn món nay chuyển sang `"Sắp có"` (`CR-11-AC5`) — không coi `price: null` là `price-changed`, không cộng vào `subtotal`, tăng `outCount` để chặn sang bước đặt hàng tới khi khách bỏ món ra, đồng bộ lại `unit` từ catalog.
+  - `reorder.ts`: `mergeOrderIntoCart` bỏ qua món không còn bán hoặc đã chuyển sang `"Sắp có"` (`price: null`), giữ nguyên đơn vị `"hũ"` cho món đang bán.
+- **Giao diện trình bày & các màn Shop (`ProductCard`, `PriceTag`, `StockBadge`, `AddToCart`, `ItemDetailScreen`, `CatalogScreen`, `CartLine`, `CartScreen`, `CheckoutScreen`, `SoldOutSheet`, `ArticleItems`, `HomeScreen`)**:
+  - `StockBadge.tsx`, `PriceTag.tsx`, `AddToCart.tsx`, `ProductCard.tsx` (+ `.module.css`): món `"Sắp có"` hiện nhãn `"Sắp có"` (và `"Ảnh minh hoạ"` từ `ImageFrame` khi `is_illustration`), ẩn hẳn `PriceTag`, không nút `"Thêm …"`, không nút `"Chọn mua"`, không nút `"Liên hệ chúng tôi"`, không bộ tăng giảm số lượng; món đang bán theo `"hũ"` hiện `"195.000đ / hũ"`, `"Thêm 1 hũ"`, trang chi tiết hiện `"Số hũ"` và `"Tối thiểu 1 hũ"`.
+  - `ItemDetailScreen.tsx` (+ `.module.css`): dòng `"Đơn vị bán"` dùng `capitalizeSaleUnit(item.unit)` thay vì cứng `"Combo"`; món `"Sắp có"` ẩn giá, ẩn khối chọn số lượng và thanh mua dính đáy (`.pageNoBar`), hiện `Banner` `"Món này sắp mở bán, hiện chưa nhận đặt."`, không có ô thu SĐT/email `"Báo tôi khi có hàng"`.
+  - `CartLine.tsx` (+ `.module.css`), `CartScreen.tsx`, `CheckoutScreen.tsx`, `SoldOutSheet.tsx`: giỏ cũ còn món `"Sắp có"` hiện nhãn `"Sắp có, chưa nhận đặt"` kèm `"… hũ · không tính vào tổng"` và nút `"Bỏ khỏi giỏ"`, hộp tóm tắt nhắc `"Bỏ món chưa nhận đặt để đặt hàng."` (hoặc câu gộp khi vừa có món hết vừa có món sắp có), loại dòng `"coming-soon"` khỏi `voucherItems`; mở thẳng `/shop/checkout/` khi giỏ còn món `"Sắp có"` tự đưa về `/shop/cart/`; `SoldOutSheet` nhận `unit: SaleUnit`.
+  - `CatalogScreen.tsx`, `ArticleItems.tsx`: suy icon dự phòng cho dòng giỏ có đơn vị khác `"kg"` là `"BUNDLE"`.
+  - `HomeScreen.tsx`: khối combo nổi bật dùng `/ {view.featuredCombo.unit}` thay vì cứng `/ combo` và bỏ qua món `"Sắp có"` (`price === null`); giữ nguyên `DEFAULT_BANNER_TITLE` cho lô E3.
+  - Toàn bộ CSS chỉ dùng biến token từ `DESIGN.md` / `globals.css` (0 mã màu hex rời, 0 `transition: all`), không viết cứng tên nhóm DB ngoài `mock.ts` và kiểm thử.
+- **Kiểm thử thuần TDD & E2E (`frontend/scripts/{test-quantity.mjs, test-catalog-view.mjs, test-cart-reconcile.mjs}`, `frontend/e2e/{shop_seed.py, shop_full_flow.py, shop_general_rules.py}`)**:
+  - Mở rộng `test-quantity.mjs` (`65 → 83` ca), `test-catalog-view.mjs` (`57 → 67` ca, gồm render tĩnh `ProductCard`, `StockBadge`, `AddToCart`), `test-cart-reconcile.mjs` (`49 → 63` ca, gồm `reconcileCart`, `parseStoredCart`, `mergeOrderIntoCart` và render tĩnh `CartLine`, `PriceTag`).
+  - `shop_seed.py`, `shop_full_flow.py`, `shop_general_rules.py`: thêm dữ liệu giả mục Ngâm tương (`CA-HOI-NGAM-TP`, `GHE-NGAM-TP` không giá niêm yết bị ẩn theo `CR-10-AC5`; `HU-CA-HOI` `"Sắp có"`; `HU-GHE-NGAM` đang bán `195.000 đ/hũ` có `self_declaration_no` nội bộ không lộ ra API Shop theo `CR-11-AC11`), kiểm tập khoá món Shop đủ **17 khoá** (có `availability`), luồng giỏ cũ còn món `"Sắp có"`, đặt & thanh toán đơn `2 hũ`, kiểm `axe-core`, quét chữ công dụng cấm `CR-11-AC8`, và sửa biểu thức báo lỗi `geo_hits` tại `shop_general_rules.py` chỉ giữ `{k: v[:3] for k, v in geo_hits.items() if v}`.
+
+### 2. Giả định & phạm vi tệp mở rộng (đã được điều phối viên duyệt — `msg_4aec8a473108`)
+
+- **Lệch thiết kế**: Không có (khớp 100% contract `02b-tech-design.md` §3.1, §6.1, §7).
+- **Phạm vi tệp được điều phối viên duyệt mở thêm**: `frontend/components/cart/CartLine.tsx`, `frontend/components/cart/CartLine.module.css` (để hiển thị trạng thái `"Sắp có, chưa nhận đặt"` cho giỏ cũ theo `CR-11-AC5`) và `frontend/features/checkout/components/SoldOutSheet.tsx` (đổi kiểu `SoldOutLine.unit` từ `"kg" | "combo"` sang `SaleUnit`).
+
+### 3. API ngoài và module trong repo dùng tới (`file:line`)
+
+- **React 18 (`frontend/node_modules/@types/react/index.d.ts` & `@types/react-dom/server.d.ts`)**:
+  - `createContext`: `frontend/node_modules/@types/react/index.d.ts:782`
+  - `useContext`: `frontend/node_modules/@types/react/index.d.ts:1876`
+  - `useState`: `frontend/node_modules/@types/react/index.d.ts:1883`
+  - `useRef`: `frontend/node_modules/@types/react/index.d.ts:1993`
+  - `useEffect`: `frontend/node_modules/@types/react/index.d.ts:2045`
+  - `useCallback`: `frontend/node_modules/@types/react/index.d.ts:2069`
+  - `useMemo`: `frontend/node_modules/@types/react/index.d.ts:2077`
+  - `useId`: `frontend/node_modules/@types/react/index.d.ts:2158`
+  - `renderToStaticMarkup` (trong script test thuần): `frontend/node_modules/@types/react-dom/server.d.ts:92`
+- **Next.js 15.5.29 & TypeScript (`frontend/node_modules/`)**:
+  - `Link`: `frontend/node_modules/next/dist/client/link.d.ts:100`
+  - `useSearchParams`, `useRouter`: `frontend/node_modules/next/dist/client/components/navigation.d.ts:24`, `:62`
+  - `ts.transpileModule` (trong script test thuần): `frontend/node_modules/typescript/lib/typescript.d.ts:11397`
+- **Module nội bộ Shop & Backend (chỉ đọc đối chiếu contract / seed E2E)**:
+  - `getCatalog`, `getCatalogItem`, `createOrder`, `checkVoucher`: `frontend/lib/api.ts:93`, `:135`, `:159`, `:214`
+  - `formatPriceVnd`, `formatDateTime`, `todayInVietnam`: `frontend/lib/format.ts:29`, `:66`, `:91`
+  - `foldVietnamese`: `frontend/lib/text.ts:11`
+  - `groupIconOf`: `frontend/features/catalog/groupIcon.ts:7`
+  - `useVoucher`: `frontend/features/cart/useVoucher.ts:40`
+  - `CART_HREF`, `contactTarget`: `frontend/components/shopLinks.ts:5`, `:24`
+  - `Button`, `Banner`, `Breadcrumb`, `Icon`, `BottomSheet`, `useToast`, `focusSoon`, `cx`: `frontend/components/ui/Button.tsx:44`, `frontend/components/ui/Banner.tsx:26`, `frontend/components/ui/Breadcrumb.tsx:11`, `frontend/components/ui/Icon.tsx:130`, `frontend/components/ui/Sheet.tsx:29`, `frontend/components/ui/Toast.tsx:119`, `frontend/components/ui/focusSoon.ts:5`, `frontend/components/ui/cx.ts:2`
+  - `ItemGroup`, `Item` (`ItemType`, `SaleStatus`), `BundleLine`, `ItemPrice`, `Batch` (đối chiếu model trong `shop_seed.py`): `backend/apps/catalog/models/items.py:12`, `:50`, `:53`, `:57`, `:110`, `backend/apps/catalog/models/pricing.py:28`, `backend/apps/inventory/models/batches.py:11`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+#### Lệnh 1: `cd frontend && npm ci && npx tsc --noEmit && node scripts/test-catalog-view.mjs && node scripts/test-cart-reconcile.mjs && node scripts/test-voucher.mjs && node scripts/test-quantity.mjs && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build && node scripts/check-no-mock.mjs`
+```text
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    7.94 kB         144 kB
+├ ○ /_not-found                            572 B         104 kB
+├ ○ /about                               4.56 kB         141 kB
+├ ○ /blog                                6.13 kB         150 kB
+├ ○ /install-app                         5.57 kB         138 kB
+├ ○ /pages                               5.39 kB         141 kB
+├ ○ /shop                                7.86 kB         148 kB
+├ ○ /shop/cart                           11.3 kB         152 kB
+├ ○ /shop/checkout                       21.6 kB         161 kB
+├ ○ /shop/item                           6.62 kB         143 kB
+└ ○ /shop/orders                           13 kB         152 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/255-0e5ac6cd71b0e266.js       46.7 kB
+  ├ chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB
+  └ other shared chunks (total)          2.05 kB
+
+
+○  (Static)  prerendered as static content
+
+check-no-mock: 4 file mock, 28 chuỗi seed, 76 file build (out/)
+check-no-mock: XANH — không thấy seed mock nào trong bản build.
+```
+*(Đầu ra 4 bộ test hàm thuần ngay trước bước build trong cùng lệnh: `test-catalog-view: 67/67 đạt, 0 sai` · `test-cart-reconcile: 63/63 đạt, 0 sai` · `47/47 ca đạt` · `test-quantity: 83/83 đạt, 0 sai (lib/quantity.ts)`.)*
+
+#### Lệnh 2: `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Việc còn lại & câu hỏi
+
+- **Việc còn lại**: Sau khi điều phối viên gộp `D-BE` + `D-SHOP`, chạy `python3 frontend/e2e/run_shop_e2e.py --suite general_rules --suite full_flow` trên cổng cố định `8000/3000/3100` để kiểm E2E tích hợp trên backend thật và thu bộ ảnh chụp 360 px + 1280 px (`02c-marinated-group`, `02d-coming-soon-detail`, `02e-jar-on-sale-detail`, `42-cr11-cart-coming-soon`, `43-cr10-order-jar-unit`).
+- **Câu hỏi 🔴**: Không có.

@@ -24,7 +24,7 @@ import { formatQty } from "@/lib/quantity";
 import { useCartActions } from "@/features/cart/useCartActions";
 import { getPolicySummaries, type PolicySummaries } from "@/features/content/policySummary";
 import { toCardItem } from "../cardItem";
-import { promotionDetailNote, promotionEndsLabel } from "../catalogView";
+import { capitalizeSaleUnit, isComingSoon, promotionDetailNote, promotionEndsLabel } from "../catalogView";
 import { groupIconOf } from "../groupIcon";
 import s from "./ItemDetailScreen.module.css";
 
@@ -75,8 +75,9 @@ export default function ItemDetailScreen() {
     if (item) document.title = `${item.name} | Cá Về`;
   }, [item]);
 
-  // Thanh mua dính đáy (điện thoại): toast phải nổi phía trên nó.
-  const hasBar = state === "ready";
+  const comingSoon = Boolean(item && isComingSoon(item));
+  // Thanh mua dính đáy (điện thoại): toast phải nổi phía trên nó. Món "Sắp có" không có thanh mua.
+  const hasBar = state === "ready" && !comingSoon;
   useEffect(() => {
     if (!hasBar) return;
     document.body.dataset.buyBar = "1";
@@ -85,9 +86,9 @@ export default function ItemDetailScreen() {
     };
   }, [hasBar]);
 
-  const isCombo = item?.item_type === "BUNDLE";
-  const frameTitle = isCombo ? "Chi tiết combo" : "Chi tiết sản phẩm";
-  const out = item?.stock_level === "out";
+  const isComboUnit = item?.item_type === "BUNDLE" && item?.unit === "combo";
+  const frameTitle = isComboUnit ? "Chi tiết combo" : "Chi tiết sản phẩm";
+  const out = Boolean(item && !comingSoon && item.stock_level === "out");
   const parentGroup = item?.group.parent_slug
     ? groups.find((g) => g.slug === item.group.parent_slug)
     : undefined;
@@ -127,13 +128,13 @@ export default function ItemDetailScreen() {
     );
   } else {
     const card = toCardItem(item);
-    const promoEnds = item.is_hot_deal ? promotionEndsLabel(item.promotion_ends_at) : null;
-    const promoDetail = promotionDetailNote(item);
+    const promoEnds = !comingSoon && item.is_hot_deal ? promotionEndsLabel(item.promotion_ends_at) : null;
+    const promoDetail = comingSoon ? null : promotionDetailNote(item);
     const infoRows = [
       { label: "Quy cách", value: item.spec },
       { label: "Bảo quản", value: item.storage },
       { label: "Nguồn hàng", value: item.origin },
-      { label: "Đơn vị bán", value: item.unit === "kg" ? "Kg" : "Combo" },
+      { label: "Đơn vị bán", value: capitalizeSaleUnit(item.unit) },
     ].filter((r) => r.value.trim() !== "");
     const policyRows = [
       { label: "Giao hàng", line: policies?.shipping ?? null },
@@ -149,8 +150,8 @@ export default function ItemDetailScreen() {
             ratio="1/1"
             loadingPriority="eager"
             dimmed={out}
-            topLeft={isCombo ? <span className={s.comboTag}>Combo</span> : undefined}
-            topRight={item.stock_level === "out" ? <StockBadge level="out" /> : undefined}
+            topLeft={isComboUnit ? <span className={s.comboTag}>Combo</span> : undefined}
+            topRight={out ? <StockBadge level="out" /> : undefined}
           />
         </div>
         <div className={s.info}>
@@ -158,16 +159,18 @@ export default function ItemDetailScreen() {
             {item.group.name} · Mã {item.item_code}
           </p>
           <h1 className={s.name}>{item.name}</h1>
-          <PriceTag
-            amount={item.price}
-            unit={item.unit}
-            size="detail"
-            tone={out ? "muted" : "accent"}
-            previousAmount={item.compare_at_price ?? undefined}
-            previousKind="compare"
-            discountPercent={item.discount_percent}
-            hotDealBadge={Boolean(item.is_hot_deal && !item.compare_at_price)}
-          />
+          {!comingSoon && item.price !== null ? (
+            <PriceTag
+              amount={item.price}
+              unit={item.unit}
+              size="detail"
+              tone={out ? "muted" : "accent"}
+              previousAmount={item.compare_at_price ?? undefined}
+              previousKind="compare"
+              discountPercent={item.discount_percent}
+              hotDealBadge={Boolean(item.is_hot_deal && !item.compare_at_price)}
+            />
+          ) : null}
           {promoEnds || promoDetail ? (
             <div className={s.promoBox}>
               {promoEnds ? <p className={cx(s.promoDeadline, "num")}>{promoEnds}</p> : null}
@@ -175,15 +178,22 @@ export default function ItemDetailScreen() {
             </div>
           ) : null}
           <div>
-            <StockBadge level={item.stock_level} placement="inline" size="md" />
+            <StockBadge
+              level={item.stock_level}
+              availability={comingSoon ? "coming_soon" : "available"}
+              placement="inline"
+              size="md"
+            />
           </div>
           {item.short_note ? <p className={s.note}>{item.short_note}</p> : null}
 
-          {out ? (
+          {comingSoon ? (
+            <Banner tone="info">Món này sắp mở bán, hiện chưa nhận đặt.</Banner>
+          ) : out ? (
             <Banner tone="info">Món này đang hết. Liên hệ để hỏi khi nào có hàng.</Banner>
           ) : null}
 
-          {isCombo && item.bundle_components && item.bundle_components.length > 0 ? (
+          {isComboUnit && item.bundle_components && item.bundle_components.length > 0 ? (
             <section className={s.block} aria-labelledby="combo-parts">
               <h2 id="combo-parts" className={s.blockTitle}>
                 Trong combo có
@@ -218,6 +228,7 @@ export default function ItemDetailScreen() {
             onChangeQty={() => {}}
             onRequestRemove={() => {}}
             onBuyNow={(qty) => {
+              if (comingSoon || item.price === null) return;
               cart.addItem(
                 { item_code: item.item_code, name: item.name, unit: item.unit, price: item.price },
                 qty
@@ -285,7 +296,7 @@ export default function ItemDetailScreen() {
     name: l.name,
     qtyText: `${formatQty(l.qty)} ${l.unit}`,
     amount: String(Math.round(l.qty * (Number(l.price) || 0))),
-    group: groupIconOf("", l.unit === "combo" ? "BUNDLE" : "SIMPLE"),
+    group: groupIconOf("", l.unit !== "kg" ? "BUNDLE" : "SIMPLE"),
     image: item && item.item_code === l.item_code ? item.image : null,
   }));
 
@@ -297,7 +308,7 @@ export default function ItemDetailScreen() {
       bottomNav={false}
       currentGroupSlug={item?.group.slug}
     >
-      <div className={s.page}>
+      <div className={cx(s.page, !hasBar && s.pageNoBar)}>
         {crumbs ? (
           <div className={s.crumbs}>
             <Breadcrumb items={crumbs} />

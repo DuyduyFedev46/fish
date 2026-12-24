@@ -195,7 +195,7 @@ function CheckoutForm() {
     minQtyRef.current = new Map(c.items.map((i) => [i.item_code, parseQtyRule(i.min_qty, i.qty_step, i.unit).minQty]));
     const nextCompare: Record<string, string> = {};
     for (const it of c.items) {
-      if (it.compare_at_price && Number(it.compare_at_price) > Number(it.price)) {
+      if (it.price !== null && it.compare_at_price && Number(it.compare_at_price) > Number(it.price)) {
         nextCompare[it.item_code] = it.compare_at_price;
       }
     }
@@ -231,7 +231,7 @@ function CheckoutForm() {
     if (cart.ready && cart.lines.length === 0 && !placedRef.current) router.replace("/shop/cart/");
   }, [cart.ready, cart.lines.length, router]);
 
-  // Giỏ còn món đã hết (theo catalog mới tải) thì quay về giỏ để bỏ món trước (02b §6.1).
+  // Giỏ còn món đã hết hoặc món "Sắp có" (theo catalog mới tải) thì quay về giỏ để bỏ món trước (02b §6.1, CR-11-AC5).
   useEffect(() => {
     if (!cart.ready || cart.lines.length === 0) return;
     let active = true;
@@ -239,7 +239,12 @@ function CheckoutForm() {
       .then((c) => {
         if (!active || placedRef.current) return;
         syncCatalogSnapshot(c);
-        const live = new Map(c.items.map((i) => [i.item_code, i.stock_level]));
+        const live = new Map(
+          c.items.map((i) => [
+            i.item_code,
+            i.availability === "coming_soon" || i.price === null ? "out" : i.stock_level,
+          ])
+        );
         if (cart.lines.some((l) => (live.get(l.item_code) ?? "out") === "out")) router.replace("/shop/cart/");
       })
       .catch(() => {});

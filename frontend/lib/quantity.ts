@@ -18,14 +18,16 @@ function fromUnits(units: number): number {
 
 export type QtyRule = { minQty: number; step: number };
 
-/** Đọc `min_qty`, `qty_step` (chuỗi từ API); thiếu hay sai thì dùng 0,5 và 0,5 cho kg, 1 và 1 cho combo. */
+/** Đọc `min_qty`, `qty_step` (chuỗi từ API); thiếu hay sai thì dùng 0,5 cho kg và số nguyên 1 cho mọi đơn vị khác kg (BR-DM-43, 02b §6.1). */
 export function parseQtyRule(
   minQty: string | number | null | undefined,
   qtyStep: string | number | null | undefined,
-  unit: "kg" | "combo" = "kg"
+  unit: string = "kg"
 ): QtyRule {
-  const fallbackMin = unit === "combo" ? 1 : 0.5;
-  const fallbackStep = unit === "combo" ? 1 : 0.5;
+  const normalizedUnit = typeof unit === "string" && unit.trim() ? unit.trim().toLowerCase() : "kg";
+  const isKg = normalizedUnit === "kg";
+  const fallbackMin = isKg ? 0.5 : 1;
+  const fallbackStep = isKg ? 0.5 : 1;
   const min = Number(minQty);
   const step = Number(qtyStep);
   return {

@@ -202,7 +202,7 @@ export default function CatalogScreen() {
       name: l.name,
       qtyText: `${formatQty(l.qty)} ${l.unit}`,
       amount: String(Math.round(l.qty * (Number(l.price) || 0))),
-      group: groupIconOf(it?.group.slug ?? "", it?.item_type),
+      group: groupIconOf(it?.group.slug ?? "", it?.item_type ?? (l.unit !== "kg" ? "BUNDLE" : "SIMPLE")),
       image: it?.image,
     };
   });

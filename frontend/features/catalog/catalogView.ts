@@ -16,9 +16,24 @@ export function isHotDealQuery(deal: string | null | undefined): boolean {
   return deal === HOT_DEAL_PARAM;
 }
 
-/** Món hết luôn xuống cuối, giữ thứ tự cũ trong từng nhóm (sắp xếp ổn định, BR-BH-23). */
-export function rankItems<T extends { stock_level: string }>(items: T[]): T[] {
-  return [...items.filter((i) => i.stock_level !== "out"), ...items.filter((i) => i.stock_level === "out")];
+/** Món ở trạng thái "Sắp có" (CR-11, L8): chưa có giá bán và chưa nhận đặt. */
+export function isComingSoon(item: { availability?: string | null; price?: string | null }): boolean {
+  return item.availability === "coming_soon" || item.price === null;
+}
+
+/** Viết hoa chữ đầu đơn vị bán để hiện ở dòng "Đơn vị bán" trang món ("kg" -> "Kg", "hũ" -> "Hũ", 02b §6.1). */
+export function capitalizeSaleUnit(unit: string): string {
+  const trimmed = (unit ?? "").trim();
+  if (!trimmed) return "";
+  return trimmed.charAt(0).toLocaleUpperCase("vi") + trimmed.slice(1);
+}
+
+/** Món hết hàng hoặc "Sắp có" luôn xuống cuối, giữ thứ tự cũ trong từng nhóm (sắp xếp ổn định, BR-BH-23, CR-11). */
+export function rankItems<T extends { stock_level: string; availability?: string | null; price?: string | null }>(
+  items: T[]
+): T[] {
+  const unavailable = (i: T) => i.stock_level === "out" || isComingSoon(i);
+  return [...items.filter((i) => !unavailable(i)), ...items.filter(unavailable)];
 }
 
 /** Món thuộc mục `groupSlug` khi thuộc trực tiếp mục đó hoặc thuộc mục con của nó (CR-2, CR-4). */
@@ -91,24 +106,37 @@ function compareHotDealRank(
   return ra - rb || a.name.localeCompare(b.name, "vi");
 }
 
+function compareItemPrice(
+  a: Pick<CatalogItem, "price">,
+  b: Pick<CatalogItem, "price">,
+  direction: "asc" | "desc"
+): number {
+  const aNull = a.price === null || a.price === undefined || a.price === "";
+  const bNull = b.price === null || b.price === undefined || b.price === "";
+  if (aNull && bNull) return 0;
+  if (aNull) return 1;
+  if (bNull) return -1;
+  return direction === "asc" ? Number(a.price) - Number(b.price) : Number(b.price) - Number(a.price);
+}
+
 /**
  * Lọc theo từ khoá (bỏ dấu), nhóm (cha gồm cả con; CR-4: không lọc theo loại BUNDLE) hoặc mục ảo Hot deal (`?deal=hot`);
- * sắp xếp theo `hot_deal_rank` (khi ở Hot deal mặc định) hoặc theo giá; món hết luôn ở cuối (CR-7-AC2, AC11).
+ * sắp xếp theo `hot_deal_rank` (khi ở Hot deal mặc định) hoặc theo giá (`price: null` luôn ở cuối, 02b §6.1); món hết/Sắp có luôn ở cuối.
  */
 export function filterAndSort(items: CatalogItem[], f: CatalogFilter): CatalogItem[] {
   const q = foldVietnamese(f.q.trim());
   const groupSlug = f.group || (f.type === "combo" ? "combo" : "");
   const hotDealOnly = !groupSlug && isHotDealQuery(f.deal);
   let list = items.filter((i) => {
-    if (hotDealOnly && !i.is_hot_deal) return false;
+    if (hotDealOnly && (!i.is_hot_deal || isComingSoon(i))) return false;
     if (groupSlug && !matchesGroup(i, groupSlug)) return false;
     if (q && !foldVietnamese(i.name).includes(q)) return false;
     return true;
   });
   if (f.sort === "price_asc") {
-    list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
+    list = [...list].sort((a, b) => compareItemPrice(a, b, "asc"));
   } else if (f.sort === "price_desc") {
-    list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
+    list = [...list].sort((a, b) => compareItemPrice(a, b, "desc"));
   } else if (hotDealOnly) {
     list = [...list].sort(compareHotDealRank);
   }
@@ -135,9 +163,12 @@ export function promotionEndsLabel(iso: string | null | undefined): string | nul
  * chỉ trả khi món đang là Hot deal VÀ có `compare_at_price` hợp lệ (CR-7-AC4 không có giá gạch thì trả `null`).
  */
 export function promotionDetailNote(
-  item: Pick<CatalogItem, "is_hot_deal" | "compare_at_price" | "promotion_ends_at">
+  item: Pick<CatalogItem, "is_hot_deal" | "compare_at_price" | "promotion_ends_at"> & {
+    availability?: string | null;
+    price?: string | null;
+  }
 ): string | null {
-  if (!item.is_hot_deal || !item.compare_at_price) return null;
+  if (isComingSoon(item) || !item.is_hot_deal || !item.compare_at_price) return null;
   const deadline = formatPromotionDeadline(item.promotion_ends_at);
   const oldPrice = formatPriceVnd(item.compare_at_price);
   if (!deadline || oldPrice === "—") return null;
@@ -146,7 +177,7 @@ export function promotionDetailNote(
 
 /** Ảnh đại diện cho ô Hot deal: lấy từ món Hot deal đầu tiên có ảnh (ưu tiên còn hàng); không có thì `null` (02b §6.1). */
 export function hotDealRepresentativeImage(items: CatalogItem[]): ItemImage | null {
-  const hotItems = rankItems(items.filter((i) => i.is_hot_deal).sort(compareHotDealRank));
+  const hotItems = rankItems(items.filter((i) => i.is_hot_deal && !isComingSoon(i)).sort(compareHotDealRank));
   const matched = hotItems.find((i) => {
     if (!i.image) return false;
     const u = i.image.urls;

@@ -5,9 +5,9 @@ import { useCart } from "@/components/CartContext";
 import { useToast } from "@/components/ui/Toast";
 import { CART_HREF } from "@/components/shopLinks";
 import { formatQty, parseQtyRule } from "@/lib/quantity";
-import type { CatalogItem } from "@/lib/types";
+import type { CatalogItem, SaleUnit } from "@/lib/types";
 
-type Ref = { item_code: string; name: string; unit: "kg" | "combo"; min_qty: string; qty_step: string };
+type Ref = { item_code: string; name: string; unit: SaleUnit; min_qty: string; qty_step: string };
 
 /**
  * Thao tác giỏ dùng chung cho danh mục và chi tiết: thêm (toast + giỏ nhanh), đổi số lượng,
@@ -27,6 +27,7 @@ export function useCartActions() {
 
   const add = useCallback(
     (item: CatalogItem, qty: number) => {
+      if (item.availability === "coming_soon" || item.price === null) return;
       cart.addItem({ item_code: item.item_code, name: item.name, unit: item.unit, price: item.price }, qty);
       const text = `Đã thêm ${formatQty(qty)} ${item.unit} ${item.name} vào giỏ`;
       toast.show({ message: text, action: { label: "Xem giỏ", href: CART_HREF } });

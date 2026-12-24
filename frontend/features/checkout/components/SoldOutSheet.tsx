@@ -3,13 +3,14 @@
 import Button from "@/components/ui/Button";
 import { BottomSheet } from "@/components/ui/Sheet";
 import { formatQty } from "@/lib/quantity";
+import type { SaleUnit } from "@/lib/types";
 import { contactTarget } from "@/components/shopLinks";
 import s from "./SoldOutSheet.module.css";
 
 export type SoldOutLine = {
   itemCode: string;
   name: string;
-  unit: "kg" | "combo";
+  unit: SaleUnit;
   /** Số khách đặt (số của chính khách, không phải số tồn). */
   qty: number;
   /** Mức tối thiểu của món. */

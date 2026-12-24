@@ -4,8 +4,10 @@ export type ItemType = "SIMPLE" | "BUNDLE";
 
 /** Mức tồn công khai (BR-BH-23). Chỉ ba mức, không bao giờ là số kg. */
 export type StockLevel = "in" | "low" | "out";
-/** Đơn vị bán: kg cho món lẻ, combo cho BUNDLE. */
-export type SaleUnit = "kg" | "combo";
+/** Đơn vị bán: kg cho món lẻ; BUNDLE mặc định combo hoặc đơn vị hiển thị do Chủ đặt như "hũ" (BR-DM-43, 02b §6.1). */
+export type SaleUnit = "kg" | "combo" | (string & {});
+/** Trạng thái mở bán công khai trên Shop (CR-11, 02b §3.1). */
+export type ItemAvailability = "available" | "coming_soon";
 /** Tiền là chuỗi số nguyên đồng ("278000"), chỉ đổi sang số ở chỗ cần tính. */
 export type Money = string;
 /** Icon nhóm dùng làm ảnh dự phòng, FE suy từ slug nhóm (features/catalog/groupIcon.ts). */
@@ -42,8 +44,8 @@ export type CatalogItem = {
   name: string;
   item_type: ItemType;
   unit: SaleUnit;
-  /** Giá bán hôm nay (đã tính khuyến mãi nếu có kỳ hiệu lực, CR-7). */
-  price: Money;
+  /** Giá bán hôm nay (đã tính khuyến mãi nếu có kỳ hiệu lực, CR-7); `null` khi món ở trạng thái "Sắp có" (CR-11). */
+  price: Money | null;
   /** Giá gạch khi đủ 7 ngày giá niêm yết không đổi trước đợt giảm; ngược lại `null` (L4, CR-7). */
   compare_at_price: Money | null;
   /** Phần trăm giảm làm tròn xuống nguyên % khi có `compare_at_price`; ngược lại `null` (L5, CR-7). */
@@ -54,6 +56,8 @@ export type CatalogItem = {
   hot_deal_rank: number | null;
   /** Hạn kết thúc kỳ khuyến mãi (ISO UTC có `Z`, tương ứng 23:59:59 ngày kết thúc giờ VN); `null` khi không có kỳ. */
   promotion_ends_at: string | null;
+  /** Trạng thái mở bán công khai: `"coming_soon"` không có giá và không nhận đặt (CR-11, 02b §3.1). */
+  availability: ItemAvailability;
   stock_level: StockLevel;
   min_qty: string;
   qty_step: string;

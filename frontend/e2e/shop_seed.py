@@ -5,8 +5,8 @@ Do run_shop_e2e.py gọi, không chạy tay trên DB thật. Idempotent. SHOP-7-
 Dựng cây danh mục 2 cấp (02c lô A-SHOP) và 2 kỳ khuyến mãi Hot deal (02c lô C-SHOP, phương án B điều phối duyệt):
 - Tươi sống (thứ tự 1, có mô tả mục) › Combo (1), Cá (2), Hải sản (3)
 - Cấp đông (thứ tự 2): CA-HOI-NU
-- Ngâm tương (thứ tự 3): rỗng ở lô A/C (CR-2-AC5; lô D thêm hũ mẫu)
-- Nhóm cũ (Tôm, Mực và bạch tuộc, Ghẹ): để rỗng cho ca link cũ `/shop/?group=tom` (CR-2-AC6).
+- Ngâm tương (thứ tự 3, có mô tả mục CR-11-AC2): HU-CA-HOI (Sắp có, đơn vị hũ) và HU-GHE-NGAM (Đang bán, 195.000 đ/hũ), cùng 2 món thành phẩm SIMPLE không có giá niêm yết (ẩn trên Shop, CR-10-AC5).
+- Nhóm cũ (Tôm, Mực và bạch tuộc, Ghẹ): để rỗng cho ca link cũ `/shop/?group=tom` (CR-2-AC6) và ẩn nhóm rỗng (CR-2-AC5).
 - Kỳ khuyến mãi Hot deal:
   + `GHE-XANH`: giá niêm yết 310.000 giữ nguyên ≥ 7 ngày, khuyến mãi 248.000 (−20%, có giá gạch).
   + `TOM-SU-1`: đổi giá niêm yết 4 ngày trước (400.000 → 420.000), khuyến mãi 357.000 (không giá gạch, CR-7-AC4; hết hàng nên xếp cuối, CR-7-AC11).
@@ -51,7 +51,12 @@ fresh_group = upsert_group(
     description="Hải sản tươi, chưa cấp đông, giữ lạnh từ lúc về vựa tới khi giao.",
 )
 frozen_group = upsert_group("Cấp đông", parent=None, sort_order=2, description="")
-marinated_group = upsert_group("Ngâm tương", parent=None, sort_order=3, description="")
+marinated_group = upsert_group(
+    "Ngâm tương",
+    parent=None,
+    sort_order=3,
+    description="Các món ngâm tương do Cá Về tự làm sẽ mở bán sớm. Hiện chưa nhận đặt.",
+)
 
 combo_group = upsert_group("Combo", parent=fresh_group, sort_order=1, description="")
 fish_group = upsert_group("Cá", parent=fresh_group, sort_order=2, description="")
@@ -227,5 +232,154 @@ def ensure_seed_promotion(target_item, *, sale_price, end_days_ahead):
 
 ensure_seed_promotion(crab_item, sale_price="248000", end_days_ahead=2)
 ensure_seed_promotion(shrimp_item, sale_price="357000", end_days_ahead=1)
+
+# ---- Lô D-SHOP (CR-10, CR-11): thành phẩm SIMPLE không giá niêm yết + hũ "Sắp có" (HU-CA-HOI) + hũ đang bán (HU-GHE-NGAM) ----
+item_fields = {f.name for f in Item._meta.get_fields()}
+
+
+def upsert_marinated_component(code, name):
+    comp, _ = Item.objects.get_or_create(
+        code=code,
+        defaults=dict(
+            name=name,
+            item_group=marinated_group,
+            item_type=Item.ItemType.SIMPLE,
+            shelf_life_in_days=7,
+            is_active=True,
+        ),
+    )
+    comp.name = name
+    comp.item_group = marinated_group
+    comp.item_type = Item.ItemType.SIMPLE
+    comp.is_active = True
+    if "sale_status" in item_fields:
+        comp.sale_status = Item.SaleStatus.ON_SALE
+    if "display_unit" in item_fields:
+        comp.display_unit = ""
+    comp.save()
+    # CR-10-AC5: thành phẩm SIMPLE không có giá niêm yết -> không hiện riêng trên Shop.
+    ItemPrice.objects.filter(item=comp).delete()
+    return comp
+
+
+salmon_comp = upsert_marinated_component("CA-HOI-NGAM-TP", "Cá hồi ngâm tương thành phẩm")
+crab_comp = upsert_marinated_component("GHE-NGAM-TP", "Ghẹ ngâm tương thành phẩm")
+
+sample_batch = Batch.objects.filter(status=Batch.Status.SELLING).first() or Batch.objects.first()
+if sample_batch is not None:
+    Batch.objects.update_or_create(
+        batch_id="LO-GHE-NGAM-01",
+        defaults=dict(
+            item=crab_comp,
+            supplier=sample_batch.supplier,
+            warehouse=sample_batch.warehouse,
+            received_date=today - timedelta(days=1),
+            expiry_date=today + timedelta(days=7),
+            qty_received=D("12"),
+            qty_available=D("12"),
+            qty_reserved=D("0"),
+            purchase_rate=D("120000"),
+            landed_unit_cost=D("125000"),
+            status=Batch.Status.SELLING,
+        ),
+    )
+
+
+def upsert_jar_bundle(
+    code,
+    name,
+    component,
+    *,
+    sale_status,
+    price_rate=None,
+    self_declaration_no="",
+    self_declaration_date=None,
+    short_note="",
+    spec="",
+    storage="",
+    origin="",
+    description="",
+):
+    jar, _ = Item.objects.get_or_create(
+        code=code,
+        defaults=dict(
+            name=name,
+            item_group=marinated_group,
+            item_type=Item.ItemType.BUNDLE,
+            shelf_life_in_days=7,
+            is_active=True,
+        ),
+    )
+    jar.name = name
+    jar.item_group = marinated_group
+    jar.item_type = Item.ItemType.BUNDLE
+    jar.is_active = True
+    jar.short_note = short_note
+    jar.spec = spec
+    jar.storage = storage
+    jar.origin = origin
+    jar.description = description
+    if "display_unit" in item_fields:
+        jar.display_unit = "hũ"
+    if "sale_status" in item_fields:
+        jar.sale_status = sale_status
+    if "self_declaration_no" in item_fields:
+        jar.self_declaration_no = self_declaration_no
+    if "self_declaration_date" in item_fields:
+        jar.self_declaration_date = self_declaration_date
+    jar.save()
+    BundleLine.objects.update_or_create(
+        bundle=jar,
+        component=component,
+        defaults={"qty_per_bundle": D("0.5")},
+    )
+    if price_rate is None:
+        ItemPrice.objects.filter(item=jar).delete()
+    else:
+        existing_jar_prices = list(ItemPrice.objects.filter(price_list=price_list, item=jar).order_by("valid_from", "id"))
+        if not existing_jar_prices:
+            ItemPrice.objects.create(
+                price_list=price_list,
+                item=jar,
+                rate=D(price_rate),
+                valid_from=today - timedelta(days=30),
+                valid_upto=None,
+            )
+        else:
+            p0 = existing_jar_prices[0]
+            p0.rate = D(price_rate)
+            p0.valid_from = today - timedelta(days=30)
+            p0.valid_upto = None
+            p0.save()
+    return jar
+
+
+upsert_jar_bundle(
+    "HU-CA-HOI",
+    "Hũ cá hồi ngâm tương 500 g",
+    salmon_comp,
+    sale_status=Item.SaleStatus.COMING_SOON,
+    price_rate=None,
+    short_note="Hũ thuỷ tinh 500 g",
+    spec="Hũ 500 g",
+    storage="Giữ ngăn mát tủ lạnh",
+    origin="Chế biến tại bếp Cá Về",
+    description="Cá hồi cắt lát ngâm nước tương nấu chín để nguội.",
+)
+
+upsert_jar_bundle(
+    "HU-GHE-NGAM",
+    "Hũ ghẹ ngâm tương 500 g",
+    crab_comp,
+    sale_status=Item.SaleStatus.ON_SALE,
+    price_rate="195000",
+    self_declaration_no="01/CAVE/2026",
+    self_declaration_date=today - timedelta(days=10),
+    short_note="Hũ thuỷ tinh 500 g",
+    spec="Hũ 500 g",
+    storage="Giữ ngăn mát tủ lạnh, dùng trong 5 ngày",
+    origin="Ghẹ xanh Phan Thiết, chế biến tại bếp Cá Về",
+    description="Ghẹ xanh sơ chế kỹ, ngâm nước tương nấu chín để nguội.",
+)
 
 print("shop_seed ok:", {i.code: i.item_group.slug for i in Item.objects.filter(is_active=True)})

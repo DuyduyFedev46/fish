@@ -4,7 +4,8 @@ import { cx } from "../ui/cx";
 import s from "./PriceTag.module.css";
 
 export interface PriceTagProps {
-  amount: Money;
+  /** Chuỗi số nguyên đồng; `null` hoặc rỗng khi món "Sắp có" chưa mở bán (CR-11). */
+  amount: Money | null;
   /** null: không hiện đơn vị. */
   unit?: SaleUnit | null;
   size?: "card" | "rail" | "detail" | "meta" | "total" | "line" | "suggest";
@@ -45,6 +46,16 @@ export default function PriceTag({
   hotDealBadge = false,
 }: PriceTagProps) {
   const effective = tone ?? DEFAULT_TONE[size];
+  if (amount === null || amount === "") {
+    if (size === "suggest") {
+      return (
+        <span className={cx(s.price, s.suggest, s.muted)}>
+          <span className={s.unit}>Sắp có</span>
+        </span>
+      );
+    }
+    return null;
+  }
   const prevFormatted = previousAmount ? formatPriceVnd(previousAmount) : null;
   const hasPrev = Boolean(prevFormatted && prevFormatted !== "—");
 

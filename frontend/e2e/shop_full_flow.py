@@ -74,9 +74,13 @@ def journey(browser, width):
     goto(page, "/")
     body = page.inner_text("body")
     R.ok(f"[{tag}] trang chủ: có thẻ hàng, giá dạng 1.234đ, không số kg tồn", "Cá thu" in body and not money_ok(body)
-         and not re.search(r"còn\s*[\d.,]+\s*(kg|combo)", body, re.I), body[:200])
+         and not re.search(r"còn\s*[\d.,]+\s*(kg|combo|hũ)", body, re.I), body[:200])
     home_tiles = [el.inner_text().splitlines()[0].strip() for el in page.locator("nav[aria-label='Danh mục'] a:visible").all()]
-    expected_home_tiles = ["Hot deal", "Tươi sống", "Cấp đông"] if width < 768 else ["Hot deal", "Tươi sống", "Cấp đông", "Tất cả"]
+    expected_home_tiles = (
+        ["Hot deal", "Tươi sống", "Cấp đông", "Ngâm tương"]
+        if width < 768
+        else ["Hot deal", "Tươi sống", "Cấp đông", "Ngâm tương", "Tất cả"]
+    )
     hot_deal_intro = "Hot deal hôm nay: món đang giảm giá, giá áp dụng tới giờ ghi trên từng món. Số lượng có hạn."
     R.ok(
         f"[{tag}] CR-2-AC1/CR-4-AC5/CR-7-AC1 trang chủ: ô Hot deal đứng đầu, rồi mục cấp 1 đúng thứ tự sort_order, có câu đầu mục Hot deal",
@@ -86,15 +90,15 @@ def journey(browser, width):
     R.ok(f"[{tag}] trang chủ: không cuộn ngang", no_hscroll(page, width))
     snap(page, "01-home", width, SUB)
 
-    # 2. Danh mục + Hot deal + cây nhóm 2 cấp (CR-2, CR-4, CR-7)
+    # 2. Danh mục + Hot deal + cây nhóm 2 cấp (CR-2, CR-4, CR-7, CR-10, CR-11)
     goto(page, "/shop/")
-    R.ok(f"[{tag}] danh mục: 8 món, 3 mức tồn đủ cả ba (Còn hàng/Sắp hết/Hết hàng)",
-         all(s in page.inner_text("body") for s in ("Sắp hết", "Hết hàng"))
+    R.ok(f"[{tag}] danh mục: 10 món (gồm hũ đang bán & Sắp có), đủ các nhãn tồn + Sắp có",
+         all(s in page.inner_text("body") for s in ("Sắp hết", "Hết hàng", "Sắp có"))
          and page.get_by_role("button", name=re.compile(r"^Thêm (0,5|1)\s*kg")).count() >= 3)
     top_chips = [el.inner_text().strip() for el in page.locator("nav[aria-label='Danh mục'] a:visible").all()]
     R.ok(
-        f"[{tag}] CR-2-AC1/CR-7-AC1 /shop/: dải mục cấp 1 đúng thứ tự ['Tất cả', 'Hot deal', 'Tươi sống', 'Cấp đông']",
-        top_chips == ["Tất cả", "Hot deal", "Tươi sống", "Cấp đông"],
+        f"[{tag}] CR-2-AC1/CR-7-AC1 /shop/: dải mục cấp 1 đúng thứ tự ['Tất cả', 'Hot deal', 'Tươi sống', 'Cấp đông', 'Ngâm tương']",
+        top_chips == ["Tất cả", "Hot deal", "Tươi sống", "Cấp đông", "Ngâm tương"],
         top_chips,
     )
 
@@ -192,15 +196,18 @@ def journey(browser, width):
     )
     snap(page, "02-category-filter", width, SUB)
 
-    # CR-4-AC1 & AC2: bấm chip "Combo" ra /shop/?group=combo; mở link cũ /shop/?type=combo tự chuyển về /shop/?group=combo
+    # CR-4-AC1, AC2 & CR-10-AC7: bấm chip "Combo" ra /shop/?group=combo (không lọt hũ Ngâm tương); link cũ /shop/?type=combo tự chuyển về /shop/?group=combo
     page.locator("nav[aria-label='Mục con Tươi sống']").get_by_role("link", name="Combo", exact=True).click()
     page.wait_for_url(re.compile(r"/shop/\?group=combo"))
     page.wait_for_timeout(400)
+    combo_main = page.inner_text("main")
     R.ok(
-        f"[{tag}] CR-4-AC1 bấm chip Combo: URL /shop/?group=combo, đúng 2 combo",
-        "Combo bếp nhà" in page.inner_text("main")
-        and "Combo tôm mực" in page.inner_text("main")
-        and "Cá thu" not in page.inner_text("main"),
+        f"[{tag}] CR-4-AC1/CR-10-AC7 bấm chip Combo: URL /shop/?group=combo, đúng 2 combo, không có hũ ngâm tương",
+        "Combo bếp nhà" in combo_main
+        and "Combo tôm mực" in combo_main
+        and "Hũ ghẹ ngâm tương" not in combo_main
+        and "Hũ cá hồi ngâm tương" not in combo_main
+        and "Cá thu" not in combo_main,
         page.url,
     )
     goto(page, "/shop/?type=combo")
@@ -216,10 +223,79 @@ def journey(browser, width):
     empty_suggestions = [el.inner_text().strip() for el in page.locator("ul[aria-label='Nhóm hàng gợi ý'] a").all()]
     R.ok(
         f"[{tag}] CR-2-AC6 link nhóm cũ rỗng (/shop/?group=tom): trang trống gợi ý Hot deal + mục cấp 1 và Liên hệ, không lỗi trang",
-        empty_suggestions == ["Hot deal", "Tươi sống", "Cấp đông"] and "Liên hệ" in page.inner_text("main") and no_hscroll(page, width),
+        empty_suggestions == ["Hot deal", "Tươi sống", "Cấp đông", "Ngâm tương"]
+        and "Liên hệ" in page.inner_text("main")
+        and no_hscroll(page, width),
         (empty_suggestions, page.inner_text("main")[:200]),
     )
     snap(page, "02b-empty-old-group", width, SUB)
+
+    # CR-10-AC2, CR-10-AC5, CR-11-AC2, CR-11-AC8: mục Ngâm tương, trang chi tiết món "Sắp có" và trang chi tiết hũ đang bán
+    goto(page, "/shop/?group=ngam-tuong")
+    marinated_main = page.inner_text("main")
+    marinated_cards = page.locator("ul[aria-label='Danh sách sản phẩm'] > li").all_inner_texts()
+    soon_card_el = page.locator("ul[aria-label='Danh sách sản phẩm'] > li", has_text="Hũ cá hồi ngâm tương 500 g")
+    soon_card_txt = soon_card_el.inner_text() if soon_card_el.count() else ""
+    jar_card_el = page.locator("ul[aria-label='Danh sách sản phẩm'] > li", has_text="Hũ ghẹ ngâm tương 500 g")
+    jar_card_txt = jar_card_el.inner_text() if jar_card_el.count() else ""
+    R.ok(
+        f"[{tag}] CR-10-AC2/AC5 & CR-11-AC2 mục Ngâm tương: có mô tả mục, đúng 2 món hũ (ẩn thành phẩm SIMPLE không giá), hũ đang bán hiện 195.000đ/hũ & 'Thêm 1 hũ', hũ Sắp có không giá & không nút",
+        "Các món ngâm tương do Cá Về tự làm sẽ mở bán sớm. Hiện chưa nhận đặt." in marinated_main
+        and len(marinated_cards) == 2
+        and "Cá hồi ngâm tương thành phẩm" not in marinated_main
+        and "Ghẹ ngâm tương thành phẩm" not in marinated_main
+        and "195.000đ" in jar_card_txt
+        and "/ hũ" in jar_card_txt
+        and "Thêm 1 hũ" in jar_card_txt
+        and "Combo" not in jar_card_txt
+        and "Sắp có" in soon_card_txt
+        and "/ hũ" not in soon_card_txt
+        and not re.search(r"\d[\d.]*\s*đ", soon_card_txt)
+        and soon_card_el.locator("button").count() == 0
+        and "Liên hệ" not in soon_card_txt
+        and "Hết hàng" not in soon_card_txt
+        and no_hscroll(page, width),
+        (marinated_cards, soon_card_txt, jar_card_txt),
+    )
+    snap(page, "02c-marinated-group", width, SUB)
+
+    goto(page, "/shop/item/?code=HU-CA-HOI")
+    soon_detail = page.inner_text("main")
+    banned_soon_words = ("an toàn", "sạch", "đạt chuẩn", "đã kiểm nghiệm", "Báo tôi khi có hàng")
+    R.ok(
+        f"[{tag}] CR-11-AC2/AC8 trang món HU-CA-HOI (Sắp có): hiện 'Sắp có', không giá, không nút giỏ/Chọn mua/Liên hệ, không chọn số lượng, không ô thu SĐT, không câu chữ cấm",
+        "Hũ cá hồi ngâm tương 500 g" in soon_detail
+        and "Sắp có" in soon_detail
+        and "Món này sắp mở bán, hiện chưa nhận đặt." in soon_detail
+        and "Đơn vị bán" in soon_detail
+        and "Hũ" in soon_detail
+        and not re.search(r"\d[\d.]*\s*đ", soon_detail)
+        and "/ hũ" not in soon_detail
+        and page.get_by_role("button", name="Thêm vào giỏ").count() == 0
+        and page.get_by_role("button", name="Chọn mua").count() == 0
+        and page.locator("[data-qty-plus], [data-qty-minus]").count() == 0
+        and page.locator("main input[type=tel], main input[type=email]").count() == 0
+        and all(w.lower() not in soon_detail.lower() for w in banned_soon_words)
+        and no_hscroll(page, width),
+        soon_detail[:360],
+    )
+    snap(page, "02d-coming-soon-detail", width, SUB)
+
+    goto(page, "/shop/item/?code=HU-GHE-NGAM")
+    jar_detail = page.inner_text("main")
+    R.ok(
+        f"[{tag}] CR-10-AC2 trang món HU-GHE-NGAM (hũ đang bán): hiện 195.000đ / hũ, 'Số hũ', 'Tối thiểu 1 hũ', Đơn vị bán 'Hũ', không gọi là combo",
+        "195.000đ" in jar_detail
+        and "/ hũ" in jar_detail
+        and "Số hũ" in jar_detail
+        and "Tối thiểu 1 hũ" in jar_detail
+        and "Đơn vị bán" in jar_detail
+        and "Hũ" in jar_detail
+        and "Trong combo có" not in jar_detail
+        and no_hscroll(page, width),
+        jar_detail[:360],
+    )
+    snap(page, "02e-jar-on-sale-detail", width, SUB)
 
     # 3. Tìm kiếm (không dấu) → gợi ý → xem tất cả
     goto(page, "/")
@@ -733,13 +809,15 @@ def error_branches(browser):
         it["discount_percent"] = None
         it["hot_deal_rank"] = None
         it["promotion_ends_at"] = None
+    cat_combo_edge["groups"] = [g for g in cat_combo_edge["groups"] if g["slug"] not in ("ngam-tuong", "xyz")]
+    cat_combo_edge["items"] = [i for i in cat_combo_edge["items"] if i["group"]["slug"] not in ("ngam-tuong", "xyz")]
     cat_combo_edge["groups"].extend(
         [
             {"slug": "ngam-tuong", "name": "Ngâm tương", "parent_slug": None, "sort_order": 3, "description": "", "item_count": 1},
             {"slug": "xyz", "name": "Nhóm thử lạ", "parent_slug": None, "sort_order": 4, "description": "", "item_count": 1},
         ]
     )
-    sample_template = cat_combo_edge["items"][0]
+    sample_template = next(i for i in cat_combo_edge["items"] if i["price"] is not None)
     cat_combo_edge["items"].extend(
         [
             {
@@ -747,8 +825,9 @@ def error_branches(browser):
                 "item_code": "HU-NGAM-MAU",
                 "name": "Hũ cá hồi ngâm tương mẫu",
                 "item_type": "BUNDLE",
-                "unit": "combo",
+                "unit": "hũ",
                 "price": "180000",
+                "availability": "available",
                 "stock_level": "in",
                 "min_qty": "1",
                 "qty_step": "1",
@@ -762,6 +841,7 @@ def error_branches(browser):
                 "item_type": "BUNDLE",
                 "unit": "combo",
                 "price": "350000",
+                "availability": "available",
                 "stock_level": "in",
                 "min_qty": "1",
                 "qty_step": "1",
@@ -775,6 +855,7 @@ def error_branches(browser):
                 "item_type": "SIMPLE",
                 "unit": "kg",
                 "price": "120000",
+                "availability": "available",
                 "stock_level": "in",
                 "min_qty": "0.5",
                 "qty_step": "0.5",
@@ -1127,6 +1208,112 @@ def promotion_checkout_and_discount_cap(browser):
         end_mackerel_promos()
 
 
+def jar_unit_and_coming_soon_flows(browser):
+    """CR-10-AC2 (giỏ, đặt hàng, đơn, tra cứu hiện '2 hũ') và CR-11-AC3/AC4/AC5 (giỏ cũ còn món Sắp có + server chặn)."""
+    # 1. Server chặn gọi thẳng tạo đơn & kiểm mã với món Sắp có (CR-11-AC3, CR-11-AC4)
+    before_soon = order_count("0900000090")
+    st_soon, body_soon = create_order_api([("HU-CA-HOI", "1")], phone="0900000090")
+    soon_lines = body_soon.get("lines", []) if isinstance(body_soon, dict) else []
+    R.ok(
+        "[API] CR-11-AC3 gọi thẳng POST /api/shop/orders/ có HU-CA-HOI (Sắp có): 400 OUT_OF_STOCK, stock_level='out', không tạo đơn",
+        st_soon == 400
+        and isinstance(body_soon, dict)
+        and body_soon.get("code") == "OUT_OF_STOCK"
+        and any(row.get("item_code") == "HU-CA-HOI" and row.get("stock_level") == "out" for row in soon_lines)
+        and order_count("0900000090") == before_soon,
+        (st_soon, body_soon),
+    )
+    st_v_soon, body_v_soon = api(
+        "POST",
+        "/api/shop/vouchers/check/",
+        {"code": V_MAIN, "items": [{"item_code": "HU-CA-HOI", "qty": "1"}]},
+    )
+    R.ok(
+        "[API] CR-11-AC4 gọi thẳng POST /api/shop/vouchers/check/ có HU-CA-HOI (Sắp có): từ chối 400 hoặc không tính tiền món đó",
+        st_v_soon == 400 or (st_v_soon == 200 and isinstance(body_v_soon, dict) and body_v_soon.get("subtotal") == "0"),
+        (st_v_soon, body_v_soon),
+    )
+
+    # 2. Giỏ cũ còn món nay chuyển Sắp có (CR-11-AC5) + đặt đơn 2 hũ đang bán (CR-10-AC2) ở 360 và 1280
+    for idx_jar, width_jar in enumerate((360, 1280)):
+        ctx, page, watch = fresh_context(browser, width_jar)
+        page.goto(SHOP + "/shop/orders/")
+        page.wait_for_load_state("networkidle")
+        page.evaluate(
+            "(l)=>localStorage.setItem('cangcaloc_cart_v1', JSON.stringify(l))",
+            [
+                {"item_code": "HU-CA-HOI", "name": "Hũ cá hồi ngâm tương 500 g", "unit": "hũ", "price": "180000", "qty": 2},
+                {"item_code": "HU-GHE-NGAM", "name": "Hũ ghẹ ngâm tương 500 g", "unit": "hũ", "price": "195000", "qty": 2},
+            ],
+        )
+        # Mở thẳng /shop/checkout/ khi giỏ còn món Sắp có -> tự quay về /shop/cart/
+        goto(page, "/shop/checkout/", 900)
+        page.wait_for_url(re.compile(r"/shop/cart/"), timeout=10000)
+        page.wait_for_selector("text=Tóm tắt đơn", timeout=10000)
+        page.wait_for_timeout(400)
+        cart_txt = page.inner_text("main")
+        soon_line_el = page.locator("ul[aria-label='Các món trong giỏ'] > li", has_text="Hũ cá hồi ngâm tương 500 g")
+        soon_line_txt = soon_line_el.inner_text() if soon_line_el.count() else ""
+        R.ok(
+            f"[{width_jar}] CR-11-AC5 giỏ cũ còn món Sắp có: hiện 'Sắp có, chưa nhận đặt', không hiện giá dòng đó, không tính vào tạm tính (390.000đ cho 2 hũ đang bán), không cuộn ngang",
+            "Sắp có, chưa nhận đặt" in soon_line_txt
+            and "2 hũ · không tính vào tổng" in soon_line_txt
+            and "180.000đ" not in soon_line_txt
+            and "195.000đ" in cart_txt
+            and "/ hũ" in cart_txt
+            and "2 hũ" in cart_txt
+            and "390.000đ" in cart_txt
+            and "Bỏ món chưa nhận đặt để đặt hàng." in cart_txt
+            and no_hscroll(page, width_jar),
+            (soon_line_txt, cart_txt[:360]),
+        )
+        snap(page, "42-cr11-cart-coming-soon", width_jar, SUB)
+        # Bấm Tiếp tục khi chưa bỏ món Sắp có -> chặn lại ở giỏ
+        page.get_by_role("button", name=re.compile("^Tiếp tục")).click()
+        page.wait_for_timeout(350)
+        R.ok(f"[{width_jar}] CR-11-AC5 còn món Sắp có bấm Tiếp tục -> giữ ở /shop/cart/", "/shop/cart/" in page.url, page.url)
+
+        # Bỏ món Sắp có rồi sang đặt hàng với 2 hũ HU-GHE-NGAM
+        page.locator("[data-line-remove='HU-CA-HOI']").click()
+        page.wait_for_timeout(400)
+        page.get_by_role("button", name=re.compile("^Tiếp tục")).click()
+        page.wait_for_url(re.compile(r"/shop/checkout/"))
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(400)
+        checkout_jar_txt = page.inner_text("main")
+        R.ok(
+            f"[{width_jar}] CR-10-AC2 màn đặt hàng hiện đúng '2 hũ' và tổng '390.000đ'",
+            "2 hũ" in checkout_jar_txt and "390.000đ" in checkout_jar_txt and no_hscroll(page, width_jar),
+            checkout_jar_txt[:320],
+        )
+        if idx_jar == 0:
+            phone_jar = "0900000091"
+            fill_checkout(page, phone=phone_jar)
+            page.get_by_role("button", name="Đặt hàng").click()
+            page.wait_for_url(re.compile(r"sepay"), timeout=15000)
+            m_jar = code_from_gateway_post(__import__("urllib.parse").parse.unquote_plus(page.gateway_posts[0][1] or ""))
+            code_jar = m_jar.group(1)
+            pay_order(code_jar, 390000, "E2E-JAR-" + code_jar)
+            goto(page, f"/shop/orders/?code={code_jar}", 900)
+            order_jar_txt = page.inner_text("main")
+            R.ok(
+                "[360] CR-10-AC2 trang đơn sau thanh toán hiện đúng '2 hũ' và '390.000đ', không lộ PII",
+                "2 hũ" in order_jar_txt and "390.000đ" in order_jar_txt and not contains_pii(order_jar_txt),
+                order_jar_txt[:320],
+            )
+            snap(page, "43-cr10-order-jar-unit", 360, SUB)
+            _, lk_jar = lookup_api(code_jar, phone_jar)
+            R.ok(
+                "[API] CR-10-AC2 API tra đơn trả dòng đơn với unit='hũ', qty='2', amount='390000'",
+                any(
+                    ln.get("item_code") == "HU-GHE-NGAM" and ln.get("unit") == "hũ" and ln.get("amount") == "390000"
+                    for ln in (lk_jar.get("lines") or [])
+                ),
+                lk_jar.get("lines"),
+            )
+        ctx.close()
+
+
 def main():
     create_voucher(V_MAIN)
     with sync_playwright() as p:
@@ -1140,6 +1327,7 @@ def main():
         lookup_from_other_session(browser, code1280, 1280)
         error_branches(browser)
         promotion_checkout_and_discount_cap(browser)
+        jar_unit_and_coming_soon_flows(browser)
         browser.close()
     R.finish()
 

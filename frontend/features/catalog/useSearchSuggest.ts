@@ -6,7 +6,7 @@ import { foldVietnamese } from "@/lib/text";
 import type { CatalogItem } from "@/lib/types";
 import type { SuggestItem } from "@/components/search/SearchSuggest";
 import { groupIconOf } from "./groupIcon";
-import { rankItems } from "./catalogView";
+import { isComingSoon, rankItems } from "./catalogView";
 import { addRecent, parseRecent } from "./recentSearches";
 
 const RECENT_KEY = "shop_recent_searches_v1";
@@ -49,17 +49,20 @@ export function useSearchSuggest(options?: { lazy?: boolean }) {
     if (q.length < 2) return [];
     return rankItems(items.filter((i) => foldVietnamese(i.name).includes(q)))
       .slice(0, 5)
-      .map((i) => ({
-        itemCode: i.item_code,
-        name: i.name,
-        price: i.price,
-        compareAtPrice: i.compare_at_price ?? null,
-        discountPercent: i.discount_percent ?? null,
-        isHotDeal: Boolean(i.is_hot_deal),
-        unit: i.unit,
-        group: groupIconOf(i.group.slug, i.item_type),
-        image: i.image,
-      }));
+      .map((i) => {
+        const comingSoon = isComingSoon(i);
+        return {
+          itemCode: i.item_code,
+          name: i.name,
+          price: comingSoon || i.price === null ? "" : i.price,
+          compareAtPrice: comingSoon ? null : (i.compare_at_price ?? null),
+          discountPercent: comingSoon ? null : (i.discount_percent ?? null),
+          isHotDeal: !comingSoon && Boolean(i.is_hot_deal),
+          unit: i.unit,
+          group: groupIconOf(i.group.slug, i.item_type),
+          image: i.image,
+        };
+      });
   }, [items, query]);
 
   const remember = useCallback((q: string) => {

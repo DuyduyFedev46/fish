@@ -93,5 +93,22 @@ eq("qtyToApiString combo 3", () => mod.qtyToApiString(3), "3");
 eq("formatQty 1,5", () => mod.formatQty(1.5), "1,5");
 eq("formatQty 2", () => mod.formatQty(2), "2");
 
+// --- CR-10 (BR-DM-43, 02b §6.1): đơn vị hiển thị "hũ" và mọi đơn vị khác "kg" đếm số nguyên từ 1 ---
+const jarExplicit = mod.parseQtyRule("1", "1", "hũ");
+const jarFallback = mod.parseQtyRule(undefined, undefined, "hũ");
+eq("CR-10 parseQtyRule hũ (tường minh 1/1)", jarExplicit, { minQty: 1, step: 1 });
+eq("CR-10 parseQtyRule hũ thiếu min/step -> mặc định số nguyên (1/1)", jarFallback, { minQty: 1, step: 1 });
+eq("CR-10 parseQtyRule đơn vị khác kg ('hộp') thiếu -> mặc định số nguyên (1/1)", mod.parseQtyRule("", "", "hộp"), { minQty: 1, step: 1 });
+eq("CR-10 parseQtyRule hũ dữ liệu rác -> mặc định số nguyên (1/1)", mod.parseQtyRule("abc", "-1", "hũ"), { minQty: 1, step: 1 });
+eq("CR-10 parseQtyRule 'Kg' hoa thường vẫn mặc định 0,5/0,5", mod.parseQtyRule(undefined, undefined, "Kg"), { minQty: 0.5, step: 0.5 });
+for (const q of [1, 2, 3])
+  eq(`CR-10-AC3 isValidQty hũ ${q} hợp lệ`, () => mod.isValidQty(q, jarFallback), true);
+for (const q of [0, 0.5, 1.5, 2.5, -1, NaN])
+  eq(`CR-10-AC3 isValidQty hũ ${q} không hợp lệ`, () => mod.isValidQty(q, jarFallback), false);
+eq("CR-10 stepUp hũ 1 -> 2", () => mod.stepUp(1, jarFallback), 2);
+eq("CR-10 stepDown hũ 2 -> 1", () => mod.stepDown(2, jarFallback), 1);
+eq("CR-10 stepDown hũ 1 -> null (hỏi bỏ món)", () => mod.stepDown(1, jarFallback), null);
+eq("CR-10 snapUp hũ 1,5 -> 2", () => mod.snapUp(1.5, jarFallback), 2);
+
 console.log(`\ntest-quantity: ${n - fail}/${n} đạt, ${fail} sai (${target.replace(root + "/", "")})`);
 process.exit(fail ? 1 : 0);
