@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { enrichMockOrderDetail, mockOrderDetailApi } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as ordersApi from "./api";
+import { mockOrderDetailApi } from "./mock";
 import {
   BLOCKED_CANCEL_BOOKED,
   BLOCKED_CANCEL_DELIVERING,
   confirmPaymentToast,
   customerLinkHref,
   effectiveOrderStatus,
+  enrichMockOrderDetail,
   hasOrderPromotionLines,
   holdInfo,
   orderActionPlan,
@@ -358,5 +360,62 @@ describe("orderLinePricing & đơn vị dòng đơn (CR-8-AC9, CR-10-AC2, BR-DM-
     });
     expect(preserved.lines[0].list_unit_price).toBe("180000");
     expect(preserved.lines[0].unit).toBe("hũ");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("orders/api.ts không xuất hằng mock ở cấp module và getOrder gọi fetch thật khi tắt mock", async () => {
+    expect("mockOrderDetailApi" in ordersApi).toBe(false);
+    expect("enrichMockOrderDetail" in ordersApi).toBe(false);
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        calledUrls.push(String(input));
+        return new Response(
+          JSON.stringify({
+            id: 105,
+            code: "SO261221-ABCDEF",
+            status: "BOOKED",
+            status_label: "Giữ chỗ",
+            total_amount: "300000",
+            created_at: "2026-12-21T08:00:00+07:00",
+            reserved_until: null,
+            customer: { name: "Chị Giả Lập", phone: "0900000000", address: "1 Đường Mẫu" },
+            customer_hidden_reason: null,
+            cancel_note: "",
+            lines: [
+              {
+                no: 1,
+                item_code: "CA-THU",
+                item_name: "Cá thu cắt khúc",
+                qty_kg: "2.000",
+                unit_price: "150000",
+                list_unit_price: "200000",
+                unit: "kg",
+                discount: "0",
+                line_total: "300000",
+              },
+            ],
+            allocations: [],
+            invoice: null,
+            payments: [],
+            delivery: null,
+            refunds: [],
+            available_actions: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    const detail = await ordersApi.getOrder(105);
+    expect(calledUrls).toHaveLength(1);
+    expect(calledUrls[0]).toContain("/api/sales/orders/105/");
+    expect(detail.lines[0].list_unit_price).toBe("200000");
+    expect(orderLinePricing(detail.lines[0]).promotionLabel).toBe("Khuyến mãi −50.000 đ/kg");
   });
 });

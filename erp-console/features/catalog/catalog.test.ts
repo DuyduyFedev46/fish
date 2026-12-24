@@ -556,7 +556,7 @@ describe("CR-1 & CR-3: cây danh mục Shop 2 cấp, thứ tự, mô tả và c�
         "Tươi sống",
         "Combo",
         "Cá",
-        "Hải sản",
+        "Hải sản (mẫu)",
       ]);
       expect(freshIndex).toBeLessThan(frozenIndex);
       expect(frozenIndex).toBeLessThan(marinatedIndex);

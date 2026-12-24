@@ -1977,3 +1977,119 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
 - **Việc còn lại cho lô sau:**
   - **Lô E3:** đổi `DEFAULT_BANNER_TITLE` tại `frontend/features/home/components/HomeScreen.tsx:38` sang `"Cá Về: hải sản tươi và cấp đông theo lô"` và cập nhật 4 dòng kiểm E2E tại `frontend/e2e/shop_general_rules.py:747, 759, 760, 772` như ghi ở Mục 2 trên.
   - **Lô F (`CR-12-AC4`, `CR-13`):** mở màn **ERP → Nội dung** trên staging (rồi production sau khi Duy duyệt) sửa tay và bấm **Đăng bản sửa** cho các bài/trang/chuyên mục đã có theo bảng `06-marketing.md`; **không** chạy `load_shop_content --overwrite` trên staging hay production.
+
+## Sửa lọt mock ERP — Loại bỏ hoàn toàn dữ liệu mẫu khỏi bản build thật (`CR-1`, `CR-8-AC9`)
+
+> Vai: `fe-dev` (Gemini 4 Carbon) · Ngày: 2026-12-24 · Phạm vi: sửa gấp lỗi `check-no-mock.mjs` báo đỏ 45 chỗ trên bản build thật `NEXT_PUBLIC_USE_MOCK=0` (sau lô `C-ERP` và `A-ERP`).
+
+### 1. Nguyên nhân gốc & các tệp đã sửa
+
+1. **44/45 chỗ lọt trong một chunk chung (`orders/mock.ts` 23 + `auth/mock.ts` 18 + `deliveries/mock.ts` 2 chuỗi trùng seed `orders/mock.ts` + `shared/lib/orderLink.mock.ts` 1):**
+   - **Nguyên nhân:** `erp-console/features/orders/api.ts` khai báo `export const mockOrderDetailApi` ở cấp module gọi trực tiếp `mockOrdersApi` ngoài biểu thức `process.env.NEXT_PUBLIC_USE_MOCK === "1" ? … : undefined`, khiến bundler giữ lại toàn bộ `./mock` và các module mock liên đới (`auth/mock.ts`, `shared/lib/orderLink.mock.ts`) trong bản build thật.
+   - **Cách sửa:**
+     - `erp-console/features/orders/orderDetailModel.ts`: chuyển hàm thuần `enrichMockOrderDetail(detail: OrderDetail): OrderDetailView` (cùng 3 hằng ID đơn mẫu) sang mô hình thuần, không phụ thuộc `./mock` hay tầng HTTP.
+     - `erp-console/features/orders/mock.ts`: đặt `export const mockOrderDetailApi: MockHandler` tại đây (gọi `mockOrdersApi` và `enrichMockOrderDetail`).
+     - `erp-console/features/orders/api.ts`: xoá mọi hằng/hàm mock ở cấp module; `getOrder` chỉ tham chiếu `mockOrderDetailApi` bên trong biểu thức `process.env.NEXT_PUBLIC_USE_MOCK === "1" ? mockOrderDetailApi : undefined` tại chỗ gọi theo đúng mẫu các module khác. Bản build thật loại bỏ hẳn chunk mock (First Load JS các trang `/orders*` giảm ~16 kB).
+     - `erp-console/features/orders/orderDetailModel.test.ts`: giữ nguyên toàn bộ kiểm thử `CR-8-AC9` (gọi qua `mockOrderDetailApi` từ `./mock` và `enrichMockOrderDetail` từ `./orderDetailModel`), đồng thời bổ sung kiểm thử xác nhận `orders/api.ts` không xuất hằng mock ở cấp module và `getOrder` gọi `fetch` thật khi tắt mock.
+2. **1/45 chỗ trùng chữ giao diện trên trang in tem (`catalog/mock.ts`):**
+   - **Nguyên nhân:** nhóm mẫu `id: 8` trong `erp-console/features/catalog/mock.ts` đặt `name: "Hải sản"` (có khoảng trắng, dài ≥ 6 ký tự) nên `check-no-mock.mjs` thu làm chuỗi seed và bắt trúng dòng chữ giao diện thật `"Hải sản cấp đông theo lô"` trên `app/print/label/page.tsx:164` (bản thân `catalog/mock.ts` đã được tree-shake sạch).
+   - **Cách sửa:** đổi tên nhóm mẫu `id: 8` trong `erp-console/features/catalog/mock.ts` thành `"Hải sản (mẫu)"` (giữ `slug: "hai-san"`) và cập nhật kỳ vọng tương ứng trong `erp-console/features/catalog/catalog.test.ts`, không đụng `scripts/check-no-mock.mjs`.
+
+### 2. Giả định & đối chiếu thiết kế
+
+- **Lệch thiết kế:** Không có. Giữ nguyên 100% contract `02b-tech-design.md` §3.5, §3.8 & §6.2, hành vi chế độ mock (`NEXT_PUBLIC_USE_MOCK=1`) và bản build thật (`NEXT_PUBLIC_USE_MOCK=0`).
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- **Trong repo:**
+  - `erp-console/shared/lib/http.ts:38, 49, 208` (`Paginated`, `MockHandler`, `apiFetch`)
+  - `erp-console/features/orders/types.ts:46, 135` (`OrderLine`, `OrderDetail`)
+  - `erp-console/features/orders/mock.ts:1102, 1152` (`mockOrdersApi`, `mockOrderDetailApi`)
+  - `erp-console/features/orders/orderDetailModel.ts:265, 272, 316, 384` (`OrderLineWithPricing`, `OrderDetailView`, `orderLinePricing`, `enrichMockOrderDetail`)
+  - `erp-console/features/catalog/mock.ts:242, 1033` (nhóm mẫu `id: 8`, `mockCatalogApi`)
+  - `erp-console/scripts/check-no-mock.mjs:44, 66, 97` (cơ chế quét chuỗi `name:` trong `mock*.ts`)
+- **Thư viện ngoài (`erp-console/node_modules/`):**
+  - `vitest` (`erp-console/node_modules/vitest/dist/index.d.ts`): `afterEach` (`:3`), `VitestUtils.fn` (`:551`), `VitestUtils.stubGlobal` (`:804`), `VitestUtils.unstubAllGlobals` (`:813`), `vi` (`:841`, `:1074`), `describe` (`:978`, `:1074`), `it` (`:1001`, `:1074`), `expect` (`:1074`)
+  - Web Fetch API (`erp-console/node_modules/typescript/lib/lib.dom.d.ts:26367`): `Response`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd erp-console && npm ci`:
+```text
+added 204 packages, and audited 205 packages in 7s
+
+81 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+```
+
+- `cd erp-console && npx tsc --noEmit`:
+```text
+(exit code 0, 0 dòng lỗi)
+```
+
+- `cd erp-console && npm test`:
+```text
+   ✓ SR-AIS-03: lưu không làm mất cấu hình nhóm (6)
+     ✓ nền: nhóm Thu mua OFF làm mọi lệnh của nhóm OFF 757ms
+     ✓ đổi 1 lệnh rồi lưu bằng buildMyConfigPayload: mọi lệnh khác giữ nguyên mức, nhóm vẫn OFF 1260ms
+     ✓ không đổi gì rồi lưu: không lệnh nào đổi mức (đặc biệt không OFF -> C/A) 1259ms
+     ✓ ghi lại đủ cả nhóm chưa cấu hình: giá trị gửi bằng đúng giá trị mặc định nên mức không đổi 756ms
+     ✓ tái hiện lỗi cũ: lưu KHÔNG kèm groups thì BE đặt lại group_levels = {} và lệnh OFF thành C 1257ms
+   ✓ B1: ô ngưỡng theo cờ supports_limits, không theo việc limits đang có khoá (5)
+     ✓ xoá cả hai ô rồi lưu qua mock: BE trả limits null nhưng supports_limits vẫn true nên ô còn để nhập lại 503ms
+   ✓ B2: thông báo lỗi lưu nêu rõ lệnh nào (5)
+     ✓ qua mock thật: lệnh ngoài quyền gửi lên -> 400 BR-AI-19, thông báo nêu id lệnh sai (mock trải errors như BE) 503ms
+
+ Test Files  124 passed (124)
+      Tests  1462 passed (1462)
+   Start at  19:34:33
+   Duration  8.44s (tests 54%, transform 27%, import 16%, worker 2%)
+
+    Isolate  124 workers spawned · ~101ms startup each (spawn + environment, per file)
+             at least ~1.69s faster with isolate: false — reuses workers across files instead of one per file
+```
+
+- `cd erp-console && rm -rf out .next && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build && node scripts/check-no-mock.mjs`:
+```text
+├ ○ /returns                             2.73 kB         138 kB
+├ ○ /returns/detail                      7.12 kB         149 kB
+├ ○ /set-password                        2.84 kB         116 kB
+├ ○ /staff                               8.96 kB         143 kB
+├ ○ /staff/detail                        7.09 kB         148 kB
+├ ○ /stocktake                           9.61 kB         130 kB
+├ ○ /stocktake/detail                    9.81 kB         146 kB
+├ ○ /stocktake/edit                        142 B         131 kB
+├ ○ /stocktake/new                         143 B         131 kB
+├ ○ /suppliers                           9.67 kB         135 kB
+├ ○ /suppliers/detail                    5.28 kB         150 kB
+├ ○ /vouchers                            7.62 kB         151 kB
+├ ○ /vouchers/edit                         208 B         152 kB
+└ ○ /vouchers/new                          208 B         152 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/1255-1886d13c927fe969.js      46.4 kB
+  ├ chunks/4bd1b696-100b9d70ed4e49c1.js  54.2 kB
+  └ other shared chunks (total)          2.79 kB
+
+
+○  (Static)  prerendered as static content
+
+check-no-mock: 33 file mock, 211 chuỗi seed, 269 file build (out/)
+check-no-mock: XANH — không thấy seed mock nào trong bản build.
+```
+
+- `python3 scripts/check_naming.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+```
+
+### 5. Còn lại gì & câu hỏi 🔴
+
+- **Còn lại:** Không còn chỗ lọt mock nào trên bản build ERP (`check-no-mock: XANH`). Điều phối viên gộp nhánh về `main` để tiếp tục cổng lên production.
+- **Câu hỏi mở 🔴:** Không có.

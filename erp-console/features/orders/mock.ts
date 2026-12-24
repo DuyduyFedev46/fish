@@ -57,7 +57,7 @@
 //   window.__caveMock.flagDuplicate(paymentId)        — #15: gắn nhãn nghi trùng cho khoản (như webhook về sau khi màn đã mở)
 
 import { ENUMS } from "@/shared/lib/enums";
-import type { MockRequest, MockResponse, Paginated } from "@/shared/lib/http";
+import type { MockHandler, MockRequest, MockResponse, Paginated } from "@/shared/lib/http";
 import { beError } from "@/shared/lib/beErrors.mock";
 import { hasLimitedCourierScope, type CustomerHiddenReason } from "@/shared/lib/personalData";
 import { MOCK_UNAUTHORIZED, mockRequireUser, mockUsers, mockPermsOf } from "@/features/auth/mock";
@@ -65,6 +65,7 @@ import type { Me } from "@/features/auth/types";
 import { money as formatMoney } from "@/shared/lib/format";
 import { isDeliveryFinished } from "@/shared/lib/orderCompletion";
 import { drainDeliveryOutcomes, publishOrderCancelled } from "@/shared/lib/orderLink.mock";
+import { enrichMockOrderDetail } from "./orderDetailModel";
 import type {
   ConfirmPaymentResult,
   OrderAllocation,
@@ -1140,6 +1141,19 @@ export function mockOrdersApi(req: MockRequest): MockResponse {
   }
   return beError("NOT_FOUND");
 }
+
+/**
+ * Handler mock cho `GET /api/sales/orders/{id}/`: làm giàu `list_unit_price` và `unit` qua hàm thuần `enrichMockOrderDetail`
+ * theo contract 02b §3.8 (CR-8-AC9). Đặt trong `mock.ts` để `api.ts` chỉ tham chiếu bên trong biểu thức điều kiện
+ * `process.env.NEXT_PUBLIC_USE_MOCK === "1"`, giúp bundler loại bỏ hoàn toàn `./mock` khỏi bản build thật.
+ */
+export const mockOrderDetailApi: MockHandler = async (req) => {
+  const res = await mockOrdersApi(req);
+  if (res.status === 200 && res.body && typeof res.body === "object" && "lines" in (res.body as Record<string, unknown>)) {
+    return { ...res, body: enrichMockOrderDetail(res.body as OrderDetail) };
+  }
+  return res;
+};
 
 // ---------- S12: hàng chờ thanh toán lệch · S13: phiếu hoàn tiền cho khoản không có hoá đơn ----------
 const QUEUE_RESOLUTION_LABEL: Record<string, string> = {
