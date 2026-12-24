@@ -239,7 +239,7 @@ function seed(): Store {
     },
     { id: 9, name: "Combo", parent: 1, slug: "combo", sort_order: 1, description: "" },
     { id: 3, name: "Cá", parent: 1, slug: "ca", sort_order: 2, description: "" },
-    { id: 8, name: "Hải sản", parent: 1, slug: "hai-san", sort_order: 3, description: "" },
+    { id: 8, name: "Hải sản (mẫu)", parent: 1, slug: "hai-san", sort_order: 3, description: "" },
     { id: 2, name: "Cấp đông", parent: null, slug: "cap-dong", sort_order: 2, description: "" },
     {
       id: 4,

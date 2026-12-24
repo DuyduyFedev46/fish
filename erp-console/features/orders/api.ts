@@ -4,9 +4,9 @@
 // S12 (hàng chờ thanh toán lệch) + S13 (phiếu hoàn tiền cho khoản không có hoá đơn): chỉ Chủ (sales.confirm_payment_manual;
 // S13 thêm sales.create_refund). Nút trên từng khoản theo `available_actions` của khoản đó.
 
-import { apiFetch, type MockHandler, type Paginated } from "@/shared/lib/http";
-import { mockOrdersApi, mockPaymentsApi, mockRefundQueueApi, mockRefundsApi } from "./mock";
-import type { OrderDetailView, OrderLineWithPricing } from "./orderDetailModel";
+import { apiFetch, type Paginated } from "@/shared/lib/http";
+import { mockOrderDetailApi, mockOrdersApi, mockPaymentsApi, mockRefundQueueApi, mockRefundsApi } from "./mock";
+import type { OrderDetailView } from "./orderDetailModel";
 import type {
   CancelOrderInput,
   CancelOrderResult,
@@ -18,7 +18,6 @@ import type {
   CreateRefundResult,
   MarkRefundFailedInput,
   MarkRefundFailedResult,
-  OrderDetail,
   OrderListItem,
   OrderListParams,
   PaymentQueueItem,
@@ -73,49 +72,6 @@ export function listOrders(params: OrderListParams, page = 1, signal?: AbortSign
   }
   return apiFetch<Paginated<OrderListItem>>(BASE + orderListQuery(params, page), { signal, mock });
 }
-
-const MOCK_PROMOTION_ORDER_IDS = new Set([102, 105]);
-const MOCK_RECENT_PLAIN_ORDER_IDS = new Set([101]);
-const MOCK_PROMOTION_DISCOUNT_VND = 50_000;
-
-/**
- * Bổ sung `list_unit_price` và `unit` cho chi tiết đơn ở chế độ mock theo contract 02b §3.8 (CR-8-AC9):
- * - Dòng đã có sẵn `list_unit_price` / `unit` giữ nguyên.
- * - Đơn mẫu 102, 105: dòng đầu có `list_unit_price = unit_price + 50.000` (bán theo khuyến mãi), các dòng sau bán giá niêm yết.
- * - Đơn mẫu 101: đơn mới không khuyến mãi (`list_unit_price = unit_price`).
- * - Các đơn cũ khác: `list_unit_price = null` (trước migration 0025, hiện như hiện nay).
- */
-export function enrichMockOrderDetail(detail: OrderDetail): OrderDetailView {
-  const lines: OrderLineWithPricing[] = detail.lines.map((line, index) => {
-    const existing = line as OrderLineWithPricing;
-    const hasExplicitList = "list_unit_price" in existing && existing.list_unit_price !== undefined;
-    const hasExplicitUnit = "unit" in existing && existing.unit !== undefined;
-    let listUnitPrice: string | null;
-    if (hasExplicitList) {
-      listUnitPrice = existing.list_unit_price ?? null;
-    } else if (MOCK_PROMOTION_ORDER_IDS.has(detail.id)) {
-      listUnitPrice = index === 0 ? String(Math.round(Number(line.unit_price)) + MOCK_PROMOTION_DISCOUNT_VND) : line.unit_price;
-    } else if (MOCK_RECENT_PLAIN_ORDER_IDS.has(detail.id)) {
-      listUnitPrice = line.unit_price;
-    } else {
-      listUnitPrice = null;
-    }
-    return {
-      ...line,
-      list_unit_price: listUnitPrice,
-      unit: hasExplicitUnit ? existing.unit : "kg",
-    };
-  });
-  return { ...detail, lines };
-}
-
-export const mockOrderDetailApi: MockHandler = async (req) => {
-  const res = await mockOrdersApi(req);
-  if (res.status === 200 && res.body && typeof res.body === "object" && "lines" in (res.body as Record<string, unknown>)) {
-    return { ...res, body: enrichMockOrderDetail(res.body as OrderDetail) };
-  }
-  return res;
-};
 
 /** GET /api/sales/orders/{id}/ */
 export function getOrder(id: number, signal?: AbortSignal): Promise<OrderDetailView> {
