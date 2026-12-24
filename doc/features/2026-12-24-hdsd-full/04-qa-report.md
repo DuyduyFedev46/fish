@@ -87,3 +87,45 @@ EXIT=0
 2. Sửa R1, R2 (gán mã/nguồn đúng hoặc bỏ phần thêm), ghi nguồn R3.
 3. Tuỳ chọn: bắt lỗi `--chapter` sai thành một dòng, phóng sơ đồ tổng cho dễ đọc khi in A4.
 4. Sau khi sinh lại, QA kiểm lại các ảnh A1–A5 và hai rule R1–R2 (vòng 2).
+
+---
+
+# Lần 2 · 25/12/2026
+
+```mermaid
+flowchart TD
+  A["Nhận bản sinh lại sau khi dev sửa"] --> B["Mở lại ảnh A1 đến A8, soát thêm 30 ảnh mới"]
+  B --> C["Đối chiếu rule đã sửa, bìa, sơ đồ A4, chuỗi cấm"]
+  C --> D{"Còn lỗi chặn?"}
+  D -- "Không" --> E["APPROVED, còn vài ghi nhận mức thấp"]
+  D -- "Có" --> F["Trả dev"]
+```
+
+## Kết luận: APPROVED — A1–A8 và R1–R5 đã sửa đúng, 30 ảnh mới không có lỗi chặn, sơ đồ tổng đọc được trên A4, grep chuỗi cấm sạch. Còn 3 ghi nhận mức Low, không chặn.
+
+Phạm vi: nhánh `DuyduyFedev46/claude-hdsd-dev` @ e98b3f4; đầu ra điều phối sinh lại 25/12 (HTML + PDF 232 trang + 381 ảnh). Kiểm trên bản sao `/tmp/hdsd-qa/r2/doc/` (không commit). Lỗi tràn ngang bảng khuyến mãi ERP ở 1440 px là nợ giao diện sản phẩm, không tính vào HD-1.
+
+| Hạng mục | Kết quả | Bằng chứng |
+|---|---|---|
+| (1) A1 `4_1-step-11` | ✅ | Nút "Kết thúc khuyến mãi" hiện trọn vẹn, khung đỏ bao đúng nút. |
+| A2 `1_4-step-16` | ✅ | Khung đỏ bao nhóm nút "Áp dụng cho" (Theo mặt hàng / Theo đơn). |
+| A3 `4_4-step-18/19` | ✅ | Xem ảnh đầy đủ 780×1688: tấm chọn Phường/xã hiện "Phan Thiet" (khung đỏ ở ô gõ, bước 18) rồi gợi ý "Phường Phan Thiết" (khung đỏ ở dòng chọn, bước 19). Hai ảnh khác nhau (0 cặp trùng liền kề trên toàn bộ 381 ảnh). |
+| A4 `4_7-step-07` | ✅ | Chữ nháp đã thay bằng đoạn "Không áp dụng đổi trả…" hoàn chỉnh; khung đỏ ở "Chính sách giao hàng". |
+| A5 `5_2-step-09` | ✅ | Kịch bản gọi là câu tiếng Việt đời thường, không còn `[QA]`/`FIRST_ORDER`. |
+| A6 `4_5-step-07`, `6_2-step-06` | ✅ | Khung đỏ bao khối tiêu đề mã đơn + nút Sao chép; khối "Liên hệ" của khách. |
+| A7 `1_4-step-06` | ✅ | Khung đỏ bao đúng hàng công tắc "Ảnh minh hoạ". |
+| A8 `5_1-step-07`, `1_4-step-11`, `4_3-step-15` | ✅ | Khung ở thẻ "Hàng chờ thanh toán", thanh 4 thẻ Danh mục, ô tìm "mực". |
+| (2) 30 ảnh mới (ch1 8, ch2 3, ch3 3, ch4 8, ch5 5, ch6 3) | ✅ | Đọc từng ảnh: đúng màn với câu, không ảnh trắng/đang tải/toast lỗi, dữ liệu chỉ là seed giả (`Khách QA Giả NN`, `0900000xxx`, `gia@example.test`). 25/30 có khung đỏ; 5 ảnh không khung đều là bước mở màn hoặc quay lại (`3_1-step-12`, `4_5-step-01`, `4_6-step-01`, `4_7-step-01`, `4_7-step-16`), chấp nhận được. |
+| (3) Rule đã sửa | ✅ | Đối chiếu `chapters.py` với nguồn: **BR-PQ-12** (Chương 0 và Phụ lục) nay đúng ý spec dòng 198 (queryset/serializer, ẩn nút không phải phân quyền). Mục **"Bất biến 1 & 9"** tách riêng, ghi nguồn AGENTS.md kèm BR-BH-26, BR-DM-25. **SR-PII-02** (ẩn SĐT khách với nhân viên giao sau 7 ngày) ghi nguồn `2026-10-01-pham-vi-du-lieu-khach` (02-stories có SR-PII-02 và Q-3 "7 ngày"). **BR-ND-03/13/16** ghi nguồn `2026-09-28-cms-viet-bai/01-analysis.md` (BR-ND-16 ở dòng 270, BR-ND-13 ở dòng 267); **BR-ND-20** đúng spec. **BR-TT-02/03/06** và **BR-GH-01/03** tách mã đúng nội dung spec (BR-TT-03 idempotent, BR-TT-06 ghi nhận doanh thu lúc xác nhận thanh toán, BR-GH-03 số kg soạn = số kg đặt, BR-KK-06 có thật ở spec dòng 523). |
+| Số trên bìa | ✅ | Bìa PDF: "8 chương", "381 ảnh", "74 mục quy tắc (71 mã)", khớp `chapters.py` (74 dòng, 71 mã duy nhất, 3 mã lặp có chủ ý: BR-PQ-10, BR-PQ-12, BR-BH-05); HTML có 381 `<img>`, PDF 232 trang. Ngày sinh 25/12/2026, commit nguồn 83b21b0d. |
+| (4) Sơ đồ tổng khi in A4 | ✅ | PDF trang 3/232 là trang riêng cho sơ đồ, nhãn cỡ chữ ~12 pt, đọc rõ cả nhãn nhánh ("Quá hạn", "Đủ tiền", "Đã giao", "Thất bại / Huỷ"). HTML: 9 `<svg>` inline, 0 tham chiếu `http(s)` ngoài. |
+| (5) Grep chuỗi cấm | ✅ | HTML (thô và chữ hiển thị) và chữ trích từ PDF: 0 kết quả cho `run.app`, `web.app`, `staging`, `production`, `localhost`, `127.0.0.1`, `[QA]`, `legal-vn`, `Lộc xác nhận`, `TODO`, `FIXME`, `FIRST_ORDER`, `GENERAL`, `password`, `Bearer`, `api_key`, `secret`, `cave_erp_token`, `QaVideoPass`; 0 SĐT, 0 email, 0 URL trong chữ. |
+| Tự động toàn bộ ảnh | ✅ | 381 `<img>` đều trỏ file có thật, 0 ảnh trắng, 0 cặp ảnh trùng liền kề (còn 7 ảnh trùng hệt không liền kề, không ảnh hưởng). Ảnh không có khung đỏ giảm từ 46 xuống 35, hầu hết là bước mở màn (`step-01`); ngoài ra còn 13 ảnh bước khác (`1_2-step-14/19`, `1_6-step-10/14`, `3_1-step-09/12/17`, `4_3-step-02/03/12`, `4_5-step-09`, `4_7-step-16`, `6_2-step-12`), mẫu xem thử là bước chuyển màn hoặc cuộn. |
+
+## Ghi nhận mức Low (không chặn)
+
+1. **PDF trang 2 gần như trắng**: tiêu đề "Bản đồ quy trình vận hành tổng thể" nằm một mình, sơ đồ nhảy sang trang 3. Nên cho tiêu đề đi cùng sơ đồ (`break-after: avoid` hoặc đặt tiêu đề vào trang sơ đồ).
+2. **Khung đỏ rộng hơn phần tử nhắc tới** ở 3 ảnh: `2_1-step-02` (khung bao thanh lọc, câu nói về bảng danh sách), `3_1-step-02` (khung bao dải thẻ, câu nói về bảng lô), `6_2-step-02` (khung bao cả vùng danh sách kèm thanh trên). Người đọc vẫn hiểu được.
+3. **Nên còn 13 ảnh bước bấm không có khung** (danh sách ở dòng "Tự động toàn bộ ảnh"); nếu muốn nhất quán thì bổ sung khung ở đợt sau.
+
+Chưa chạy lại ở vòng này (không đổi so với vòng 1, điều phối viên đã chạy lại bản sinh): `--chapter 99` vẫn in traceback Python (Low, ghi ở vòng 1). Không có OCR nên ảnh ngoài 80 ảnh đã xem (50 vòng 1, 30 vòng 2, trừ trùng 12 ảnh A) chưa soát từng ảnh về dữ liệu giả; các ảnh đó cùng bộ seed và quét chữ HTML sạch.
