@@ -353,3 +353,13 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   `020e2f8`), `check-pwa-build --mode production` + `check-no-mock` xanh, không localhost/staging. Smoke: iPhone 13 nút "Cài đặt", thẻ mở sẵn
   iPhone; Pixel 7 mở sẵn Android; 0 lỗi console. Rollback: build lại Shop `11dda40`. Ghi nhận Low: Safari iOS 26 phải bấm ⋯ trước Chia sẻ;
   nút Zalo nổi đè chữ bước 3 ở 320 px (có từ trước).
+- **2026-12-24 — Đợt danh mục CR-1…CR-13 + App ERP EI-1 lên staging rồi production** (Duy 24/12 "làm nốt rồi lên thật"; QA tổng Opus
+  APPROVED `doc/features/2026-12-12-shop-category-rename/04-qa-report-tong.md`). Image `api:v34` (main `9a7a65a`). Migrate catalog 0011–0014,
+  sales 0025 trên `cangca_staging` rồi `postgres` (job `cangca-migrate-staging`, `cangca-migrate` nay dùng v34). Staging `cangca-api-staging-00034-8g7`;
+  production `cangca-api-00016-rsh`. **Lưu ý:** traffic production trước đó ghim cứng revision `00015-g6x` nên deploy mới không nhận traffic; đã chạy
+  `update-traffic --to-latest` (rollback: `update-traffic --to-revisions cangca-api-00015-g6x=100`, image v33). Shop production `--mode production`,
+  ERP staging `--mode staging` (app "Cá Về Quản lý (thử)"), ERP production **cờ cài app tắt** (`--mode off`) chờ Duy thử máy thật. Staging có tài khoản
+  Chủ thử `qa_owner_staging` (mật khẩu ở secret `cangca-staging-qa-owner-password`, SA `cangca-runtime-staging` được đọc) và dữ liệu giả lô F (nhóm
+  mới, 4 hũ "(mẫu)", lô `NT-MUC-TP-261224-27455`, 2 kỳ khuyến mãi tới 31/12). Production: cây danh mục mới chưa dựng (Lộc dựng bằng tài khoản Chủ,
+  CR-13-AC9/AC10); CMS câu chữ E2 chưa nạp (trang đã sửa tay, chờ Lộc xác nhận `06-marketing.md`; nên thêm mục Hot deal ở Chính sách thanh toán
+  trước khi chạy khuyến mãi thật).
