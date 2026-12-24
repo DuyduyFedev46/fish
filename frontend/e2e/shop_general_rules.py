@@ -864,7 +864,7 @@ with sync_playwright() as p:
             f"GUI-10 [{width}] ca CMS 404: vẫn hiện khung banner mặc định có nền SVG, đúng 1 h1 và nút dẫn tới /shop/",
             hero_404.locator("svg").count() >= 1
             and h1_404.count() == 1
-            and "Cá Về: hải sản cấp đông theo lô" in h1_404.inner_text()
+            and "Cá Về: hải sản tươi và cấp đông theo lô" in h1_404.inner_text()
             and cta_404.is_visible(),
             (h1_404.count(), h1_404.inner_text()),
         )
@@ -876,8 +876,8 @@ with sync_playwright() as p:
             "slug": "home-banner",
             "title": "Banner trang chủ",
             "seo_title": "",
-            "description": "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
-            "excerpt": "Hải sản cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
+            "description": "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
+            "excerpt": "Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà",
             "category": None,
             "cover_image": None,
             "published_at": "2026-10-01T00:00:00Z",
@@ -889,7 +889,7 @@ with sync_playwright() as p:
                 "type": "doc",
                 "blocks": [
                     {"type": "heading", "level": 2, "text": "Mua theo lô tại cảng"},
-                    {"type": "paragraph", "children": [{"text": "Hải sản cấp đông, giá theo kg, mua từ 0,5 kg."}]},
+                    {"type": "paragraph", "children": [{"text": "Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg."}]},
                     {"type": "paragraph", "children": [{"text": "Xem hàng đang có", "href": "/shop/"}]},
                     {
                         "type": "image",

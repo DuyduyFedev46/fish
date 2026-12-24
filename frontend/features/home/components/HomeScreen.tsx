@@ -46,7 +46,7 @@ const POST_LIMIT = 3;
 
 // Khẩu hiệu thương hiệu (06-marketing K1, chữ giao diện ở code). Chữ banner và cam kết lấy từ CMS (SHOP-5-03).
 const BRAND_SLOGAN = "Từ cảng về bếp nhà bạn";
-const DEFAULT_BANNER_TITLE = "Cá Về: hải sản cấp đông theo lô";
+const DEFAULT_BANNER_TITLE = "Cá Về: hải sản tươi và cấp đông theo lô";
 const DEFAULT_BANNER_BUTTON = { label: "Xem hàng đang có", href: "/shop/" } as const;
 
 /** Món hết xếp cuối, còn lại giữ thứ tự catalog. */

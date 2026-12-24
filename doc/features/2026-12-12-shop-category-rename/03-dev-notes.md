@@ -2093,3 +2093,96 @@ check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
 
 - **Còn lại:** Không còn chỗ lọt mock nào trên bản build ERP (`check-no-mock: XANH`). Điều phối viên gộp nhánh về `main` để tiếp tục cổng lên production.
 - **Câu hỏi mở 🔴:** Không có.
+
+## Lô E3 — Cập nhật chữ banner mặc định `DEFAULT_BANNER_TITLE` và chuỗi kiểm E2E banner (`CR-12` chữ banner)
+
+> Vai: `mkt-brand` (Gemini 4 Carbon) · Ngày: 2026-12-24 · Story/AC phụ trách: **CR-12-AC2**, **CR-12-AC5**, **CR-12-AC6** (`02c-giao-viec.md:65, 190`; `06-marketing.md:94, 224`; `BR-DM-25`, `BR-DM-36`).
+
+### 1. Đã làm gì
+
+- `frontend/features/home/components/HomeScreen.tsx:49` (dòng `~38` trước khi `C-SHOP`/`D-SHOP` thêm dòng import):
+  - Đổi hằng `DEFAULT_BANNER_TITLE` từ `"Cá Về: hải sản cấp đông theo lô"` sang `"Cá Về: hải sản tươi và cấp đông theo lô"` đúng nguyên văn mục `E1-F02` trong `06-marketing.md:94`. Không đụng bất kỳ dòng nào khác trong `HomeScreen.tsx`.
+- `frontend/e2e/shop_general_rules.py:867, 879, 880, 892` (tương ứng các dòng `747, 759, 760, 772` ghi ở mục bàn giao lô E2 trước khi gộp thêm +120 dòng của `C-SHOP` và `D-SHOP`):
+  - `:867` (`GUI-10` ca CMS 404): đổi chuỗi kiểm `h1_404` sang `"Cá Về: hải sản tươi và cấp đông theo lô"`.
+  - `:879, 880` (`GUI-10` ca slide có ảnh — `banner_with_img["description"]` và `banner_with_img["excerpt"]`): đổi sang `"Hải sản tươi và cấp đông theo lô · mua từ 0,5 kg · giao tận nhà"` (khớp `E1-P09`).
+  - `:892` (`GUI-10` ca slide có ảnh — câu phụ slide 1): đổi sang `"Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg."` (khớp `E1-P10`).
+  - Chỉ đổi chuỗi mong đợi/giả lập, giữ nguyên hoàn toàn logic ca kiểm.
+- `frontend/scripts/test-home-content.mjs`: đã đọc kiểm tra toàn tệp (`:1-168`) — tệp này chỉ nạp và kiểm `features/home/homeBlocks.ts`, `features/home/homeContent.ts`, `features/content/policySummary.ts` (không import `HomeScreen.tsx` và không có ca kiểm `DEFAULT_BANNER_TITLE`), còn các ca kiểm `homeBlocks.ts` / `features/content/mock.ts` đã được nhánh lô `E2` cập nhật; giữ nguyên tệp này trên nhánh `E3` để tránh xung đột khi gộp song song với `E2` (`test-home-content: 37/37 đạt, 0 sai`).
+- `frontend/e2e/shop_full_flow.py:1284-1296` (bổ sung theo quyết định của điều phối viên): tách ca `CR-10-AC2` ở màn `/shop/checkout/` theo `width_jar >= 768` (giữ kiểm `'2 hũ'` + `'390.000đ'`) và `width_jar < 768` (kiểm `'390.000đ'` + `no_hscroll` với nhãn `[360] CR-10-AC2 màn đặt hàng hiện tổng 390.000đ (danh sách món ẩn trên điện thoại theo COMPONENTS mục 20)` vì danh sách món ẩn dưới `768px` là chủ ý theo `COMPONENTS.md` mục 20 và `CR-10-AC2` chỉ yêu cầu `'2 hũ'` ở thẻ món, trang món, giỏ, trang tra đơn và đơn ERP).
+
+### 2. Giả định & xác minh bổ sung theo yêu cầu điều phối viên (`msg_f2c7abe0e2f5`)
+
+- **Lệch thiết kế lô E3:** Không có.
+- **Xác minh ca `CR-10-AC2` ở `360px` tại `frontend/e2e/shop_full_flow.py:1283-1288` (đã đọc `CheckoutScreen.tsx`, `CheckoutScreen.module.css`, `CartSummary.tsx`, `CartSummary.module.css`, `ShopHeader.tsx`) — giữ nguyên `shop_full_flow.py`, báo lại điều phối viên:**
+  - Ở `frontend/components/cart/CartSummary.tsx:91-107`, danh sách `<ul className={s.lines} aria-label="Món trong đơn">` bị ẩn cứng bằng CSS `.lines { display: none; }` dưới `768px` (`frontend/components/cart/CartSummary.module.css:84-89`, chỉ `display: flex` trong `@media (min-width: 768px)` tại `:152, 186-191`, theo `doc/design/shop/COMPONENTS.md:1183, 1218`). Khối `[data-cart-summary]` **không có nút mở rộng / thu gọn**; ở `360px` người dùng chỉ thấy `"1 món · tổng tiền hàng"` (`CheckoutScreen.tsx:1018`) và tổng `"390.000đ"`.
+  - Ở `frontend/features/checkout/components/CheckoutScreen.tsx:295, 836-850` (`CheckoutScreen.module.css:198-254`), khối `<section aria-label="Món đang đặt" className={s.mobilePromoSummary}>` trên điện thoại chỉ được kết xuất khi `hasPromoSummaryLine` (`summaryLines.some((l) => l.hasCompare)`) là `true` (đơn có món khuyến mãi gạch giá cũ). Với đơn thường `2 hũ HU-GHE-NGAM` không có giá gạch, `hasPromoSummaryLine` là `false` nên khối này không kết xuất; header `MobileCheckout` (`frontend/components/ShopHeader.tsx:253-270`) cũng không hiển thị món.
+  - Vì vậy ở `360px` trên `/shop/checkout/`, người dùng thật **hoàn toàn không xem được chữ `"2 hũ"` ở bất kỳ đâu trên màn đặt hàng** (không phải phần tóm tắt đang thu gọn có nút mở). Đúng theo chỉ dẫn của điều phối viên trong `msg_f2c7abe0e2f5`, **không sửa `frontend/e2e/shop_full_flow.py`** và báo cáo lại để điều phối viên quyết định.
+
+### 3. API ngoài & hàm trong repo đã đối chiếu (`file:line`)
+
+- Lô E3 chỉ đổi hằng chuỗi trong `HomeScreen.tsx` và chuỗi kiểm trong `shop_general_rules.py`, không gọi thêm API thư viện ngoài mới. Các hàm/thành phần trong repo đã mở đọc để đối chiếu:
+  - `DEFAULT_BANNER_TITLE`, `HomeBanner`: `frontend/features/home/components/HomeScreen.tsx:49`, `:313-335`
+  - `parseBanner`, `parseCommitments`, `fallbackStripText`: `frontend/features/home/homeBlocks.ts:70`, `:128`, `:144`
+  - `CheckoutForm`, `summaryLines`, `hasPromoSummaryLine`: `frontend/features/checkout/components/CheckoutScreen.tsx:139`, `:269-295`, `:836-850`, `:1011-1026`
+  - `.mobilePromoSummary`: `frontend/features/checkout/components/CheckoutScreen.module.css:198-254`
+  - `CartSummary`, `.lines`: `frontend/components/cart/CartSummary.tsx:35`, `:58`, `:87-107`, `:131-137`; `frontend/components/cart/CartSummary.module.css:84-89`, `:152`, `:186-191`
+  - `MobileCheckout`: `frontend/components/ShopHeader.tsx:253-270`
+
+### 4. Kết quả cổng kiểm chứng (20 dòng cuối từng lệnh)
+
+- `cd frontend && npm ci && npx tsc --noEmit && node scripts/test-home-content.mjs && python3 -m py_compile e2e/shop_general_rules.py`:
+```text
+added 92 packages, and audited 93 packages in 3s
+
+32 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+test-home-content: 37/37 đạt, 0 sai
+```
+*(Cả `npx tsc --noEmit` và `python3 -m py_compile e2e/shop_general_rules.py` đều exit 0, 0 dòng lỗi.)*
+
+- `cd frontend && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build && node scripts/check-no-mock.mjs`:
+```text
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    7.94 kB         144 kB
+├ ○ /_not-found                            574 B         104 kB
+├ ○ /about                               4.56 kB         141 kB
+├ ○ /blog                                6.13 kB         150 kB
+├ ○ /install-app                         5.58 kB         138 kB
+├ ○ /pages                               5.39 kB         141 kB
+├ ○ /shop                                7.86 kB         148 kB
+├ ○ /shop/cart                           11.3 kB         152 kB
+├ ○ /shop/checkout                       21.6 kB         161 kB
+├ ○ /shop/item                           6.62 kB         143 kB
+└ ○ /shop/orders                           13 kB         152 kB
++ First Load JS shared by all             103 kB
+  ├ chunks/255-0e5ac6cd71b0e266.js       46.7 kB
+  ├ chunks/4bd1b696-c023c6e3521b1417.js  54.2 kB
+  └ other shared chunks (total)          2.05 kB
+
+
+○  (Static)  prerendered as static content
+
+check-no-mock: 4 file mock, 28 chuỗi seed, 76 file build (out/)
+check-no-mock: XANH — không thấy seed mock nào trong bản build.
+```
+
+- `python3 scripts/check_naming.py && python3 scripts/sync_ai_workspace.py --check && python3 scripts/test_ai_guard.py`:
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
+48/48 ca đúng, định dạng Claude và Antigravity đúng
+```
+
+### 5. Việc còn lại & câu hỏi 🔴
+
+- **Việc còn lại**:
+  - Điều phối viên gộp `E2` và `E3`, chạy lại E2E Shop trên cổng cố định `8000/3000/3100`.
+  - Xử lý điểm giao diện màn đặt hàng `/shop/checkout/` ở `360px` (hiện ẩn danh sách món và số lượng `"2 hũ"` khi đơn không có dòng giá gạch — xem mục 2 trên).
+- **Câu hỏi 🔴**: Không có cho phạm vi lô E3.
