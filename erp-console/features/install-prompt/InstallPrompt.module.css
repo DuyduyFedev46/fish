@@ -1,0 +1,185 @@
+.bar {
+  width: 100%;
+  min-height: var(--h-install-bar);
+  border-bottom: 1px solid var(--border);
+  background-color: var(--accent-soft);
+  flex: none;
+}
+
+.inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(var(--h-install-bar) - 1px);
+  width: 100%;
+  padding-inline: var(--space-3) var(--space-1);
+}
+
+.appMark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--accent-text);
+  overflow: hidden;
+  user-select: none;
+}
+
+.appMarkImg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.appMarkText {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.mainLine {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  text-wrap: pretty;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+
+.installBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  min-height: 44px;
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+}
+
+.installBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.installBtn:focus-visible {
+  outline: none;
+}
+
+.installBtnPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) ease;
+}
+
+.installBtn:focus-visible .installBtnPill {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.installBtn:active:not(:disabled) .installBtnPill {
+  transform: scale(var(--press-scale));
+}
+
+.guideLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--space-2-5);
+  border-radius: var(--radius-md);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  transition: background-color var(--dur-fast) ease;
+}
+
+.closeBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-2);
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.closeBtn:active {
+  transform: scale(var(--press-scale));
+  background-color: var(--surface-3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .installBtn:hover:not(:disabled) .installBtnPill {
+    background-color: var(--accent-hover);
+  }
+
+  .guideLink:hover {
+    background-color: var(--surface);
+  }
+
+  .closeBtn:hover {
+    background-color: var(--surface);
+    color: var(--ink);
+  }
+}
+
+@media (min-width: 768px) {
+  .inner {
+    gap: var(--space-3);
+    padding-inline: var(--space-6) var(--space-3);
+  }
+
+  .mainLine {
+    font-size: var(--text-base);
+  }
+}
+
+@media print {
+  .bar {
+    display: none !important;
+  }
+}

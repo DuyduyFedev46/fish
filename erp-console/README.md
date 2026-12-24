@@ -14,6 +14,7 @@ erp-console/
     page.tsx              "/" → chuyển tới đăng nhập hoặc trang mặc định của vai
     login/  no-role/      màn đăng nhập, màn "chưa được phân quyền"
     set-password/         S48 màn "Đặt mật khẩu mới" — màn DUY NHẤT mở được khi còn mật khẩu tạm
+    install-app/          EI-1 màn hướng dẫn cài app "Cá Về Quản lý" — mở được khi chưa đăng nhập (2 thẻ iPhone / Android)
     (console)/            nhóm route cần đăng nhập + có Group (layout = ConsoleGate → Shell)
       overview/ orders/ deliveries/ my-deliveries/ inventory/ purchasing/
       stocktake/ reports/ catalog/ staff/        mỗi thư mục = 1 mục menu
@@ -32,6 +33,8 @@ erp-console/
     confirmation/         CS-05 gọi xác nhận đơn: hàng chờ, gọi, hẹn gọi lại, xử lý (route /confirmation/; đường dẫn cũ /cskh/ đã gỡ ở P8b Lô 5, nay là 404 tĩnh; API /api/confirmation/)
     inventory/            S8 Kho & lô + sổ kho (S25 mở rộng)
                           (mỗi module: api.ts mock.ts types.ts components/ README.md)
+    pwa/                  EI-1 cờ NEXT_PUBLIC_PWA_MODE, đăng ký/gỡ lớp chạy nền /sw.js, xoá cache khi endSession()
+    install-prompt/       EI-1 thanh mỏng "Cài đặt" ở đầu LoginScreen + Shell và màn hướng dẫn /install-app/
   shared/                 dùng chung, KHÔNG phụ thuộc features/
     lib/                  http.ts (apiFetch + Token + mock), token.ts, nav.ts (menu ↔ quyền, hằng PERM),
                           roles.ts (NƠI DUY NHẤT chứa chuỗi tên Group: hằng ROLE và HOME_CONFIRMATION_QUEUE; P8b Lô 5 đã gỡ lớp chuẩn hoá tên cũ),
@@ -120,7 +123,12 @@ cũng bị bắt đổi mật khẩu ở lần đăng nhập đầu (như BE).
 
 **Build để deploy** (chỉ khi Duy duyệt): phải set URL API thật lúc build, vì đây là web tĩnh:
 ```bash
-NEXT_PUBLIC_API_BASE=https://<url Cloud Run cangca-api> npm run build
+# staging (bật cài app bản thử)
+NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_PWA_MODE=staging NEXT_PUBLIC_API_BASE=https://<url Cloud Run cangca-api-staging> npm run build \
+  && node scripts/check-pwa-build.mjs --mode staging
+# production (vắng cờ NEXT_PUBLIC_PWA_MODE cho tới khi Duy duyệt lên thật EI-1)
+NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=https://<url Cloud Run cangca-api> npm run build \
+  && node scripts/check-pwa-build.mjs --mode off
 firebase deploy --only hosting               # chạy trong erp-console/, đẩy out/ lên cangca-erp
 ```
 Không build với `NEXT_PUBLIC_USE_MOCK=1` khi deploy.

@@ -1,6 +1,15 @@
-// Lô 17b TL15-L4: mọi đường kết thúc phiên xoá cả token lẫn mốc giờ đăng nhập.
+// Lô 17b TL15-L4 + EI-1 AC6: mọi đường kết thúc phiên xoá token, mốc giờ đăng nhập và bộ nhớ đệm của app.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { clearAppCachesSpy } = vi.hoisted(() => ({
+  clearAppCachesSpy: vi.fn(),
+}));
+
+vi.mock("@/features/pwa/registerServiceWorker", () => ({
+  clearAppCaches: clearAppCachesSpy,
+}));
+
 import { getToken, setToken } from "@/shared/lib/token";
 import { endSession } from "./session";
 import { readSignedIn, rememberSignedIn } from "./signedInAt";
@@ -15,15 +24,17 @@ const fake = {
 describe("endSession", () => {
   beforeEach(() => {
     store.clear();
+    clearAppCachesSpy.mockClear();
     vi.stubGlobal("window", { localStorage: fake });
   });
 
-  it("xoá token và mốc giờ đăng nhập", () => {
+  it("xoá token, mốc giờ đăng nhập và gọi clearAppCaches (EI-1 AC6)", () => {
     setToken("t");
     rememberSignedIn();
     endSession();
     expect(getToken()).toBeNull();
     expect(readSignedIn()).toBeNull();
+    expect(clearAppCachesSpy).toHaveBeenCalledTimes(1);
   });
 
   it("AuthProvider không còn xoá token trần (401, Đăng xuất, đăng nhập lỗi đều qua endSession)", () => {
