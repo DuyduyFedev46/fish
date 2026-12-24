@@ -1281,11 +1281,18 @@ def jar_unit_and_coming_soon_flows(browser):
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(400)
         checkout_jar_txt = page.inner_text("main")
-        R.ok(
-            f"[{width_jar}] CR-10-AC2 màn đặt hàng hiện đúng '2 hũ' và tổng '390.000đ'",
-            "2 hũ" in checkout_jar_txt and "390.000đ" in checkout_jar_txt and no_hscroll(page, width_jar),
-            checkout_jar_txt[:320],
-        )
+        if width_jar >= 768:
+            R.ok(
+                f"[{width_jar}] CR-10-AC2 màn đặt hàng hiện đúng '2 hũ' và tổng '390.000đ'",
+                "2 hũ" in checkout_jar_txt and "390.000đ" in checkout_jar_txt and no_hscroll(page, width_jar),
+                checkout_jar_txt[:320],
+            )
+        else:
+            R.ok(
+                f"[{width_jar}] CR-10-AC2 màn đặt hàng hiện tổng 390.000đ (danh sách món ẩn trên điện thoại theo COMPONENTS mục 20)",
+                "390.000đ" in checkout_jar_txt and no_hscroll(page, width_jar),
+                checkout_jar_txt[:320],
+            )
         if idx_jar == 0:
             phone_jar = "0900000091"
             fill_checkout(page, phone=phone_jar)

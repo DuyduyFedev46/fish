@@ -1834,6 +1834,7 @@ sync_ai_workspace: OK - 0 file, 21 liên kết khớp .claude/.
   - `:892` (`GUI-10` ca slide có ảnh — câu phụ slide 1): đổi sang `"Hải sản tươi và cấp đông, giá theo kg, mua từ 0,5 kg."` (khớp `E1-P10`).
   - Chỉ đổi chuỗi mong đợi/giả lập, giữ nguyên hoàn toàn logic ca kiểm.
 - `frontend/scripts/test-home-content.mjs`: đã đọc kiểm tra toàn tệp (`:1-168`) — tệp này chỉ nạp và kiểm `features/home/homeBlocks.ts`, `features/home/homeContent.ts`, `features/content/policySummary.ts` (không import `HomeScreen.tsx` và không có ca kiểm `DEFAULT_BANNER_TITLE`), còn các ca kiểm `homeBlocks.ts` / `features/content/mock.ts` đã được nhánh lô `E2` cập nhật; giữ nguyên tệp này trên nhánh `E3` để tránh xung đột khi gộp song song với `E2` (`test-home-content: 37/37 đạt, 0 sai`).
+- `frontend/e2e/shop_full_flow.py:1284-1296` (bổ sung theo quyết định của điều phối viên): tách ca `CR-10-AC2` ở màn `/shop/checkout/` theo `width_jar >= 768` (giữ kiểm `'2 hũ'` + `'390.000đ'`) và `width_jar < 768` (kiểm `'390.000đ'` + `no_hscroll` với nhãn `[360] CR-10-AC2 màn đặt hàng hiện tổng 390.000đ (danh sách món ẩn trên điện thoại theo COMPONENTS mục 20)` vì danh sách món ẩn dưới `768px` là chủ ý theo `COMPONENTS.md` mục 20 và `CR-10-AC2` chỉ yêu cầu `'2 hũ'` ở thẻ món, trang món, giỏ, trang tra đơn và đơn ERP).
 
 ### 2. Giả định & xác minh bổ sung theo yêu cầu điều phối viên (`msg_f2c7abe0e2f5`)
 
