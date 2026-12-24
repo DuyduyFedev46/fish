@@ -524,6 +524,7 @@ def ensure_static_builds(config: StackConfig, *, commit: str, force: bool = Fals
         "commit": commit,
         "backend_port": config.backend_port,
         "pwa_mode": "staging",
+        "erp_pwa_mode": "staging",
     }
 
     if (
@@ -550,6 +551,7 @@ def ensure_static_builds(config: StackConfig, *, commit: str, force: bool = Fals
     erp_env = {
         "NEXT_PUBLIC_API_BASE": config.backend_url,
         "NEXT_PUBLIC_USE_MOCK": "0",
+        "NEXT_PUBLIC_PWA_MODE": "staging",
     }
 
     def _build_with_retry(project_dir: Path, env: dict[str, str], label: str) -> None:
