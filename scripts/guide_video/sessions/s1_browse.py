@@ -18,13 +18,13 @@ def steps(s) -> None:
 
     s.highlight(
         css="section[aria-label='Danh mục']",
-        say="Ngay trên trang chủ, bạn có thể chọn nhanh từng nhóm hải sản như Cá, Tôm, Mực, Ghẹ hoặc Combo nấu nhanh.",
+        say="Ngay trên trang chủ, bạn có thể chọn nhanh từng mục như Hot deal, Tươi sống, Cấp đông hoặc Ngâm tương.",
         zoom=True,
     )
 
     s.scroll(
         delta_y=360,
-        say="Kéo xuống một chút là các món hải sản cấp đông theo lô đang mở bán kèm giá niêm yết rõ ràng.",
+        say="Kéo xuống một chút là các món hải sản tươi và cấp đông theo lô đang mở bán kèm giá niêm yết rõ ràng.",
     )
 
     s.goto(
@@ -46,9 +46,16 @@ def steps(s) -> None:
     )
 
     s.click(
+        role=("link", "Tươi sống"),
+        exact=True,
+        say="Bấm mục cấp một Tươi sống để xem câu mô tả mục và toàn bộ món thuộc các nhóm con bên dưới.",
+        zoom=True,
+    )
+
+    s.click(
         role=("link", "Cá"),
         exact=True,
-        say="Giờ mình bấm vào nhóm Cá trên thanh danh mục để lọc riêng các món cá.",
+        say="Tiếp theo, bấm chip nhóm con Cá để lọc riêng các món cá.",
         zoom=True,
     )
 

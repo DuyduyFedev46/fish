@@ -42,7 +42,13 @@ def steps(s):
         say="Lô xuất theo FEFO được chốt ngay lúc tạo đơn, không chọn lại khi trả tiền để chuẩn giá vốn.",
         zoom=False,
     )
-    s.goto("/orders/payments/", say="Chuyển sang thẻ Hàng chờ thanh toán để rà các giao dịch ngân hàng về lệch với đơn.")
+    s.goto("/orders/")
+    s.wait_for(text="Đơn hàng")
+    s.click(
+        role=("tab", "Hàng chờ thanh toán"),
+        say="Chuyển sang thẻ Hàng chờ thanh toán để rà các giao dịch ngân hàng về lệch với đơn.",
+        zoom=True,
+    )
     s.wait_for(text="Khoản tiền lệch")
     s.highlight(
         css="div.fb",
@@ -59,7 +65,13 @@ def steps(s):
         say="Chủ vựa có thể gắn khoản tiền vào đơn giữ chỗ hoặc mở menu phụ để lập phiếu hoàn.",
         zoom=True,
     )
-    s.goto("/orders/", say="Quay về danh sách Đơn hàng để xem quy trình huỷ một đơn đã thanh toán.")
+    s.goto("/orders/payments/")
+    s.wait_for(text="Khoản tiền lệch")
+    s.click(
+        role=("tab", "Đơn hàng"),
+        say="Chuyển về thẻ Đơn hàng để xem quy trình huỷ một đơn đã thanh toán.",
+        zoom=True,
+    )
     s.type(
         label="Tìm đơn hàng",
         text="QA-SO-04",

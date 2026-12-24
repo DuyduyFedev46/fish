@@ -143,6 +143,134 @@ OVERLAY_INIT_SCRIPT = r"""
 })();
 """
 
+CAPTURE_OVERLAY_INIT_SCRIPT = r"""
+(() => {
+  function ensureCaptureOverlay() {
+    let root = document.getElementById("__cave_capture_overlay");
+    if (!document.documentElement) return null;
+    if (!document.getElementById("__cave_capture_style")) {
+      const style = document.createElement("style");
+      style.id = "__cave_capture_style";
+      style.textContent = `
+        #__cave_capture_overlay {
+          position: fixed;
+          inset: 0;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          width: 100vw;
+          height: 100vh;
+          max-width: none;
+          max-height: none;
+          background: transparent;
+          pointer-events: none;
+          z-index: 2147483647;
+          overflow: hidden;
+        }
+        #__cave_capture_box {
+          position: fixed;
+          border: 3px solid #DC2626;
+          border-radius: 8px;
+          box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.22), 0 4px 14px rgba(15, 23, 42, 0.18);
+          background: rgba(220, 38, 38, 0.03);
+          display: none;
+          box-sizing: border-box;
+        }
+        #__cave_capture_badge {
+          position: fixed;
+          min-width: 26px;
+          height: 26px;
+          padding: 0 7px;
+          border-radius: 999px;
+          background: #DC2626;
+          color: #FFFFFF;
+          border: 2px solid #FFFFFF;
+          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.34);
+          font: 700 13px/22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          text-align: center;
+          display: none;
+          box-sizing: border-box;
+        }
+      `;
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "__cave_capture_overlay";
+      root.setAttribute("popover", "manual");
+
+      const box = document.createElement("div");
+      box.id = "__cave_capture_box";
+      root.appendChild(box);
+
+      const badge = document.createElement("div");
+      badge.id = "__cave_capture_badge";
+      root.appendChild(badge);
+    }
+    const host = document.body || document.documentElement;
+    if (host && root.parentNode !== host) {
+      host.appendChild(root);
+    }
+    return root;
+  }
+
+  window.__caveShowCaptureBox = (rect, stepNo) => {
+    const root = ensureCaptureOverlay();
+    if (!root || !rect) return;
+    const box = document.getElementById("__cave_capture_box");
+    const badge = document.getElementById("__cave_capture_badge");
+    if (!box || !badge) return;
+
+    if (typeof root.showPopover === "function") {
+      try { root.hidePopover(); } catch (_err) {}
+      try { root.showPopover(); } catch (_err) {}
+    }
+
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1440;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 900;
+    const pad = 5;
+
+    const left = Math.max(3, Math.round(rect.x - pad));
+    const top = Math.max(3, Math.round(rect.y - pad));
+    const right = Math.min(vw - 3, Math.round(rect.x + rect.width + pad));
+    const bottom = Math.min(vh - 3, Math.round(rect.y + rect.height + pad));
+    const width = Math.max(18, right - left);
+    const height = Math.max(18, bottom - top);
+
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    box.style.width = `${width}px`;
+    box.style.height = `${height}px`;
+    box.style.display = "block";
+
+    if (stepNo !== null && stepNo !== undefined) {
+      badge.textContent = String(stepNo);
+      const badgeLeft = Math.max(4, Math.min(vw - 34, left - 10));
+      const badgeTop = top >= 22 ? top - 14 : Math.min(vh - 30, bottom - 12);
+      badge.style.left = `${badgeLeft}px`;
+      badge.style.top = `${badgeTop}px`;
+      badge.style.display = "inline-block";
+    } else {
+      badge.style.display = "none";
+    }
+  };
+
+  window.__caveHideCaptureBox = () => {
+    const root = document.getElementById("__cave_capture_overlay");
+    const box = document.getElementById("__cave_capture_box");
+    const badge = document.getElementById("__cave_capture_badge");
+    if (box) box.style.display = "none";
+    if (badge) badge.style.display = "none";
+    if (root && typeof root.hidePopover === "function") {
+      try { root.hidePopover(); } catch (_err) {}
+    }
+  };
+
+  document.addEventListener("DOMContentLoaded", ensureCaptureOverlay);
+})();
+"""
+
 GATEWAY_SIMULATION_HTML = """<!doctype html>
 <html lang="vi">
 <head>
@@ -198,6 +326,29 @@ class RecordingResult:
     record_size: tuple[int, int]
     scale_factor: int
     steps: list[RecordedStep]
+
+
+@dataclass
+class CapturedStep:
+    """Thông tin một bước thao tác đã chụp ảnh PNG khoanh đỏ cho tài liệu HDSD."""
+
+    index: int
+    action: str
+    instruction: str
+    image_path: Path
+    bbox: dict[str, float] | None
+    url: str
+
+
+@dataclass
+class CaptureResult:
+    """Kết quả chụp ảnh từng bước của một kịch bản ở chế độ tài liệu."""
+
+    session: Session
+    capture_dir: Path
+    viewport: tuple[int, int]
+    scale_factor: int
+    steps: list[CapturedStep]
 
 
 def probe_media_duration(media_path: Path) -> float:
@@ -603,9 +754,17 @@ class LiveStepRunner:
                 [point[0], point[1]],
             )
         target.click()
-        if clear:
-            target.fill("")
-        target.press_sequentially(text, delay=delay if delay is not None else delay_ms)
+        input_type = ""
+        try:
+            input_type = str(target.evaluate("el => (el.type || '').toLowerCase()"))
+        except Exception:
+            input_type = ""
+        if input_type in ("date", "datetime-local", "month", "time"):
+            target.fill(text)
+        else:
+            if clear:
+                target.fill("")
+            target.press_sequentially(text, delay=delay if delay is not None else delay_ms)
         self.page.wait_for_timeout(260)
         if press_enter or enter:
             target.press("Enter")
@@ -940,8 +1099,11 @@ def record_session(
     scratch_dir: Path,
     *,
     draft: bool = False,
-) -> RecordingResult:
-    """Sinh trước giọng đọc rồi quay toàn bộ kịch bản bằng Playwright Chromium."""
+    capture_dir: Path | None = None,
+) -> RecordingResult | CaptureResult:
+    """Sinh trước giọng đọc rồi quay toàn bộ kịch bản bằng Playwright Chromium (hoặc chụp ảnh khi truyền ``capture_dir``)."""
+    if capture_dir is not None:
+        return capture_session(loaded, config, capture_dir)
     scratch_dir.mkdir(parents=True, exist_ok=True)
     raw_video_dir = scratch_dir / "raw_video"
     raw_video_dir.mkdir(parents=True, exist_ok=True)
@@ -1069,3 +1231,638 @@ def record_session(
         scale_factor=session.scale_factor,
         steps=final_steps,
     )
+
+
+class CaptureStepRunner(LiveStepRunner):
+    """Chạy kịch bản ở chế độ chụp ảnh tài liệu: không TTS, không video, khoanh đỏ vùng thao tác."""
+
+    def __init__(
+        self,
+        *,
+        page: Page,
+        session: Session,
+        config: StackConfig,
+        capture_dir: Path,
+        step_start_index: int = 1,
+        filename_prefix: str = "step",
+    ) -> None:
+        super().__init__(page=page, session=session, config=config, draft=True)
+        self.capture_dir = capture_dir
+        self.capture_dir.mkdir(parents=True, exist_ok=True)
+        self._next_step_index = step_start_index
+        self._filename_prefix = filename_prefix
+        self.captured_steps: list[CapturedStep] = []
+
+    def _prepare_clip(self, say: str | None) -> VoiceClip | None:
+        return None
+
+    def _wait_settled(self, extra_ms: int = 120) -> None:
+        self.page.wait_for_timeout(120)
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=3500)
+        except Exception:
+            pass
+        try:
+            self.page.wait_for_function(
+                "() => !document.querySelector('[aria-busy=\"true\"], .sk')",
+                timeout=4000,
+            )
+        except Exception:
+            pass
+        if extra_ms > 0:
+            self.page.wait_for_timeout(extra_ms)
+
+    def _measure_box(self, target: Locator) -> dict[str, float] | None:
+        try:
+            if not target.is_visible():
+                return None
+            raw = target.bounding_box()
+        except Exception:
+            return None
+        if not raw or raw["width"] <= 0 or raw["height"] <= 0:
+            return None
+        return {
+            "x": round(float(raw["x"]), 2),
+            "y": round(float(raw["y"]), 2),
+            "width": round(float(raw["width"]), 2),
+            "height": round(float(raw["height"]), 2),
+        }
+
+    def _scroll_and_measure(self, target: Locator) -> dict[str, float] | None:
+        vp_width, vp_height = self.session.viewport
+        box = self._measure_box(target)
+        if box is not None:
+            scrolled = False
+            try:
+                scrolled = bool(
+                    target.evaluate(
+                        """(el) => {
+                          const vw = window.innerWidth || document.documentElement.clientWidth || 1440;
+                          const vh = window.innerHeight || document.documentElement.clientHeight || 900;
+                          let moved = false;
+                          let parent = el.parentElement;
+                          while (parent && parent !== document.body && parent !== document.documentElement) {
+                            const st = window.getComputedStyle(parent);
+                            const ox = st.overflowX;
+                            const oy = st.overflowY;
+                            const er = el.getBoundingClientRect();
+                            const pr = parent.getBoundingClientRect();
+                            if ((ox === "auto" || ox === "scroll") && parent.scrollWidth > parent.clientWidth + 1) {
+                              if (er.right > pr.right - 12) {
+                                parent.scrollLeft += (er.right - pr.right) + 20;
+                                moved = true;
+                              } else if (er.left < pr.left + 12) {
+                                parent.scrollLeft -= (pr.left - er.left) + 20;
+                                moved = true;
+                              }
+                            }
+                            if ((oy === "auto" || oy === "scroll") && parent.scrollHeight > parent.clientHeight + 1) {
+                              if (er.bottom > pr.bottom - 12) {
+                                parent.scrollTop += (er.bottom - pr.bottom) + 20;
+                                moved = true;
+                              } else if (er.top < pr.top + 12) {
+                                parent.scrollTop -= (pr.top - er.top) + 20;
+                                moved = true;
+                              }
+                            }
+                            parent = parent.parentElement;
+                          }
+                          const r2 = el.getBoundingClientRect();
+                          if (r2.top < 56 || r2.bottom > vh - 64 || r2.left < 0 || r2.right > vw) {
+                            el.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+                            moved = true;
+                          }
+                          return moved;
+                        }"""
+                    )
+                )
+            except Exception:
+                out_of_comfort = box["y"] < 56 or (box["y"] + box["height"]) > (vp_height - 64)
+                out_horizontally = box["x"] < 0 or (box["x"] + box["width"]) > vp_width
+                if out_of_comfort or out_horizontally:
+                    try:
+                        target.scroll_into_view_if_needed()
+                        scrolled = True
+                    except Exception:
+                        pass
+            if scrolled:
+                self.page.wait_for_timeout(90)
+                box = self._measure_box(target)
+        return box
+
+    def _render_annotated_png(self, bbox: dict[str, float] | None, step_index: int) -> bytes:
+        if not self.session.internal:
+            html_snapshot = self.page.content()
+            for forbidden_field in ("landed_unit_cost", "purchase_rate"):
+                if forbidden_field in html_snapshot:
+                    raise RuntimeError(
+                        f"Phát hiện trường giá vốn {forbidden_field!r} trên DOM chụp ảnh công khai {self.session.code}!"
+                    )
+        visible_text = ""
+        try:
+            visible_text = self.page.evaluate("() => (document.body && document.body.innerText) || ''")
+        except Exception:
+            visible_text = ""
+        for draft_marker in ("[QA]", "legal-vn", "Lộc xác nhận", "TODO"):
+            if draft_marker in visible_text:
+                raise RuntimeError(
+                    f"Phát hiện chuỗi nháp {draft_marker!r} hiển thị trên màn hình chụp {self.session.code} "
+                    f"(bước {step_index}, url={self.page.url})!"
+                )
+        try:
+            if bbox is not None:
+                self.page.evaluate(
+                    "([rect, stepNo]) => window.__caveShowCaptureBox && window.__caveShowCaptureBox(rect, stepNo)",
+                    [bbox, step_index],
+                )
+                self.page.wait_for_timeout(30)
+            return self.page.screenshot(type="png", full_page=False)
+        finally:
+            try:
+                self.page.evaluate("() => window.__caveHideCaptureBox && window.__caveHideCaptureBox()")
+            except Exception:
+                pass
+
+    def _commit_capture(
+        self,
+        *,
+        action: str,
+        say: str | None,
+        png_bytes: bytes,
+        bbox: dict[str, float] | None,
+    ) -> None:
+        if not say or not say.strip() or action == "say":
+            return
+        idx = self._next_step_index
+        self._next_step_index += 1
+        img_path = self.capture_dir / f"{self._filename_prefix}-{idx:02d}.png"
+        img_path.write_bytes(png_bytes)
+        self.captured_steps.append(
+            CapturedStep(
+                index=idx,
+                action=action,
+                instruction=say.strip(),
+                image_path=img_path,
+                bbox=bbox,
+                url=self.page.url,
+            )
+        )
+
+    def say(self, text: str, *, pause: float = 0.35) -> None:
+        return
+
+    def pause(self, seconds: float = 0.6, *, say: str | None = None) -> None:
+        if say and say.strip():
+            self._wait_settled()
+            png = self._render_annotated_png(None, self._next_step_index)
+            self._commit_capture(action="pause", say=say, png_bytes=png, bbox=None)
+
+    def goto(
+        self,
+        path: str,
+        *,
+        say: str | None = None,
+        wait_ms: int = 450,
+        wait: int | float | None = None,
+        **_extra: Any,
+    ) -> None:
+        full_url = path if path.startswith("http") else f"{self.base_url}/{path.lstrip('/')}"
+        self.page.goto(full_url, wait_until="networkidle")
+        self._wait_settled(extra_ms=min(220, max(60, wait_ms // 2)))
+        if say and say.strip():
+            png = self._render_annotated_png(None, self._next_step_index)
+            self._commit_capture(action="goto", say=say, png_bytes=png, bbox=None)
+
+    def click(
+        self,
+        selector: str | None = None,
+        *,
+        role: tuple[str, Any] | str | None = None,
+        label: Any = None,
+        text: Any = None,
+        placeholder: Any = None,
+        test_id: str | None = None,
+        css: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        target = self._resolve_locator(
+            role=role,
+            label=label,
+            text=text,
+            placeholder=placeholder,
+            test_id=test_id,
+            css=css or selector,
+            nth=nth,
+            exact=exact,
+        )
+        bbox_before = self._scroll_and_measure(target)
+        has_say = bool(say and say.strip())
+        url_before = self.page.url
+        dialogs_before = self.page.locator("[role='dialog']:visible, dialog[open]:visible").count()
+        in_dialog_before = False
+        try:
+            in_dialog_before = bool(
+                target.evaluate("el => Boolean(el.closest('[role=\"dialog\"], dialog[open]'))")
+            )
+        except Exception:
+            in_dialog_before = False
+
+        pre_png: bytes | None = None
+        if has_say:
+            pre_png = self._render_annotated_png(bbox_before, self._next_step_index)
+
+        target.click()
+        self._wait_settled(extra_ms=160)
+
+        if not has_say:
+            return
+
+        dialogs_after = self.page.locator("[role='dialog']:visible, dialog[open]:visible").count()
+        new_modal_opened = (dialogs_after > dialogs_before) and (not in_dialog_before)
+        bbox_after = self._measure_box(target) if self.page.url == url_before else None
+
+        if self.page.url == url_before and not new_modal_opened and bbox_after is not None:
+            post_png = self._render_annotated_png(bbox_after, self._next_step_index)
+            self._commit_capture(action="click", say=say, png_bytes=post_png, bbox=bbox_after)
+        else:
+            assert pre_png is not None
+            self._commit_capture(action="click", say=say, png_bytes=pre_png, bbox=bbox_before)
+
+    def type(
+        self,
+        selector: str | None = None,
+        *,
+        text: str,
+        role: tuple[str, Any] | str | None = None,
+        label: Any = None,
+        placeholder: Any = None,
+        test_id: str | None = None,
+        css: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        clear: bool = True,
+        press_enter: bool = False,
+        enter: bool = False,
+        delay_ms: int = 75,
+        delay: int | None = None,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        target = self._resolve_locator(
+            role=role,
+            label=label,
+            placeholder=placeholder,
+            test_id=test_id,
+            css=css or selector,
+            nth=nth,
+            exact=exact,
+            editable_only=True,
+        )
+        bbox = self._scroll_and_measure(target)
+        target.click()
+        if clear:
+            target.fill("")
+        target.fill(text)
+        self._wait_settled(extra_ms=260)
+        bbox = self._measure_box(target) or bbox
+
+        has_say = bool(say and say.strip())
+        if press_enter or enter:
+            pre_png = self._render_annotated_png(bbox, self._next_step_index) if has_say else None
+            url_before = self.page.url
+            target.press("Enter")
+            self._wait_settled(extra_ms=160)
+            if has_say:
+                bbox_after = self._measure_box(target) if self.page.url == url_before else None
+                if bbox_after is not None:
+                    post_png = self._render_annotated_png(bbox_after, self._next_step_index)
+                    self._commit_capture(action="type", say=say, png_bytes=post_png, bbox=bbox_after)
+                else:
+                    assert pre_png is not None
+                    self._commit_capture(action="type", say=say, png_bytes=pre_png, bbox=bbox)
+            return
+
+        if has_say:
+            png = self._render_annotated_png(bbox, self._next_step_index)
+            self._commit_capture(action="type", say=say, png_bytes=png, bbox=bbox)
+
+    def press(
+        self,
+        key: str,
+        *,
+        role: tuple[str, str] | str | None = None,
+        label: str | None = None,
+        text: str | None = None,
+        placeholder: str | None = None,
+        test_id: str | None = None,
+        css: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        target: Locator | None = None
+        bbox_before: dict[str, float] | None = None
+        if any(v is not None for v in (role, label, text, placeholder, test_id, css)):
+            target = self._resolve_locator(
+                role=role,
+                label=label,
+                text=text,
+                placeholder=placeholder,
+                test_id=test_id,
+                css=css,
+                nth=nth,
+                exact=exact,
+                editable_only=(label is not None and text is None and role is None),
+            )
+            bbox_before = self._scroll_and_measure(target)
+
+        has_say = bool(say and say.strip())
+        url_before = self.page.url
+        pre_png = self._render_annotated_png(bbox_before, self._next_step_index) if has_say else None
+
+        if target is not None:
+            target.press(key)
+        else:
+            self.page.keyboard.press(key)
+        self._wait_settled(extra_ms=160)
+
+        if has_say:
+            bbox_after = self._measure_box(target) if target is not None else None
+            if bbox_after is not None or self.page.url != url_before or target is None:
+                post_png = self._render_annotated_png(bbox_after, self._next_step_index)
+                self._commit_capture(action="press", say=say, png_bytes=post_png, bbox=bbox_after)
+            else:
+                assert pre_png is not None
+                self._commit_capture(action="press", say=say, png_bytes=pre_png, bbox=bbox_before)
+
+    def select(
+        self,
+        *,
+        value: str | None = None,
+        option_label: str | None = None,
+        role: tuple[str, str] | str | None = None,
+        label: str | None = None,
+        css: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        target = self._resolve_locator(role=role, label=label, css=css, nth=nth, exact=exact)
+        bbox = self._scroll_and_measure(target)
+        if option_label is not None:
+            target.select_option(label=option_label)
+        elif value is not None:
+            target.select_option(value=value)
+        else:
+            raise ValueError("select() cần truyền value= hoặc option_label=.")
+        self._wait_settled(extra_ms=140)
+        if say and say.strip():
+            bbox_after = self._measure_box(target) or bbox
+            png = self._render_annotated_png(bbox_after, self._next_step_index)
+            self._commit_capture(action="select", say=say, png_bytes=png, bbox=bbox_after)
+
+    def check(
+        self,
+        *,
+        checked: bool = True,
+        role: tuple[str, str] | str | None = None,
+        label: str | None = None,
+        css: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        target = self._resolve_locator(role=role, label=label, css=css, nth=nth, exact=exact)
+        bbox = self._scroll_and_measure(target)
+        if checked:
+            target.check()
+        else:
+            target.uncheck()
+        self._wait_settled(extra_ms=120)
+        if say and say.strip():
+            bbox_after = self._measure_box(target) or bbox
+            png = self._render_annotated_png(bbox_after, self._next_step_index)
+            self._commit_capture(action="check", say=say, png_bytes=png, bbox=bbox_after)
+
+    def scroll(
+        self,
+        target_or_y: str | int | None = None,
+        *,
+        role: tuple[str, Any] | str | None = None,
+        label: Any = None,
+        text: Any = None,
+        placeholder: Any = None,
+        test_id: str | None = None,
+        css: str | None = None,
+        delta_y: int = 420,
+        y: int | None = None,
+        amount: int | None = None,
+        direction: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        bbox: dict[str, float] | None = None
+        resolved_css = css or (target_or_y if isinstance(target_or_y, str) else None)
+        if any(v is not None for v in (role, label, text, placeholder, test_id, resolved_css)):
+            target = self._resolve_locator(
+                role=role,
+                label=label,
+                text=text,
+                placeholder=placeholder,
+                test_id=test_id,
+                css=resolved_css,
+                nth=nth,
+                exact=exact,
+            )
+            try:
+                target.evaluate("el => el.scrollIntoView({behavior: 'instant', block: 'center'})")
+            except Exception:
+                target.scroll_into_view_if_needed()
+            self._wait_settled(extra_ms=120)
+            bbox = self._measure_box(target)
+        else:
+            dy = delta_y
+            if isinstance(target_or_y, int):
+                dy = target_or_y
+            elif y is not None:
+                dy = y
+            elif amount is not None:
+                dy = amount
+            elif direction == "up":
+                dy = -abs(delta_y)
+            elif direction == "top":
+                dy = -20000
+            elif direction == "bottom":
+                dy = 20000
+            self.page.evaluate("(offset) => window.scrollBy({top: offset, behavior: 'instant'})", dy)
+            self._wait_settled(extra_ms=120)
+
+        if say and say.strip():
+            png = self._render_annotated_png(bbox, self._next_step_index)
+            self._commit_capture(action="scroll", say=say, png_bytes=png, bbox=bbox)
+
+    def wait_for(
+        self,
+        selector: str | None = None,
+        *,
+        role: tuple[str, Any] | str | None = None,
+        label: Any = None,
+        text: Any = None,
+        placeholder: Any = None,
+        test_id: str | None = None,
+        css: str | None = None,
+        url: str | None = None,
+        seconds: float | None = None,
+        ms: int | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        timeout_ms: int = 10000,
+        timeout: int | None = None,
+        say: str | None = None,
+    ) -> None:
+        effective_timeout = timeout if timeout is not None else timeout_ms
+        resolved_css = css or selector
+        bbox: dict[str, float] | None = None
+        if any(v is not None for v in (role, label, text, placeholder, test_id, resolved_css)):
+            target = self._resolve_locator(
+                role=role,
+                label=label,
+                text=text,
+                placeholder=placeholder,
+                test_id=test_id,
+                css=resolved_css,
+                nth=nth,
+                exact=exact,
+                timeout_ms=effective_timeout,
+            )
+            if say and say.strip():
+                bbox = self._scroll_and_measure(target)
+        elif url is not None:
+            self.page.wait_for_url(f"**{url}**", timeout=effective_timeout)
+        elif seconds is not None:
+            self.page.wait_for_timeout(min(600, int(round(seconds * 1000))))
+        elif ms is not None:
+            self.page.wait_for_timeout(min(600, ms))
+
+        if say and say.strip():
+            self._wait_settled(extra_ms=100)
+            png = self._render_annotated_png(bbox, self._next_step_index)
+            self._commit_capture(action="wait_for", say=say, png_bytes=png, bbox=bbox)
+
+    def highlight(
+        self,
+        selector: str | None = None,
+        *,
+        role: tuple[str, Any] | str | None = None,
+        label: Any = None,
+        text: Any = None,
+        placeholder: Any = None,
+        test_id: str | None = None,
+        css: str | None = None,
+        nth: int = 0,
+        exact: bool = False,
+        say: str | None = None,
+        zoom: bool = False,
+    ) -> None:
+        target = self._resolve_locator(
+            role=role,
+            label=label,
+            text=text,
+            placeholder=placeholder,
+            test_id=test_id,
+            css=css or selector,
+            nth=nth,
+            exact=exact,
+        )
+        bbox = self._scroll_and_measure(target)
+        if say and say.strip():
+            self._wait_settled(extra_ms=80)
+            bbox = self._measure_box(target) or bbox
+            png = self._render_annotated_png(bbox, self._next_step_index)
+            self._commit_capture(action="highlight", say=say, png_bytes=png, bbox=bbox)
+
+
+def capture_session(
+    loaded: LoadedSession,
+    config: StackConfig,
+    capture_dir: Path,
+    *,
+    step_start_index: int = 1,
+    filename_prefix: str = "step",
+    browser: Any | None = None,
+) -> CaptureResult:
+    """Chạy kịch bản ở chế độ chụp ảnh PNG khoanh đỏ từng bước cho tài liệu hướng dẫn sử dụng."""
+    capture_dir.mkdir(parents=True, exist_ok=True)
+    session = loaded.session
+    vp_width, vp_height = session.viewport
+    scale_factor = 2 if session.device == "mobile" else 1
+
+    def _run_with_browser(active_browser: Any) -> CaptureResult:
+        storage_state = None
+        if session.login:
+            storage_state = _prepare_login_storage_state(active_browser, config, session.login)
+
+        ctx_kwargs: dict[str, Any] = {
+            "viewport": {"width": vp_width, "height": vp_height},
+            "device_scale_factor": scale_factor,
+            "locale": "vi-VN",
+            "timezone_id": "Asia/Ho_Chi_Minh",
+        }
+        if session.device == "mobile":
+            ctx_kwargs["is_mobile"] = True
+            ctx_kwargs["has_touch"] = True
+        if storage_state is not None:
+            ctx_kwargs["storage_state"] = storage_state
+
+        context = active_browser.new_context(**ctx_kwargs)
+        context.add_init_script(CAPTURE_OVERLAY_INIT_SCRIPT)
+        _attach_gateway_stub(context)
+
+        try:
+            page = context.new_page()
+            initial_path = "/" if (session.app == "shop" or session.login) else "/login/"
+            base_url = config.app_base_url(session.app)
+            page.goto(f"{base_url}{initial_path}", wait_until="networkidle")
+            page.wait_for_timeout(180)
+
+            runner = CaptureStepRunner(
+                page=page,
+                session=session,
+                config=config,
+                capture_dir=capture_dir,
+                step_start_index=step_start_index,
+                filename_prefix=filename_prefix,
+            )
+            print(
+                f"[capture] Đang chụp {session.code} — {session.title} ({vp_width}x{vp_height})...",
+                flush=True,
+            )
+            loaded.steps_fn(runner)
+        finally:
+            context.close()
+
+        return CaptureResult(
+            session=session,
+            capture_dir=capture_dir,
+            viewport=session.viewport,
+            scale_factor=scale_factor,
+            steps=runner.captured_steps,
+        )
+
+    if browser is not None:
+        return _run_with_browser(browser)
+
+    with sync_playwright() as pw:
+        launched = pw.chromium.launch(headless=True)
+        try:
+            return _run_with_browser(launched)
+        finally:
+            launched.close()

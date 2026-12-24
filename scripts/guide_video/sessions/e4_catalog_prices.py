@@ -36,8 +36,8 @@ def steps(s):
         say="Bấm Tải ảnh để đưa hình chụp thực tế lên trang món.",
     )
     s.highlight(
-        css="[role='dialog']",
-        say="Tránh chụp dính hoá đơn hay tên đầu mối. Nếu dùng ảnh minh hoạ thì bật công tắc để Shop ghi rõ.",
+        css="[role='dialog'] label.check-row",
+        say="Tránh chụp dính hoá đơn hay tên đầu mối. Nếu dùng ảnh minh hoạ thì bật công tắc Ảnh minh hoạ để Shop ghi rõ.",
         zoom=True,
     )
     s.click(role=("button", "Huỷ"), say="Đóng hộp tải ảnh. Hệ thống không xoá món mà chỉ ẩn khỏi Shop để giữ đơn cũ.")
@@ -52,7 +52,13 @@ def steps(s):
         zoom=True,
     )
     s.click(role=("button", "Lưu giá mới"), say="Bấm Lưu giá mới để ghi thêm dòng lịch sử giá bán cho mặt hàng.")
-    s.goto("/catalog/", say="Trở về màn Danh mục và giá để chuyển giữa bốn thẻ quản lý.")
+    s.goto("/catalog/")
+    s.wait_for(text="Thêm mặt hàng")
+    s.highlight(
+        role="tablist",
+        say="Trở về màn Danh mục và giá, thanh bốn thẻ phía trên giúp chuyển nhanh giữa Mặt hàng, Nhóm hàng, Bảng giá và Ưu đãi.",
+        zoom=True,
+    )
     s.click(
         role=("tab", "Nhóm hàng"),
         say="Thẻ Nhóm hàng quản lý danh mục hiển thị và đường dẫn thân thiện trên giao diện Shop.",
@@ -74,12 +80,17 @@ def steps(s):
     )
     s.wait_for(text="Tạo ưu đãi giảm giá")
     s.highlight(
-        css="input[name='name']",
-        say="Chọn giảm theo mặt hàng hoặc tổng đơn. Ưu đãi chỉ áp dụng cho đơn khách đặt mới.",
+        css="[role='radiogroup']:has(input[name='apply_on'])",
+        say="Tại nhóm Áp dụng cho, chọn giảm theo Mặt hàng hoặc Tổng đơn. Ưu đãi chỉ áp dụng cho đơn khách đặt mới.",
         zoom=True,
     )
-    s.goto("/catalog/", say="Quay lại thẻ Mặt hàng khi cần rà soát và cập nhật hàng loạt bằng bảng tính Excel.")
+    s.goto("/catalog/")
     s.wait_for(text="Tải file Excel")
+    s.highlight(
+        role=("tab", "Mặt hàng"),
+        say="Quay lại thẻ Mặt hàng khi cần rà soát và cập nhật hàng loạt bằng bảng tính Excel.",
+        zoom=True,
+    )
     s.highlight(
         css="[data-testid='item-export']",
         say="Bấm Tải file Excel để xuất đúng danh sách món đang lọc ra máy tính và chỉnh giá nhanh.",

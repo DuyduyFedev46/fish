@@ -50,8 +50,8 @@ def steps(s):
         zoom=True,
     )
     s.highlight(
-        role=("button", "Sao chép mã đơn"),
-        say="Trang công khai ẩn toàn bộ tên, số điện thoại và địa chỉ người nhận để bảo mật.",
+        css="main div:has(> h1)",
+        say="Đầu trang đơn công khai chỉ hiện mã đơn và nút Sao chép mã đơn; toàn bộ tên, số điện thoại và địa chỉ người nhận đều được ẩn để bảo mật.",
         zoom=True,
     )
     s.scroll(

@@ -1,6 +1,7 @@
 """Kịch bản video hướng dẫn E7 — Gọi xác nhận đơn (ERP nội bộ)."""
 
 from guide_video.dsl import Session
+from guide_video.sessions._demo_polish import polish_call_scripts
 
 SESSION = Session(
     code="E7",
@@ -14,6 +15,7 @@ SESSION = Session(
 
 
 def steps(s):
+    polish_call_scripts(s)
     s.say("Chào anh chị, phần này hướng dẫn quy trình gọi xác nhận đơn trên hệ thống Cá Về.")
     s.goto("/confirmation/", say="Sau khi đăng nhập, nhân viên gọi xác nhận vào thẳng hàng chờ Gọi xác nhận.")
     s.wait_for(text="Đến giờ gọi")

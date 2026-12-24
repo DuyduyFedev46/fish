@@ -21,7 +21,7 @@ Công cụ `scripts/guide_video/` tự động dựng môi trường local tách
 | `dsl.py` | Khai báo `Session`, nạp tệp kịch bản trong `sessions/` và bộ thu lời thoại tĩnh trước khi bấm máy. |
 | `stack.py` | Xuất mã nguồn sạch từ `--ref` (mặc định `origin/main` sau `git fetch`) ra `/tmp/cave-video-src-NN` (cache theo SHA), dùng chung venv backend `/tmp/cave-video-shared/backend-venv`, dựng bộ máy chủ cổng `--ports NN` (`NN00` backend, `NN01` Shop static, `NN02` ERP static) trên SQLite tạm `/tmp/cave-video-NN/`, nạp dữ liệu giả và giả lập thanh toán IPN. |
 | `tts.py` | Sinh giọng đọc mặc định bằng `gTTS` (`lang="vi"`, Google Dịch), tăng tốc đọc qua FFmpeg `atempo=1.15`; khi lỗi mạng tự thử lại 3 lần trước khi rơi về `edge-tts` (`vi-VN-HoaiMyNeural`) rồi `say -v Linh` của macOS; xuất WAV PCM 16-bit mono 44.1 kHz và cache theo `(bộ đọc, tốc độ, SHA-256 câu thoại)`. |
-| `recorder.py` | Quay màn hình bằng Playwright Python (`record_video_size` khớp đúng CSS viewport 390×844 / 1440×900 ở DPI 2x), vẽ con trỏ giả, vòng sáng khi bấm, khung khoanh vùng và ghi `recording.json`. |
+| `recorder.py` | Quay màn hình bằng Playwright Python (`record_video_size` khớp đúng CSS viewport 390×844 / 1440×900 ở DPI 2x), vẽ con trỏ giả, vòng sáng khi bấm, khung khoanh vùng và ghi `recording.json`; đồng thời có **chế độ chụp ảnh** (`capture_session` / `record_session(..., capture_dir=...)`) lưu PNG khoanh đỏ kèm số bước (không gọi giọng đọc, không quay video) phục vụ `scripts/guide_doc/render_doc.py`. |
 | `compose.py` | Dựng thẻ mở đầu (có nhãn **Nội bộ** nếu `internal=True`), phóng cận cảnh `1,6–2,2x` (vào `0,4 s`, ra `0,4 s`), phụ đề tiếng Việt cháy chữ, thẻ kết logo Cá Về và trộn âm thanh chuẩn mẫu. |
 | `index.py` | Sinh `~/Movies/CaVe-HDSD/index.html` có bảng lọc Shop / ERP và trình phát xem trực tiếp. |
 | `render.py` | CLI chính: tự khởi tạo `.venv` riêng của công cụ nếu chưa có, điều phối `stack` → `recorder` → `compose` → `index`. |
@@ -60,6 +60,9 @@ python3 scripts/guide_video/render.py --session s1_browse --ports 82 --draft
 python3 scripts/guide_video/render.py --session s1_browse --session s2_checkout --ports 82
 python3 scripts/guide_video/render.py --all --ports 82
 
+# Xuất tài liệu hướng dẫn sử dụng đầy đủ (HTML offline + PDF khổ A4) dùng chung kịch bản ở chế độ chụp ảnh
+python3 scripts/guide_doc/render_doc.py --ports 84
+
 # Chạy song song nhiều worker trên các đầu cổng khác nhau (không đụng nhau)
 # Worker V1: --ports 81 (8100/8101/8102)
 # Worker V2: --ports 82 (8200/8201/8202)
@@ -79,6 +82,8 @@ python3 scripts/guide_video/stack.py stop --ports 82
 > **Quy tắc cổng:** Không bao giờ truyền `--ports 80`, `30`, `31` (bị chặn để bảo vệ cổng `8000/3000/3100` của e2e). Nếu cổng đang bận bởi tiến trình lạ, `stack.py` dừng ngay và báo lỗi, tuyệt đối không tự kill.
 
 ## 4. Viết phần kịch bản mới (`sessions/<mã thường>_<slug>.py`)
+
+Các kịch bản dùng chung cho cả quay video (`render.py`) và chụp ảnh tài liệu (`guide_doc/render_doc.py`), gồm nhóm Shop (`s1_browse`..`s5_policies_kitchen`, `s6_hot_deal`) và nhóm ERP nội bộ (`e1_login_overview`..`e11_staff_permissions`, `e4b_category_tree`, `e8b_my_deliveries`, `e12_hot_deal`, `e13_cms_content`, `e14_install_erp_app`, `e15_profit_report`).
 
 Tạo tệp mới, ví dụ `scripts/guide_video/sessions/e2_receive_batches.py`:
 

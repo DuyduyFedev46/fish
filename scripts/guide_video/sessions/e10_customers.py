@@ -42,8 +42,9 @@ def steps(s):
     )
     s.wait_for(text="Địa chỉ giao mặc định")
     s.highlight(
-        css="#customer-detail",
-        say="Trang khách hàng không gắn trợ lý AI để dữ liệu cá nhân không bao giờ gửi ra ngoài.",
+        role=("region", "Liên hệ"),
+        say="Khối Liên hệ lưu thông tin nhận hàng của khách; trang này không gắn khung Trợ lý AI để dữ liệu cá nhân không bao giờ gửi ra ngoài.",
+        zoom=True,
     )
     s.click(
         role=("button", "Sửa thông tin"),
