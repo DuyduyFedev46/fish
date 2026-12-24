@@ -3,6 +3,8 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "@/shared/ui/tokens.css";
 import "@/shared/ui/globals.css";
 import { AuthProvider } from "@/features/auth/components/AuthProvider";
+import PwaRegister from "@/features/pwa/PwaRegister";
+import { APP_SHORT_NAME, MANIFEST_HREF, PWA_ENABLED } from "@/features/pwa/config";
 import { THEME_INIT_SCRIPT } from "@/shared/ui/themeScript";
 
 // Tự host font (C.6/K8 — QA baseline 27/09: LCP mobile 2829ms do 2 stylesheet Google Fonts
@@ -38,6 +40,16 @@ export const metadata: Metadata = {
     ],
     apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
+  ...(PWA_ENABLED
+    ? {
+        manifest: MANIFEST_HREF,
+        appleWebApp: {
+          capable: true,
+          title: APP_SHORT_NAME,
+          statusBarStyle: "default",
+        },
+      }
+    : {}),
 };
 
 export const viewport: Viewport = {
@@ -55,6 +67,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="stylesheet" href="/fonts/material-symbols.css" />
       </head>
       <body>
+        <PwaRegister />
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

@@ -13,6 +13,7 @@ import { useDrawerFocus } from "../useDrawerFocus";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { CommandSearch } from "./CommandSearch";
+import InstallPrompt from "@/features/install-prompt/InstallPrompt";
 import { aiVisible } from "@/shared/lib/features";
 import { OfflineBanner, useOffline } from "../states/OfflineBanner";
 import {
@@ -147,6 +148,7 @@ export function Shell({ viewer, userName, roleText, onLogout, accountHref, child
       />
 
       <div className="center">
+        <InstallPrompt pathname={pathname} />
         <Topbar
           title={titleFor(pathname, titleItem)}
           drawerOpen={drawerOpen}

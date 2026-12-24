@@ -3,6 +3,7 @@
    Mobile-first: mặc định cho 360px, mở rộng ở 768px (menu trái cố định) và 1024px (khung 2 cột). */
 
 /* ---------- Nền tảng ---------- */
+:root{--h-install-bar:44px}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{height:100%}
@@ -402,6 +403,8 @@ table.data tbody tr.empty-row td{white-space:normal;border-bottom:1px solid var(
 
 /* ---------- Màn ngoài console: đăng nhập · đặt mật khẩu · chưa phân quyền · 404 ---------- */
 .login{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:max(var(--space-10),env(safe-area-inset-top)) var(--space-5) max(var(--space-6),env(safe-area-inset-bottom));background:var(--surface)}
+.install-bar + .login{min-height:calc(100vh - var(--h-install-bar));min-height:calc(100dvh - var(--h-install-bar))}
+.login:focus{outline:none}
 .card{background:var(--surface);width:min(400px,100%);padding:0;animation:rise-in var(--dur-slow) var(--ease-out)}
 .lg{display:flex;align-items:center;gap:var(--space-2-5);margin-bottom:var(--space-5)}
 .lg .mark{width:32px;height:32px}
@@ -678,3 +681,4 @@ table.lt tr.lt-click{cursor:pointer}
 /* Trang form có thanh nút dính đáy (FormPage, nút canh phải): đẩy toast lên trên thanh để không che nút Lưu / Gửi. */
 body:has([data-action-bar]) .toast-stack{bottom:calc(var(--action-bar-h) + var(--space-3))}
 @media (max-width:767px){body:has([data-action-bar]) .toast-stack{bottom:calc(var(--bottom-nav-h) + var(--action-bar-h) + var(--space-3))}}
+@media print{.install-bar{display:none!important}}

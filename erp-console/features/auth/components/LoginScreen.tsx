@@ -4,6 +4,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import InstallPrompt from "@/features/install-prompt/InstallPrompt";
 import { BrandMark } from "@/shared/ui/BrandMark";
 import { Icon } from "@/shared/ui/Icon";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
@@ -68,8 +69,10 @@ function LoginForm() {
   };
 
   return (
-    <main className="login">
-      <form className="card" onSubmit={onSubmit} noValidate>
+    <>
+      <InstallPrompt pathname="/login/" />
+      <main className="login" tabIndex={-1}>
+        <form className="card" onSubmit={onSubmit} noValidate>
         <div className="lg">
           <BrandMark />
           <div>
@@ -145,7 +148,8 @@ function LoginForm() {
           </div>
         )}
       </form>
-    </main>
+      </main>
+    </>
   );
 }
 
