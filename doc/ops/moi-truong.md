@@ -182,6 +182,11 @@ Các job đều idempotent (khoá dòng, chạy lại không làm hai lần). Lo
 - **Shop, cờ cài app lên màn hình điện thoại:** `NEXT_PUBLIC_PWA_MODE` = `off` (mặc định khi vắng cờ hoặc giá trị lạ) · `staging` · `production` (đọc ở một chỗ, `frontend/features/pwa/config.ts`). Staging truyền `NEXT_PUBLIC_PWA_MODE=staging` và kiểm `node scripts/check-pwa-build.mjs --mode staging`; production giữ mặc định tắt (`node scripts/check-pwa-build.mjs --mode off`) cho tới khi có tên miền thật và Duy duyệt bật. Khi cần tắt gấp lớp chạy nền trên máy khách đã cài, làm theo runbook `doc/ops/shop-app-go-khan.md`.
 - **ERP, cờ cài app (`Cá Về Quản lý`):** `NEXT_PUBLIC_PWA_MODE` = `off` (mặc định khi vắng cờ hoặc giá trị lạ) · `staging` · `production` (đọc ở một chỗ, `erp-console/features/pwa/config.ts`). Staging luôn bật `NEXT_PUBLIC_PWA_MODE=staging` (tên `"Cá Về Quản lý (thử)"`, màu cam `#B45309`, kiểm `--mode staging`); production chỉ truyền `NEXT_PUBLIC_PWA_MODE=production` sau khi Duy duyệt lên thật EI-1 (trước đó để vắng cờ và kiểm `--mode off`). Lớp chạy nền ERP chỉ lưu `/offline/` và `/brand/icon-192.png`, đăng xuất (`endSession`) xoá sạch mọi kho đệm. Khi cần gỡ khẩn lớp chạy nền ERP trên máy nhân viên đã cài: chép `erp-console/scripts/sw-kill.js` đè lên `erp-console/public/sw.js`, build vắng cờ (`NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=... npm run build && node scripts/check-pwa-build.mjs --mode off --kill-switch`), deploy rồi khôi phục lại `public/sw.js` sau khi các máy đã tự gỡ.
 - **ERP, cờ giao diện AI:** `NEXT_PUBLIC_AI_FEATURES` (đọc ở một chỗ, `erp-console/shared/lib/features.ts`). **Mặc định tắt**: vắng cờ hoặc giá trị khác "1" đều ẩn menu, trang `/ai/*`, khối Trợ lý AI và nút AI (SR-HIDE-AI-01). Build với `NEXT_PUBLIC_AI_FEATURES=1` để bật lại. Cờ chỉ ẩn giao diện, backend `AI_ENABLED` là việc riêng.
+- **ERP, tài liệu hướng dẫn `/guide/` (HD-2):** tài liệu HDSD (đầu ra `scripts/guide_doc/render_doc.py`, ở máy Duy
+  `~/Documents/CaVe-HDSD/`, không commit) được đăng **ngoài** bản build ERP. `firebase deploy` thay toàn bộ site nên **mỗi
+  lần deploy ERP xong phải đăng lại**: `TOKEN=$(gcloud auth print-access-token) python3 -u scripts/guide_doc/publish_guide.py --site cangca-erp-staging`
+  (production: `--site cangca-erp`). Script chép phiên bản đang chạy rồi chỉ thêm `/guide/**`; kiểm
+  `curl -s -o /dev/null -w "%{http_code}" https://cangca-erp.web.app/guide/` ra 200. Ai có link đều mở được (header noindex).
 - Sau khi build, grep thư mục `out/_next` để chắc bản build trỏ đúng URL. Thư mục `out/` đang chứa bản build nào thì deploy ra đúng bản đó.
 - Staging được gắn header `X-Robots-Tag: noindex, nofollow` qua `firebase.staging.json` để chặn máy tìm kiếm index; sau deploy kiểm bằng `curl -sI https://cangca-loc-staging.web.app/shop/ | grep -i x-robots-tag` và `https://cangca-erp-staging.web.app/`.
 
@@ -366,3 +371,8 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
 - **2026-12-24 tối — Bật cài app ERP production (EI-1)** (Duy: "golive hết đi"). ERP build `NEXT_PUBLIC_PWA_MODE=production` từ main `f01944d`,
   `check-pwa-build --mode production` + `check-no-mock` xanh, không còn URL staging/localhost. Manifest "Cá Về Quản lý" / "CV Quản lý", `/sw.js` no-cache.
   Rollback: build lại vắng cờ (`--mode off`); gỡ khẩn lớp chạy nền trên máy đã cài theo mục cờ ERP ở trên (`scripts/sw-kill.js`).
+- **2026-12-25 — Đăng tài liệu HDSD lên ERP `/guide/` (HD-1, HD-2)** (Duy: "đẩy cái html này lên 1 đường dẫn của prod cave").
+  `scripts/guide_doc/publish_guide.py`: production chép phiên bản `1085c887e2905949` → phát hành `ea70a2d262ef1df9`
+  (391 file thêm), staging chép `15705546a15803a6` → `c4c2b9b1bb3aba53`. Kiểm: `/guide/`, ảnh, PDF 200; `/`, `/login/`,
+  `/offline/`, `/sw.js`, manifest vẫn 200; CSP + `X-Robots-Tag: noindex` giữ. Rollback: Firebase Hosting → Rollback về
+  phiên bản cũ ở trên.
