@@ -14,7 +14,7 @@ cùng site ERP tại `/guide/` (production `cangca-erp.web.app/guide/`, staging 
 
 ## HD-2 · Mở tài liệu hướng dẫn từ ERP · Must · FE
 
-- **AC1** Menu trái có mục **"Hướng dẫn sử dụng"** (icon `menu_book`) nằm **cuối menu, tách khỏi các nhóm nghiệp vụ**
+- **AC1** Menu trái có mục **"Hướng dẫn sử dụng"** (icon `help`, có sẵn trong tập con font tự host) nằm **cuối menu, tách khỏi các nhóm nghiệp vụ**
   (khu chân menu, dưới nhóm Quản trị). Hiện cho **mọi người đã đăng nhập vào được ERP** (mọi vai, kể cả superuser không
   nhóm). Menu thu gọn 60 px: chỉ icon, có tooltip/aria-label "Hướng dẫn sử dụng".
 - **AC2** Bấm mục này mở `/guide/` ở **thẻ mới** (`target="_blank"`, `rel="noopener"`), là thẻ `<a>` thường (không đi
