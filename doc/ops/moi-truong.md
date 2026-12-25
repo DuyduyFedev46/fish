@@ -376,3 +376,4 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
   (391 file thêm), staging chép `15705546a15803a6` → `c4c2b9b1bb3aba53`. Kiểm: `/guide/`, ảnh, PDF 200; `/`, `/login/`,
   `/offline/`, `/sw.js`, manifest vẫn 200; CSP + `X-Robots-Tag: noindex` giữ. Rollback: Firebase Hosting → Rollback về
   phiên bản cũ ở trên.
+- **2026-12-25 — HD-2 mục "Hướng dẫn sử dụng" lên ERP staging** (main `6d337d2`): build `NEXT_PUBLIC_PWA_MODE=staging`, `check-no-mock` + `check-pwa-build --mode staging` xanh, không `localhost`. Đăng lại `/guide/` bằng `publish_guide.py --site cangca-erp-staging` (phiên bản `29927a978a585c4b`); `/guide/`, ảnh, `/`, `/login/`, `/sw.js` 200. Production chưa đổi, chờ Duy.
