@@ -1,24 +1,27 @@
 "use client";
 
-// Menu tài khoản ở góc phải topbar (UI-RULES §2.2): Tài khoản của tôi · AI của tôi · Đăng xuất.
+// Menu tài khoản ở góc phải topbar (UI-RULES §2.2, HD-2): Tài khoản của tôi · AI của tôi · Hướng dẫn sử dụng · Đăng xuất.
 // Bàn phím: Enter/Space/mũi tên xuống mở, Esc đóng (trả focus về nút), mũi tên lên/xuống/Home/End di chuyển.
 // Không nút đăng xuất ở chỗ nào khác của khung.
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { GUIDE_ICON, GUIDE_LABEL, GUIDE_URL } from "@/shared/lib/nav";
 import { Icon } from "../Icon";
 
 type Props = {
   userName: string;
   roleText: string;
   accountHref?: string;
-  /** Bỏ trống = người này không có màn "AI của tôi" → menu chỉ còn 2 dòng. */
+  /** Bỏ trống = người này không có màn "AI của tôi" → menu chỉ còn 3 dòng. */
   aiSettingsHref?: string;
   onLogout: () => Promise<void>;
+  /** Cho phép dựng sẵn trạng thái mở trong kiểm thử đơn vị (SSR/static markup). */
+  defaultOpen?: boolean;
 };
 
-export function AvatarMenu({ userName, roleText, accountHref, aiSettingsHref, onLogout }: Props) {
-  const [open, setOpen] = useState(false);
+export function AvatarMenu({ userName, roleText, accountHref, aiSettingsHref, onLogout, defaultOpen = false }: Props) {
+  const [open, setOpen] = useState(defaultOpen);
   const [loggingOut, setLoggingOut] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -123,6 +126,18 @@ export function AvatarMenu({ userName, roleText, accountHref, aiSettingsHref, on
               AI của tôi
             </Link>
           )}
+          <a
+            href={GUIDE_URL}
+            target="_blank"
+            rel="noopener"
+            role="menuitem"
+            className="am-item"
+            tabIndex={-1}
+            onClick={() => setOpen(false)}
+          >
+            <Icon name={GUIDE_ICON} />
+            {GUIDE_LABEL}
+          </a>
           <button
             type="button"
             role="menuitem"
