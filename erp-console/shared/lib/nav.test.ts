@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVE_NAV_KEYS,
   canView,
+  GUIDE_ICON,
+  GUIDE_LABEL,
+  GUIDE_URL,
   homeLabel,
   homePath,
   isNavActive,
@@ -403,5 +406,23 @@ describe("EM-1: menu ERP gọn cho giai đoạn mới mở Shop", () => {
       permissions: [PERM.viewSupplier, PERM.viewItem],
     });
     expect(homePath(hiddenFirstThenVisible)).toBe("/suppliers/");
+  });
+});
+
+describe("HD-2: hằng số Hướng dẫn sử dụng tách khỏi bảng NAV", () => {
+  it("khai báo một nguồn hằng số cho đích /guide/, nhãn và icon", () => {
+    expect(GUIDE_URL).toBe("/guide/");
+    expect(GUIDE_LABEL).toBe("Hướng dẫn sử dụng");
+    expect(GUIDE_ICON).toBe("help");
+  });
+
+  it("không thêm vào NAV, ACTIVE_NAV_KEYS, menuItems, visibleNav và không khớp navMatch", () => {
+    expect(NAV).toHaveLength(30);
+    expect(ACTIVE_NAV_KEYS.size).toBe(16);
+    expect(NAV.some((n) => n.href === GUIDE_URL || n.label === GUIDE_LABEL)).toBe(false);
+    expect(menuItems(OWNER).some((n) => n.href === GUIDE_URL || n.label === GUIDE_LABEL)).toBe(false);
+    expect(visibleNav(OWNER).some((n) => n.href === GUIDE_URL || n.label === GUIDE_LABEL)).toBe(false);
+    expect(navMatch("/guide/")).toBeUndefined();
+    expect(navMatch("/guide/orders/")).toBeUndefined();
   });
 });

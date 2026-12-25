@@ -559,6 +559,11 @@ export const AI_SETTINGS_HREF = "/ai/settings/";
 export const ACCOUNT_HREF = "/account/";
 export const ACCOUNT_LABEL = "Tài khoản của tôi";
 
+/** HD-2: tài liệu "Hướng dẫn sử dụng" tĩnh cùng site ERP (mở ở thẻ mới, mọi người vào ERP đều thấy, không thuộc bảng NAV). */
+export const GUIDE_URL = "/guide/";
+export const GUIDE_LABEL = "Hướng dẫn sử dụng";
+export const GUIDE_ICON = "help";
+
 /**
  * EM-1 (Duy chốt 20/12/2026): thu gọn menu ERP cho giai đoạn mới mở Shop — chỉ hiện các mục phục vụ bán hàng,
  * nhập lô/kho đang bán và quản trị nhân sự, phân quyền. Không xoá trang: `canView()` vẫn xét quyền thật trên `NAV`

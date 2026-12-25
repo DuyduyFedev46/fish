@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { BrandMark } from "../BrandMark";
 import { Icon } from "../Icon";
-import { NAV_SECTIONS, type NavItem } from "@/shared/lib/nav";
+import { GUIDE_ICON, GUIDE_LABEL, GUIDE_URL, NAV_SECTIONS, type NavItem } from "@/shared/lib/nav";
 
 type Props = {
   items: NavItem[];
@@ -82,6 +82,19 @@ export function Sidebar({ items, current, collapsed, onToggleCollapsed, open, on
           </div>
         ))}
       </nav>
+      <div className="rail-foot">
+        <a
+          href={GUIDE_URL}
+          target="_blank"
+          rel="noopener"
+          onClick={open ? onCloseDrawer : undefined}
+          title={collapsed ? GUIDE_LABEL : undefined}
+          aria-label={collapsed ? GUIDE_LABEL : undefined}
+        >
+          <Icon name={GUIDE_ICON} />
+          <span className="nav-label">{GUIDE_LABEL}</span>
+        </a>
+      </div>
     </aside>
   );
 }
