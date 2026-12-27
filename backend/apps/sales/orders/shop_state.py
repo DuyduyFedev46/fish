@@ -40,7 +40,9 @@ def order_state(order, *, now, note=None, has_payment=False) -> str:
     status = order.status
     if status == O.BOOKED:
         expires = order.booked_expires_at
-        return "hold_expired" if expires is not None and now >= expires else "awaiting_payment"
+        if expires is not None and now >= expires:
+            return "payment_short" if has_payment else "hold_expired"
+        return "awaiting_payment"
     if status == O.AUTO_CANCELLED:
         return "cancelled" if has_payment else "expired"
     if status == O.CANCELLED:

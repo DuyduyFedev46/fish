@@ -182,7 +182,11 @@ class ConfirmationRouteTests(ConfirmationL2BaseTestCase):
         res = client_for(self.owner).get("/api/dashboard/attention/")
         self.assertEqual(res.status_code, 200)
         for key, value in res.json().items():
-            self.assertIsInstance(value, int, key)
+            if key == "underpaid_held":
+                self.assertEqual(set(value.keys()), {"count", "alert_hours", "items"})
+                self.assertIsInstance(value["count"], int)
+            else:
+                self.assertIsInstance(value, int, key)
         body = res.content.decode()
         self.assertNotIn(FAKE_PHONE, body)
         self.assertNotIn("Nguyễn Huệ", body)

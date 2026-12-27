@@ -1,6 +1,7 @@
 """
-02b §3.3 — thứ tự kiểm lỗi tạo đơn Shop: SHOP_CLOSED, VALIDATION, đơn cũ (200), INVALID_QTY, POLICY_CHANGED, OUT_OF_STOCK.
-BR-BH-17 (mã lỗi nay là SHOP_CLOSED / VALIDATION.fields.consent), BR-BH-22, BR-BH-24, BR-BH-27. Dữ liệu giả.
+02b §3.1, §3.3 — thứ tự kiểm lỗi tạo đơn Shop:
+SHOP_CLOSED -> VALIDATION -> đơn cũ (200) -> SHOP_PAUSED -> INVALID_QTY -> POLICY_CHANGED -> trần BR-BH-31 -> voucher -> OUT_OF_STOCK.
+BR-BH-17 (mã lỗi nay là SHOP_CLOSED / VALIDATION.fields.consent), BR-BH-22, BR-BH-24, BR-BH-27, BR-BH-37. Dữ liệu giả.
 """
 from django.contrib.auth import get_user_model
 from django.test import override_settings
@@ -118,3 +119,45 @@ class ConsentOptionalTests(ErrorOrderBase):
         self.user = User.objects.create_user(username="author2", password="x")
         self.publish_policy()
         self.assertEqual(self.post([("MUC-ONG", "1")]).status_code, 201)
+
+
+@override_settings(PRIVACY_CONSENT_REQUIRED=True)
+class ShopPausedOrderErrorPrecedenceTests(ErrorOrderBase):
+    """OS-1 / BR-BH-37 (02b §3.1): SHOP_PAUSED đứng sau SHOP_CLOSED, VALIDATION, đơn cũ (200), và trước INVALID_QTY."""
+
+    def test_shop_closed_comes_before_shop_paused(self):
+        from apps.sales.shop_ordering import services as shop_ordering_services
+
+        shop_ordering_services.pause(actor=self.user, reason_code="PAYMENT_ISSUE")
+        resp = self.post([("MUC-ONG", "1")])
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json()["code"], "SHOP_CLOSED")
+
+    def test_validation_and_replay_come_before_shop_paused_which_comes_before_invalid_qty(self):
+        from apps.sales.shop_ordering import services as shop_ordering_services
+
+        v1 = self.publish_policy()
+        consent_kw = {"privacy_consent": {"accepted": True, "policy_version_id": v1.pk}}
+        first = self.post([("MUC-ONG", "1")], client_request_id=REQUEST_ID, **consent_kw)
+        self.assertEqual(first.status_code, 201, first.content)
+
+        shop_ordering_services.pause(actor=self.user, reason_code="SYSTEM_ISSUE")
+
+        # 1) VALIDATION đứng trước SHOP_PAUSED
+        bad_val = self.post([("MUC-ONG", "0.25")], delivery_address="", **consent_kw)
+        self.assertEqual(bad_val.status_code, 400)
+        self.assertEqual(bad_val.json()["code"], "VALIDATION")
+
+        # 2) Đơn cũ (client_request_id đã có) đứng trước SHOP_PAUSED
+        replay = self.post([("MUC-ONG", "1")], client_request_id=REQUEST_ID, **consent_kw)
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.json()["order_code"], first.json()["order_code"])
+
+        # 3) SHOP_PAUSED đứng trước INVALID_QTY và POLICY_CHANGED
+        paused_resp = self.post(
+            [("MUC-ONG", "0.25")],
+            privacy_consent={"accepted": True, "policy_version_id": 999999},
+        )
+        self.assertEqual(paused_resp.status_code, 503, paused_resp.content)
+        self.assertEqual(paused_resp.json()["code"], "SHOP_PAUSED")
+

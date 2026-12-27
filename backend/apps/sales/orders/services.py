@@ -11,7 +11,10 @@ BusinessError. actor=None nghĩa là Hệ thống.
                           mọi thành phần; BR-BH-08/DM-07 đóng băng giá & công thức.
                           Mã giảm giá (SHOP-3b-04, BR-DM-17…21): tối đa 1 mã/đơn, KHÔNG cộng dồn với PricingRule (lấy
                           lợi hơn; hoà thì giữ ưu đãi tự động -> VOUCHER_INVALID BETTER_PROMO), giữ 1 lượt khi tạo đơn.
-- cancel_unpaid_expired : job TTL BR-BH-03/04 — idempotent, actor=None; nhả lượt mã của đơn hết giờ (BR-DM-20).
+                          OS-1 (BR-BH-37): kiểm cờ tạm ngưng nhận đơn ở đầu hàm và cuối transaction.
+- cancel_unpaid_expired : job TTL BR-BH-03/04 — idempotent, actor=None; nhả lượt mã của đơn hết giờ (BR-DM-20);
+                          OS-2 (BR-BH-03 sửa): giữ lại đơn đã có tiền về (kiểm dưới khoá đơn).
+- cancel_underpaid_order: OS-2-AC5 — huỷ đơn giữ chỗ đã chuyển thiếu, nhả giữ chỗ + lượt mã, lập phiếu hoàn tiền PENDING.
 - cancel_paid_order     : hoàn kho lô gốc (CANCEL_RESTORE), audit (BR-HT-05).
 """
 import datetime
@@ -37,6 +40,7 @@ from apps.sales.credit_notes import services as credit_note_services
 from apps.sales.customers import services as customers
 from apps.sales.models import SalesOrder, SalesOrderLine, SalesOrderLineBatch
 from apps.sales.orders import voucher_redemptions
+from apps.sales.shop_ordering import services as shop_ordering_services
 from apps.sales.orders.consent import resolve_privacy_consent
 from apps.sales.orders.discount_cap import cap_order_discount, scale_line_discounts
 from apps.sales.orders.shop_errors import (
@@ -518,6 +522,9 @@ def create_order(
     if not lines:
         raise BusinessError("Đơn hàng phải có ít nhất một dòng.")
 
+    # OS-1 (BR-BH-37, 02b §3.1): kiểm sớm trước _resolve_lines (sau bước tra đơn cũ của place_order).
+    shop_ordering_services.ensure_ordering_open()
+
     # BR-BH-22: kiểm số lượng ở máy chủ, trước giữ chỗ và trước mọi ghi DB.
     resolved = _resolve_lines(lines)
     _check_line_quantities(resolved)
@@ -649,6 +656,9 @@ def create_order(
                     raise OutOfStockError([{"item_code": item.code, "stock_level": level}]) from None
             total += amount
 
+        # OS-1-AC3 (02b §3.1): kiểm lại cuối transaction — nếu vừa bấm tạm ngưng thì rollback cả đơn, giữ chỗ và lượt mã.
+        shop_ordering_services.ensure_ordering_open()
+
         # BR-BH-15 (Q6): tổng đơn là số NGUYÊN ĐỒNG, half-up — dòng đơn vẫn giữ 2 chữ số
         # thập phân (_q) như trước; chỉ tổng cuối cùng làm tròn để khớp số gửi cổng SePay.
         order.total_amount = _q_vnd(total)
@@ -685,10 +695,12 @@ def place_order(*, client_request_id=None, **kwargs):
 
 def cancel_unpaid_expired(*, now=None):
     """
-    Quét đơn BOOKED quá booked_expires_at -> AUTO_CANCELLED + nhả mọi giữ chỗ.
+    Quét đơn BOOKED quá booked_expires_at -> AUTO_CANCELLED + nhả mọi giữ chỗ (chỉ đơn chưa có tiền về, OS-2 BR-BH-03).
     IDEMPOTENT (BR-BH-04): chạy lại không huỷ nhầm đơn đã xử lý. Actor = Hệ thống (None).
     Trả số đơn đã huỷ trong lần chạy này.
     """
+    from apps.sales.payments import services as payment_services
+
     now = now or _now()
     cancelled = 0
     expired_ids = list(
@@ -701,6 +713,8 @@ def cancel_unpaid_expired(*, now=None):
             o = SalesOrder.objects.select_for_update().get(pk=pk)
             if o.status != SalesOrder.Status.BOOKED:
                 continue  # đã bị xử lý bởi lần chạy khác — idempotent
+            if payment_services.has_received_payment(o):  # OS-2: kiểm dưới khoá đơn
+                continue  # giữ hàng cho đơn chuyển thiếu, không ghi AuditLog
             for line in o.lines.all():
                 for res in line.batch_allocations.select_related("batch"):
                     batches.release(batch=res.batch, qty=res.qty)
@@ -739,14 +753,119 @@ _STOCK_STILL_IN_WAREHOUSE = (
 
 CANCEL_NOTE_MAX = 200
 
+UNDERPAID_CANCEL_REASON_LABELS = {
+    "CUSTOMER_NO_TOP_UP": "Khách không chuyển bù",
+    "CUSTOMER_CHANGED_MIND": "Khách đổi ý",
+    "UNREACHABLE": "Không liên lạc được khách",
+    "OTHER": "Lý do khác",
+}
+UNDERPAID_CANCEL_REASON_CODES = set(UNDERPAID_CANCEL_REASON_LABELS)
+UNDERPAID_CANCEL_NOT_ALLOWED_CODE = "UNDERPAID_CANCEL_NOT_ALLOWED"
 
-def _cancel_audit_note(reason_code, cancel_note):
+
+def _cancel_audit_note(reason_code, cancel_note, labels=None):
     """Nhật ký chỉ ghi nhãn lý do + "có ghi chú"; chữ gốc ở `SalesOrder.cancel_note` (bất biến 9)."""
     if not reason_code:
         return ""
-    text = f"Huỷ đơn: {CANCEL_REASON_LABELS.get(reason_code, 'Không rõ')}"
+    label_map = CANCEL_REASON_LABELS if labels is None else labels
+    text = f"Huỷ đơn: {label_map.get(reason_code, 'Không rõ')}"
     marker = note_marker(cancel_note)
     return f"{text} · {marker}" if marker else text
+
+
+def cancel_underpaid_order(*, order, actor, reason_code, cancel_note="", request_id=None) -> dict:
+    """
+    OS-2-AC5 (BR-BH-03 sửa, 02b §4.4): huỷ đơn đang giữ chỗ đã có tiền chuyển thiếu.
+    Khoá theo thứ tự đơn -> giao dịch; nhả giữ chỗ lô + lượt mã giảm giá, chuyển đơn sang CANCELLED,
+    và lập phiếu hoàn tiền PENDING cho từng khoản tiền còn mở. Không lập chứng từ đảo doanh thu.
+    """
+    import uuid
+
+    from apps.sales.models import PaymentTransaction
+    from apps.sales.payments import services as payment_services
+    from apps.sales.refunds import services as refund_services
+
+    if reason_code not in UNDERPAID_CANCEL_REASON_CODES:
+        raise BusinessError("Lý do huỷ không hợp lệ.", code="BR-HT-05")
+    cancel_note = (cancel_note or "").strip()
+    if len(cancel_note) > CANCEL_NOTE_MAX:
+        raise BusinessError(f"Ghi chú huỷ tối đa {CANCEL_NOTE_MAX} ký tự.", code="BR-GH-19")
+    if has_long_digit_run(cancel_note):
+        raise BusinessError("Không ghi SĐT hay số tài khoản vào ghi chú huỷ.", code="BR-GH-19")
+    parsed_request_id = refund_services.parse_request_id(request_id)
+
+    with transaction.atomic():
+        o = SalesOrder.objects.select_for_update().get(pk=order.pk)
+
+        if parsed_request_id is not None and o.status == SalesOrder.Status.CANCELLED:
+            existing_refunds = []
+            for p in o.payments.order_by("pk"):
+                dup = refund_services.find_duplicate(
+                    request_id=uuid.uuid5(parsed_request_id, str(p.pk)),
+                    payment=p,
+                )
+                if dup is not None:
+                    existing_refunds.append(dup)
+            if existing_refunds:
+                return {"order": o, "refunds": existing_refunds}
+
+        if o.status != SalesOrder.Status.BOOKED or not payment_services.has_received_payment(o):
+            raise BusinessError(
+                "Chỉ huỷ được đơn đang giữ chỗ đã nhận tiền chuyển thiếu.",
+                code=UNDERPAID_CANCEL_NOT_ALLOWED_CODE,
+            )
+
+        countable_open = list(
+            payment_services._countable_payments(o)
+            .filter(resolution_status=PaymentTransaction.ResolutionStatus.OPEN)
+            .order_by("pk")
+            .select_for_update()
+        )
+        paid_total = payment_services.order_paid_total(o)
+
+        for line in o.lines.all():
+            for res in line.batch_allocations.select_related("batch"):
+                batches.release(batch=res.batch, qty=res.qty)
+        voucher_redemptions.release(order=o)
+
+        old_status = o.status
+        o.status = SalesOrder.Status.CANCELLED
+        o.cancel_note = cancel_note
+        o.save(update_fields=["status", "cancel_note"])
+
+        reason_label = UNDERPAID_CANCEL_REASON_LABELS[reason_code]
+        refunds = []
+        for p in countable_open:
+            remaining = refund_services.payment_refundable_amount(payment=p)
+            if remaining > ZERO:
+                derived_req_id = (
+                    uuid.uuid5(parsed_request_id, str(p.pk))
+                    if parsed_request_id is not None
+                    else None
+                )
+                refund, _ = refund_services.create_refund_for_payment(
+                    payment=p,
+                    amount=remaining,
+                    reason=reason_label,
+                    actor=actor,
+                    request_id=derived_req_id,
+                    acknowledge_duplicate_warning=False,
+                )
+                refunds.append(refund)
+
+        record_audit(
+            "cancel_underpaid_order",
+            actor=actor,
+            obj=o,
+            changes={
+                "status": {"from": old_status, "to": o.status},
+                "reason_code": reason_code,
+                "refund_ids": [r.pk for r in refunds],
+                "paid_total": paid_total,
+            },
+            note=_cancel_audit_note(reason_code, cancel_note, labels=UNDERPAID_CANCEL_REASON_LABELS),
+        )
+    return {"order": o, "refunds": refunds}
 
 
 def cancel_paid_order(*, order, actor, reason="", reason_code="", cancel_note=""):

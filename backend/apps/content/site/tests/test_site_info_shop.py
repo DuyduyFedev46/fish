@@ -130,7 +130,7 @@ class SiteInfoShopTests(TestCase):
         self.assertEqual(
             set(data.keys()),
             {"seller", "seller_complete", "privacy_consent_required", "confirm_call_notice",
-             "confirm_call_hours", "confirmation_policy", "policies", "address_search_enabled"},
+             "confirm_call_hours", "confirmation_policy", "policies", "address_search_enabled", "ordering"},
         )
         self.assertEqual(
             set(data["seller"].keys()),

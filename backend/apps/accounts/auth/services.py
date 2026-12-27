@@ -85,6 +85,8 @@ CAPABILITY_LABELS = {
     "sales.view_order_customer_info": "Xem thông tin khách trên đơn, hoá đơn, phiếu hoàn tiền",
     # SHOP-3b-01 (BR-DM-23): chỉ Chủ có sẵn, uỷ được.
     "catalog.manage_voucher": "Quản lý mã giảm giá",
+    # OS-1 (BR-BH-37): Chủ + Quản lý tạm ngưng và mở lại nhận đơn Shop.
+    "sales.pause_shop_ordering": "Tạm ngưng và mở lại nhận đơn Shop",
 }
 
 AUTH_OLD_PASSWORD = "AUTH_OLD_PASSWORD"

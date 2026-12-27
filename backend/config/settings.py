@@ -318,6 +318,8 @@ CELERY_BEAT_SCHEDULE = {
 }
 # Ngưỡng cảnh báo job TTL "chết": còn đơn BOOKED quá hạn lâu hơn số phút này = báo động.
 TTL_JOB_HEALTH_GRACE_MINUTES = int(os.getenv("TTL_JOB_HEALTH_GRACE_MINUTES", "5"))
+# OS-2 (BR-BH-03 sửa, 02b §9 Q1): đơn chuyển thiếu quá hạn giữ chỗ lâu hơn số giờ này thì Cần chú ý đánh dấu khẩn.
+UNDERPAID_HOLD_ALERT_HOURS = int(os.getenv("UNDERPAID_HOLD_ALERT_HOURS", "24"))
 
 # --- AI Digital Worker ----------------------------------------------------
 AI_ENABLED = _bool("AI_ENABLED", "0")

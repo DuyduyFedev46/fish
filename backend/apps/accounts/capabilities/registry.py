@@ -55,7 +55,7 @@ CAPABILITIES = (
         ("delivery.confirm_with_customer", "delivery.change_recipient"),
     ),
     Capability("confirm_payment", "Xác nhận đã nhận tiền", SECTION_SALES, ("sales.confirm_payment_manual",), True),
-    Capability("cancel_paid", "Huỷ đơn đã thanh toán", SECTION_SALES, ("sales.cancel_paid_order",)),
+    Capability("cancel_paid", "Huỷ đơn đã thanh toán", SECTION_SALES, ("sales.cancel_paid_order",), requires=("create_refund",)),
     Capability("create_refund", "Lập phiếu hoàn tiền", SECTION_SALES, ("sales.create_refund",)),
     Capability("confirm_refund", "Xác nhận đã hoàn tiền", SECTION_SALES, ("sales.confirm_refund",), True),
     Capability(

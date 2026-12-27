@@ -114,6 +114,7 @@
   "sales.salesinvoice.list",
   "sales.salesinvoice.retrieve",
   "sales.salesorder.cancel",
+  "sales.salesorder.cancel_underpaid",
   "sales.salesorder.confirm_payment",
   "sales.salesorder.list",
   "sales.salesorder.retrieve"

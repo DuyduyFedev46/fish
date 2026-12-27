@@ -17,6 +17,7 @@ SHOP_ORDER_STATUS_LABELS = {
 SHOP_STATE_LABELS = {
     "awaiting_payment": SHOP_ORDER_STATUS_LABELS["BOOKED"],
     "hold_expired": SHOP_ORDER_STATUS_LABELS["BOOKED"],
+    "payment_short": "Đã nhận một phần tiền",
     "expired": SHOP_ORDER_STATUS_LABELS["AUTO_CANCELLED"],
     "cancelled": "Đã huỷ",
     "preparing": "Đang chuẩn bị hàng",

@@ -76,6 +76,8 @@ def site_info() -> dict[str, Any]:
         "hold_minutes": int(settings.SALES_ORDER_TTL_MINUTES),
     }
 
+    from apps.sales.shop_ordering.services import public_ordering_dict
+
     return {
         "seller": seller,
         "seller_complete": seller_complete,
@@ -84,4 +86,5 @@ def site_info() -> dict[str, Any]:
         "confirm_call_hours": str(getattr(settings, "SHOP_CONFIRM_CALL_HOURS", "7:00–20:00")),
         "policies": policies,
         "address_search_enabled": bool(_clean_str(getattr(settings, "VIETMAP_API_KEY", ""))),
+        "ordering": public_ordering_dict(),
     }

@@ -62,6 +62,7 @@ class S47MeLabelsTests(TestCase):
                 "delivery.assign_deliverynote",
                 "sales.view_customer_list",
                 "sales.view_order_customer_info",  # PV-07: V2 cấp cho cả 5 nhóm
+                "sales.pause_shop_ordering",  # OS-1 (BR-BH-37): Chủ + Quản lý tạm ngưng nhận đơn Shop
             ],
         )
         self.assertIs(body["can_view_cost"], False)

@@ -22,6 +22,9 @@ class RegistryRequiresTests(TestCase):
     def test_pack_print_requires_deliver(self):
         self.assertEqual(registry.BY_KEY["pack_print"].requires, ("deliver",))
 
+    def test_cancel_paid_requires_create_refund(self):
+        self.assertEqual(registry.BY_KEY["cancel_paid"].requires, ("create_refund",))
+
     def test_every_required_key_exists_and_is_not_self(self):
         for capability in registry.CAPABILITIES:
             for key in capability.requires:

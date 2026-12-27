@@ -21,7 +21,7 @@ from apps.delivery.models import DeliveryNote
 from apps.sales.models import SalesOrder
 from apps.sales.orders.scope import scope_orders_for
 from apps.sales.orders.timeline import build_timeline
-from apps.sales.payments.services import MANUAL_CONFIRMABLE_STATUSES
+from apps.sales.payments.services import MANUAL_CONFIRMABLE_STATUSES, has_received_payment
 from apps.sales.refunds.services import refundable_amount
 
 ZERO = Decimal("0")
@@ -70,23 +70,41 @@ def get_order_next_steps(order: SalesOrder, user: Any) -> list[NextStep]:
     if order.status == SalesOrder.Status.AUTO_CANCELLED:
         return steps
 
-    # 1. Đơn BOOKED -> có bước hệ thống tự huỷ
+    # 1. Đơn BOOKED: chưa có tiền -> hệ thống sẽ tự huỷ; đã có tiền chuyển thiếu -> huỷ và hoàn phần đã trả (OS-2)
     if order.status == SalesOrder.Status.BOOKED:
-        deadline_str = order.booked_expires_at.isoformat() if order.booked_expires_at else None
-        steps.append(
-            NextStep(
-                key="auto_cancel",
-                label="Hệ thống sẽ tự huỷ",
-                actor="system",
-                allowed=False,
-                who=["Hệ thống"],
-                missing=[],
-                deadline=deadline_str,
-                why=Why("BR-BH-04", get_reason("BR-BH-04")),
-                command=None,
-                ai=None,
+        if has_received_payment(order):
+            can_cancel_underpaid = user.has_perm("sales.cancel_paid_order") and user.has_perm("sales.create_refund")
+            missing_perm = [] if can_cancel_underpaid else [Missing("BR-PQ-12", get_reason("BR-PQ-12"))]
+            steps.append(
+                NextStep(
+                    key="cancel_underpaid",
+                    label="Huỷ và hoàn phần đã trả",
+                    actor="user",
+                    allowed=can_cancel_underpaid,
+                    who=["Quản lý", "Chủ"],
+                    missing=missing_perm,
+                    deadline=None,
+                    why=Why("BR-BH-03", get_reason("BR-BH-03")),
+                    command="sales.salesorder.cancel_underpaid",
+                    ai=None,
+                )
             )
-        )
+        else:
+            deadline_str = order.booked_expires_at.isoformat() if order.booked_expires_at else None
+            steps.append(
+                NextStep(
+                    key="auto_cancel",
+                    label="Hệ thống sẽ tự huỷ",
+                    actor="system",
+                    allowed=False,
+                    who=["Hệ thống"],
+                    missing=[],
+                    deadline=deadline_str,
+                    why=Why("BR-BH-04", get_reason("BR-BH-04")),
+                    command=None,
+                    ai=None,
+                )
+            )
 
     # 2. Bước xác nhận thanh toán tay (confirm_payment)
     if order.status in MANUAL_CONFIRMABLE_STATUSES:

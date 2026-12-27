@@ -256,14 +256,17 @@ class ShopOrderLookupView(NoStoreMixin, APIView):
 
 
 def _lookup_payload(order: SalesOrder) -> dict:
+    from apps.sales.payments import services as payment_services
+
     now = timezone.now()
     note = shop_state.latest_delivery_note(order)
-    has_payment = order.status == SalesOrder.Status.AUTO_CANCELLED and shop_state.has_payment_transaction(order)
-    state = shop_state.order_state(order, now=now, note=note, has_payment=has_payment)
+    late_payment = order.status == SalesOrder.Status.AUTO_CANCELLED and shop_state.has_payment_transaction(order)
+    booked_has_payment = order.status == SalesOrder.Status.BOOKED and payment_services.has_received_payment(order)
+    state = shop_state.order_state(order, now=now, note=note, has_payment=(late_payment or booked_has_payment))
     invoice = getattr(order, "invoice", None)
     delivered_at = note.completed_at if note is not None and note.status == "COMPLETED" else None
 
-    return {
+    payload = {
         "order_code": order.code,
         "status": order.status,
         "state": state,
@@ -283,6 +286,12 @@ def _lookup_payload(order: SalesOrder) -> dict:
         "lines": shop_payload.lines_payload(order),
         **shop_payload.money_block(order),
         "cancel_notice": build_cancel_notice(order, note=note),
-        "late_payment": has_payment,
+        "late_payment": late_payment,
         "lookup_token": lookup_token.make_token(order.code),
     }
+    if state == "payment_short":
+        paid_total = payment_services.order_paid_total(order)
+        missing = max(order.total_amount - paid_total, Decimal("0"))
+        payload["paid_total"] = shop_payload.money_str(paid_total)
+        payload["missing"] = shop_payload.money_str(missing)
+    return payload
