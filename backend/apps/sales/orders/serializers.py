@@ -15,6 +15,7 @@ from rest_framework import serializers
 from apps.common.api import CostFieldSerializerMixin
 from apps.sales.customers.permissions import customer_hidden_reason
 from apps.sales.models import Refund, SalesOrder
+from apps.sales.payments import services as payment_services
 from apps.sales.utils import kg_str, money_str
 
 from . import services
@@ -55,15 +56,19 @@ class SalesOrderListSerializer(serializers.ModelSerializer):
     needs_attention = serializers.BooleanField(read_only=True)
     reason = serializers.SerializerMethodField()
     customer_hidden_reason = serializers.SerializerMethodField()
+    held_for_payment = serializers.SerializerMethodField()
 
     class Meta:
         model = SalesOrder
         fields = [
             "id", "code", "status", "status_label", "customer_name", "customer_phone",
             "total_amount", "created_at", "reserved_until", "delivery_status", "needs_attention",
-            "reason", "customer_hidden_reason",
+            "reason", "customer_hidden_reason", "held_for_payment",
         ]
         read_only_fields = fields
+
+    def get_held_for_payment(self, order) -> bool:
+        return payment_services.is_order_held_for_payment(order)
 
     def get_reason(self, order):
         """R3: `{"code","label"}` hoặc null. Chỉ nhãn cố định, không chữ tự do (xem reasons.py)."""
@@ -71,6 +76,9 @@ class SalesOrderListSerializer(serializers.ModelSerializer):
 
     def get_customer_hidden_reason(self, order):
         return hidden_reason(self, order)
+
+    def get_held_for_payment(self, order) -> bool:
+        return payment_services.is_order_held_for_payment(order)
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
@@ -127,14 +135,15 @@ class SalesOrderDetailSerializer(serializers.ModelSerializer):
     refund_summary = serializers.SerializerMethodField()
     cancel_note = serializers.SerializerMethodField()
     customer_hidden_reason = serializers.SerializerMethodField()
+    held_for_payment = serializers.SerializerMethodField()
 
     class Meta:
         model = SalesOrder
         fields = [
             "id", "code", "status", "status_label", "total_amount", "created_at",
-            "reserved_until", "customer", "customer_hidden_reason", "lines", "allocations", "invoice", "payments",
-            "delivery", "refunds", "refund_summary", "available_actions", "timeline", "privacy_consent",
-            "cancel_note",
+            "reserved_until", "held_for_payment", "customer", "customer_hidden_reason", "lines", "allocations",
+            "invoice", "payments", "delivery", "refunds", "refund_summary", "available_actions", "timeline",
+            "privacy_consent", "cancel_note",
         ]
         read_only_fields = fields
 
@@ -150,6 +159,9 @@ class SalesOrderDetailSerializer(serializers.ModelSerializer):
     # --- fields --------------------------------------------------------------
     def get_customer_hidden_reason(self, order):
         return hidden_reason(self, order)
+
+    def get_held_for_payment(self, order) -> bool:
+        return payment_services.is_order_held_for_payment(order)
 
     def get_customer(self, order):
         if hidden_reason(self, order) is not None:

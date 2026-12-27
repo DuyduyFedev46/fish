@@ -51,7 +51,8 @@ Module gọi module khác **qua services** của module đó. Route tập trung 
 | | `stock/` | nền P-04…P-09 | `inventory/warehouses/`, `inventory/ledger/`, `inventory/stock-entries/` |
 | | `stocktake/` | P-09 | `inventory/reconciliations/` (+ `approve`) |
 | | `returns/` | P-08 | `inventory/returns/` (+ `approve`) |
-| `sales` | `orders/` | P-05, P-07 (huỷ đơn) | Shop `shop/orders/`; `sales/orders/` (lọc/tìm/chi tiết + `cancel`, `confirm-payment`) |
+| `sales` | `orders/` | P-05, P-07 (huỷ đơn) | Shop `shop/orders/`, `shop/orders/lookup/`; `sales/orders/` (lọc/tìm/chi tiết + `cancel`, `cancel-underpaid`, `confirm-payment`) |
+| | `shop_ordering/` | P-05 (BR-BH-37) | Shop `shop/ordering-status/`; ERP `sales/shop-ordering/` (+ `pause`, `resume`) |
 | | `payments/` | P-05 | `internal/payments/sepay-webhook/` (cũ), `internal/payments/sepay-ipn/` (P3, Cổng SePay); Shop `shop/orders/{code}/checkout/` (P1); `sales/invoices/` (chỉ đọc), `sales/payments/`; service xác nhận tay cho `sales/orders/{id}/confirm-payment` |
 | | `refunds/` | P-07 | `sales/refunds/` (+ `create`, `confirm`) |
 | | `customers/` | P-05 (7.1) | `sales/customers/` |
@@ -147,7 +148,7 @@ QA_PASSWORD='mật-khẩu-tự-chọn' .venv/bin/python manage.py seed_qa  # d�
 `BATCH_DEFAULT_SHELF_LIFE_DAYS` (365, quyết định 26/09), `BATCH_NEAR_EXPIRY_DAYS` (14),
 `SALES_ORDER_TTL_MINUTES` (30), `DELIVERY_MAX_FAILED_ATTEMPTS` (2),
 `COLD_CHAIN_MAX_HOURS` (6 — câu hỏi mở #3, cần Lộc cho số thật),
-`TTL_JOB_HEALTH_GRACE_MINUTES` (5), `INTERNAL_SERVICE_TOKEN` (adapter → Django).
+`TTL_JOB_HEALTH_GRACE_MINUTES` (5), `UNDERPAID_HOLD_ALERT_HOURS` (24), `INTERNAL_SERVICE_TOKEN` (adapter → Django).
 
 Riêng khi chạy `manage.py test`, `settings.py` đổi băm mật khẩu sang MD5 cho nhanh
 (chỉ nhánh test; production vẫn PBKDF2).

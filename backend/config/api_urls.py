@@ -69,6 +69,12 @@ from apps.sales.payments.api import PaymentTransactionViewSet, SalesInvoiceViewS
 from apps.sales.payments.internal_api import SepayGatewayIpnInternalView, SepayWebhookInternalView
 from apps.sales.payments.shop_api import ShopOrderCheckoutView
 from apps.sales.refunds.api import RefundViewSet
+from apps.sales.shop_ordering.api import (
+    ShopOrderingPauseView,
+    ShopOrderingResumeView,
+    ShopOrderingStatusView,
+    ShopPublicOrderingStatusView,
+)
 
 router = DefaultRouter()
 # catalog
@@ -163,6 +169,7 @@ urlpatterns = [
     path("shop/administrative-units/", AdministrativeUnitListView.as_view()),
     path("shop/address-search/", ShopAddressSearchView.as_view(), name="shop-address-search"),
     path("shop/address-place/", ShopAddressPlaceView.as_view(), name="shop-address-place"),
+    path("shop/ordering-status/", ShopPublicOrderingStatusView.as_view(), name="shop-ordering-status"),
     path("shop/orders/", ShopOrderCreateView.as_view()),
     # Tra đơn bằng POST (SHOP-3-02): đặt TRƯỚC mọi route shop/orders/<mã>/…; GET 4 số cuối đã gỡ (không còn route).
     path("shop/orders/lookup/", ShopOrderLookupView.as_view()),
@@ -192,6 +199,10 @@ urlpatterns = [
     # S12: như trên, contract viết không có "/" cuối.
     path("sales/payments/<int:pk>/resolve",
          PaymentTransactionViewSet.as_view({"post": "resolve"})),
+    # OS-1 (BR-BH-37): tạm ngưng và mở lại nhận đơn Shop.
+    path("sales/shop-ordering/", ShopOrderingStatusView.as_view(), name="sales-shop-ordering"),
+    path("sales/shop-ordering/pause/", ShopOrderingPauseView.as_view(), name="sales-shop-ordering-pause"),
+    path("sales/shop-ordering/resume/", ShopOrderingResumeView.as_view(), name="sales-shop-ordering-resume"),
     # A2/A3: tải lên / thay (POST) hoặc gỡ (DELETE) ảnh mặt hàng — quyền catalog.change_item_image.
     path("catalog/items/<int:pk>/image/", ItemImageDetailView.as_view()),
     # S03: nhật ký hành động (append-only) — quyền accounts.view_auditlog (chu + quan_ly).

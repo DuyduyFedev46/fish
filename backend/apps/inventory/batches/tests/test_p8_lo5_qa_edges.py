@@ -53,7 +53,7 @@ def _without_ids(value):
     return value
 
 
-RECENT_KEYS = {"id", "code", "amount", "status", "status_label", "expires_at", "reason"}  # Lô 17a (TL15-dash)
+RECENT_KEYS = {"id", "code", "amount", "status", "status_label", "expires_at", "reason", "held_for_payment"}  # OS-2 thêm held_for_payment
 
 
 class Base(OrderApiBase):

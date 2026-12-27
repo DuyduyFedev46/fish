@@ -87,3 +87,24 @@ class ItemPromotionForbiddenForAiTests(TestCase):
             [s.id for s in specs if "itempromotion" in s.id or s.path.startswith("/api/catalog/item-promotions")],
             [],
         )
+
+
+class ShopOrderingForbiddenForAiTests(TestCase):
+    """OS-1 (BR-BH-37): tạm ngưng nhận đơn Shop chỉ Chủ/Quản lý bấm tay; AI không thấy."""
+
+    def test_shop_ordering_routes_are_forbidden(self):
+        self.assertIn("/api/sales/shop-ordering/", FORBIDDEN_PREFIXES)
+        for path in (
+            "/api/sales/shop-ordering/",
+            "/api/sales/shop-ordering/pause/",
+            "/api/sales/shop-ordering/resume/",
+        ):
+            self.assertTrue(is_url_forbidden(path), path)
+
+    def test_registry_has_no_shop_ordering_command(self):
+        specs = get_registry().get_specs()
+        self.assertEqual(
+            [s.id for s in specs if "shop_ordering" in s.id or s.path.startswith("/api/sales/shop-ordering")],
+            [],
+        )
+

@@ -119,7 +119,7 @@ class SalesOrderViewSet(NoStoreMixin, AiDeclarable, viewsets.ReadOnlyModelViewSe
     queryset = SalesOrder.objects.select_related("customer").all()
     permission_classes = [BusinessModelPermissions]
     pagination_class = StandardPagination
-    custom_perm_actions = ("cancel", "confirm_payment")
+    custom_perm_actions = ("cancel", "cancel_underpaid", "confirm_payment")
 
     def get_serializer_class(self):
         return SalesOrderListSerializer if self.action in ("list", "search") else SalesOrderDetailSerializer
@@ -141,6 +141,7 @@ class SalesOrderViewSet(NoStoreMixin, AiDeclarable, viewsets.ReadOnlyModelViewSe
                         resolution_status=PaymentTransaction.ResolutionStatus.OPEN,
                     )
                 ) | Exists(latest_note.filter(status=DeliveryNote.Status.FAILED)),
+                _has_countable_payment=payment_services.received_payment_exists(),
             )
         else:
             qs = qs.select_related("invoice").prefetch_related(
@@ -152,6 +153,8 @@ class SalesOrderViewSet(NoStoreMixin, AiDeclarable, viewsets.ReadOnlyModelViewSe
                 "invoice__refunds__confirmed_by__staff_profile",
                 "invoice__delivery_notes__assigned_to__staff_profile",
                 "invoice__delivery_notes__returns",
+            ).annotate(
+                _has_countable_payment=payment_services.received_payment_exists(),
             )
         # PV-03: phạm vi dòng dùng chung, lấy từ cấu hình D1 của nhóm, xem scope.py.
         user = self.request.user
@@ -287,6 +290,33 @@ class SalesOrderViewSet(NoStoreMixin, AiDeclarable, viewsets.ReadOnlyModelViewSe
             "delivery_status": note.status if note is not None else None,
             "suggest_refund_amount": money_str(suggest),
             "invoice_id": invoice.pk if invoice is not None else None,
+        })
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="cancel-underpaid",
+        required_perms=("sales.cancel_paid_order", "sales.create_refund"),
+    )
+    def cancel_underpaid(self, request, pk=None):
+        """Huỷ đơn giữ chỗ đã chuyển thiếu tiền và lập phiếu hoàn tiền (OS-2, BR-BH-03)."""
+        require_perm(request.user, "sales.cancel_paid_order")
+        require_perm(request.user, "sales.create_refund")
+        data = request.data if isinstance(request.data, dict) else {}
+        result = services.cancel_underpaid_order(
+            order=self.get_object(),
+            actor=request.user,
+            reason_code=data.get("reason_code"),
+            cancel_note=data.get("cancel_note", ""),
+            request_id=data.get("request_id"),
+        )
+        order = result["order"]
+        return Response({
+            "order": {"id": order.pk, "code": order.code, "status": order.status},
+            "refunds": [
+                {"id": r.pk, "amount": money_str(r.amount), "status": r.status}
+                for r in result["refunds"]
+            ],
         })
 
     @action(detail=True, methods=["post"], url_path="confirm-payment", required_perms=("sales.confirm_payment_manual",))

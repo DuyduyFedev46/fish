@@ -24,7 +24,7 @@ from apps.sales.orders.tests.test_s10_api import OrderApiBase, find_keys
 from apps.accounts import roles
 
 DASH_URL = "/api/dashboard/summary/"
-RECENT_KEYS = {"id", "code", "amount", "status", "status_label", "expires_at", "reason"}  # Lô 17a (TL15-dash)
+RECENT_KEYS = {"id", "code", "amount", "status", "status_label", "expires_at", "reason", "held_for_payment"}  # OS-2 thêm held_for_payment
 
 
 class Lo5PnlTests(OrderApiBase):

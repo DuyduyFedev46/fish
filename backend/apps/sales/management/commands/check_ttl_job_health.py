@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from apps.sales.models import SalesOrder
+from apps.sales.payments.services import received_payment_exists
 
 logger = logging.getLogger("cangca.sales.ttl")
 
@@ -28,9 +29,13 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         grace = options["grace_minutes"]
         threshold = timezone.now() - timezone.timedelta(minutes=grace)
-        stale = SalesOrder.objects.filter(
-            status=SalesOrder.Status.BOOKED, booked_expires_at__lt=threshold
-        ).count()
+        stale = (
+            SalesOrder.objects.filter(
+                status=SalesOrder.Status.BOOKED, booked_expires_at__lt=threshold
+            )
+            .exclude(received_payment_exists())
+            .count()
+        )
         if stale:
             msg = (
                 f"CẢNH BÁO: {stale} đơn BOOKED quá hạn > {grace} phút chưa bị huỷ — "

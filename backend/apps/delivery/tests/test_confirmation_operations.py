@@ -494,7 +494,7 @@ class TestCS15DashboardAttention(ConfirmationL4BaseTestCase):
         expected_keys = {
             "confirmation_queue_waiting", "confirmation_escalated", "confirmation_auto_cancel_blocked",
             "refund_calls_open", "labels_not_printed", "labels_to_void",
-            "expired_batches_open",
+            "expired_batches_open", "underpaid_held",
         }
         self.assertEqual(set(data.keys()), expected_keys)
 

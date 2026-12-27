@@ -27,6 +27,7 @@ LIST_KEYS = {
     "total_amount", "created_at", "reserved_until", "delivery_status", "needs_attention",
     "reason",  # R3 (ERP theo design Lô 3)
     "customer_hidden_reason",  # PV-07 (02b §2.7): null | "expired" | "not_permitted"
+    "held_for_payment",  # OS-2 (02b §4.5): đơn thiếu tiền quá giờ giữ chỗ
 }
 
 

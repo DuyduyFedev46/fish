@@ -19,7 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -249,6 +249,53 @@ def _countable_payments(order):
 def order_paid_total(order):
     """Tổng khách đã trả cho đơn (dùng cho S11 `paid_total` và hàng chờ S12)."""
     return sum((p.amount for p in _countable_payments(order)), Decimal("0"))
+
+
+def has_received_payment(order) -> bool:
+    """OS-2 (BR-BH-03 sửa, 02b §4.1): đơn có ít nhất một khoản tiền thật đang tính cho đơn."""
+    return _countable_payments(order).exists()
+
+
+def received_payment_exists():
+    """Subquery Exists tương đương `has_received_payment(order)` để lọc hàng loạt trên SalesOrder (02b §4.1)."""
+    from apps.sales.models import Refund
+
+    status = PaymentTransaction.MatchStatus
+    active_refunds = Refund.objects.filter(
+        payment_transaction=OuterRef("pk"),
+        status__in=(Refund.Status.PENDING, Refund.Status.REFUNDED),
+    )
+    return Exists(
+        PaymentTransaction.objects.filter(
+            sales_order=OuterRef("pk"),
+            match_status__in=(status.MATCHED, status.UNDERPAID),
+        )
+        .exclude(resolution=PaymentTransaction.Resolution.REFUNDED)
+        .exclude(Exists(active_refunds))
+    )
+
+
+def underpaid_held_orders(now=None):
+    """Queryset đơn thiếu tiền quá giờ giữ chỗ: BOOKED, booked_expires_at < now, đã có tiền về (02b §4.1)."""
+    now = now or timezone.now()
+    return SalesOrder.objects.filter(
+        status=SalesOrder.Status.BOOKED,
+        booked_expires_at__isnull=False,
+        booked_expires_at__lt=now,
+    ).filter(received_payment_exists())
+
+
+def is_order_held_for_payment(order, *, now=None) -> bool:
+    """OS-2 (02b §4.5): True khi đơn BOOKED đã quá mốc giữ chỗ nhưng có tiền về nên đang được giữ chờ xử lý."""
+    if order.status != SalesOrder.Status.BOOKED or order.booked_expires_at is None:
+        return False
+    now = now or timezone.now()
+    if order.booked_expires_at >= now:
+        return False
+    annotated = getattr(order, "_has_countable_payment", None)
+    if annotated is not None:
+        return bool(annotated)
+    return has_received_payment(order)
 
 
 def _record_payment(*, order, bank_txn_id, amount, received_at, source, raw_payload=None,

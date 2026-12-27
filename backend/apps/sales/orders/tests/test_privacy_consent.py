@@ -217,6 +217,8 @@ class PrivacyConsentTests(TestCase):
             "SalesCreditNoteLine",
             # Lô 3b (BR-DM-19, 20): lượt dùng mã giảm giá, KHÔNG có tên, SĐT, địa chỉ (xem test_voucher_redemption_pii).
             "VoucherRedemption",
+            # OS-1 (BR-BH-37): trạng thái nhận đơn Shop (1 dòng pk=1), không chứa dữ liệu khách.
+            "ShopOrderingStatus",
         }
         self.assertEqual(model_names, expected_models)
 

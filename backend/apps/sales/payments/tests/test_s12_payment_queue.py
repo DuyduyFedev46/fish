@@ -83,10 +83,18 @@ class S12QueueListTests(S12Base):
         self.assertEqual(row["match_status"], "UNDERPAID")
         self.assertEqual(row["match_status_label"], "Chuyển thiếu")
         self.assertEqual(row["resolution_status"], "OPEN")
+        self.order.refresh_from_db()
         self.assertEqual(row["order"], {
-            "id": self.order.pk, "code": self.order.code, "status": "AUTO_CANCELLED",
-            "total_amount": "540000", "paid_total": "300000",
+            "id": self.order.pk,
+            "code": self.order.code,
+            "status": "BOOKED",
+            "total_amount": "540000",
+            "paid_total": "300000",
+            "missing": "240000",
+            "reserved_until": row["order"]["reserved_until"],
+            "held_for_payment": False,
         })
+        self.assertIsNotNone(row["order"]["reserved_until"])
         self.assertIn("received_at", row)
         self.assertIsNone(rows[unmatched.pk]["order"])
         self.assertEqual(rows[orphan.pk]["match_status"], "ORPHAN")
@@ -289,7 +297,8 @@ class S12ResolveTests(S12Base):
     def test_s12_ac5_don_tu_huy_trong_luc_cho(self):
         pay = self._pay(self.order, "FTA", "300000")
         self._pay(self.order, "FTB", "240000")
-        self._expire()
+        # OS-2 (BR-BH-03 sửa): đơn có UNDERPAID không còn bị job tự huỷ; mô phỏng đơn cũ đã AUTO_CANCELLED từ trước (OS-2-AC7).
+        SalesOrder.objects.filter(pk=self.order.pk).update(status=SalesOrder.Status.AUTO_CANCELLED)
         resp = self._resolve(self.chu, pay, {"action": "CONFIRM_ORDER"})
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.json(), {

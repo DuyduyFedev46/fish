@@ -25,7 +25,8 @@ class DashboardAttentionView(APIView):
     (Khoá `cskh_*` tên cũ đã gỡ ở P8b Lô 5.)
     - print_label: labels_not_printed, labels_to_void
     - inventory.cancel_expired_batch (Chủ): expired_batches_open — số lô Quá hạn còn tồn (BR-LO-07, SR-15)
-    Không có quyền nào trong 4 quyền trên -> 403.
+    - sales.confirm_payment_manual (Chủ): underpaid_held — đơn chuyển thiếu quá giờ đang giữ (OS-2, BR-BH-03)
+    Không có quyền nào trong 5 quyền trên -> 403.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -35,8 +36,9 @@ class DashboardAttentionView(APIView):
         has_decide = user.has_perm("delivery.decide_unconfirmed")
         has_print = user.has_perm("delivery.print_label")
         has_expired = user.has_perm("inventory.cancel_expired_batch")
+        has_payment = user.has_perm("sales.confirm_payment_manual")
 
-        if not (has_confirm or has_decide or has_print or has_expired):
+        if not (has_confirm or has_decide or has_print or has_expired or has_payment):
             raise PermissionDenied("Bạn không có quyền xem thông tin chú ý.")
 
         now = timezone.now()
@@ -99,5 +101,35 @@ class DashboardAttentionView(APIView):
             res["expired_batches_open"] = Batch.objects.filter(
                 status=Batch.Status.EXPIRED, qty_available__gt=0,
             ).count()
+
+        # 5. Đơn chuyển thiếu quá giờ giữ chỗ (OS-2, BR-BH-03 sửa): chỉ mã đơn và tiền, không PII, không giá vốn.
+        if has_payment:
+            from decimal import Decimal
+            from apps.common.formatting import iso_utc
+            from apps.sales.payments.services import order_paid_total, underpaid_held_orders
+            from apps.sales.utils import money_str
+
+            alert_hours = int(getattr(settings, "UNDERPAID_HOLD_ALERT_HOURS", 24))
+            urgent_cutoff = now - timedelta(hours=alert_hours)
+            held_qs = underpaid_held_orders(now=now).order_by("booked_expires_at", "pk")
+            total_held = held_qs.count()
+            items = []
+            for o in held_qs.prefetch_related("payments__refunds")[:10]:
+                paid = order_paid_total(o)
+                missing = max(o.total_amount - paid, Decimal("0"))
+                items.append({
+                    "order_id": o.pk,
+                    "order_code": o.code,
+                    "total_amount": money_str(o.total_amount),
+                    "paid_total": money_str(paid),
+                    "missing": money_str(missing),
+                    "hold_expired_at": iso_utc(o.booked_expires_at),
+                    "urgent": bool(o.booked_expires_at and o.booked_expires_at <= urgent_cutoff),
+                })
+            res["underpaid_held"] = {
+                "count": total_held,
+                "alert_hours": alert_hours,
+                "items": items,
+            }
 
         return Response(res, status=status.HTTP_200_OK)

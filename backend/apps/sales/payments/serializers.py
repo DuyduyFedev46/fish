@@ -124,15 +124,36 @@ class PaymentTransactionSerializer(serializers.ModelSerializer):
         return obj.get_resolution_display() if obj.resolution else ""
 
     def get_order(self, obj):
+        from decimal import Decimal
+        from django.utils import timezone
+        from apps.sales.models import SalesOrder
         from .services import order_paid_total
 
         order = obj.sales_order
         if order is None:
             return None
+        paid_total = order_paid_total(order)
+        missing = max(order.total_amount - paid_total, Decimal("0"))
+        reserved_until = (
+            serializers.DateTimeField().to_representation(order.booked_expires_at)
+            if order.booked_expires_at is not None
+            else None
+        )
+        held_for_payment = bool(
+            order.status == SalesOrder.Status.BOOKED
+            and order.booked_expires_at is not None
+            and order.booked_expires_at < timezone.now()
+            and paid_total > Decimal("0")
+        )
         return {
-            "id": order.pk, "code": order.code, "status": order.status,
+            "id": order.pk,
+            "code": order.code,
+            "status": order.status,
             "total_amount": money_str(order.total_amount),
-            "paid_total": money_str(order_paid_total(order)),
+            "paid_total": money_str(paid_total),
+            "missing": money_str(missing),
+            "reserved_until": reserved_until,
+            "held_for_payment": held_for_payment,
         }
 
     def get_resolved_by(self, obj):

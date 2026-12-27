@@ -26,6 +26,7 @@ from apps.sales.models import SalesCreditNote, SalesInvoice, SalesOrder
 from apps.sales.orders.reasons import order_reason
 from apps.sales.orders.scope import scope_orders_for
 from apps.sales.payments.invoice_list import scope_invoices_for
+from apps.sales.payments.services import is_order_held_for_payment, received_payment_exists
 
 PENDING = [SalesOrder.Status.BOOKED, SalesOrder.Status.PAID, SalesOrder.Status.PROCESSING]
 ACTIVE_BATCH = [Batch.Status.SELLING, Batch.Status.NEAR_EXPIRY, Batch.Status.DRAFT]
@@ -73,10 +74,15 @@ class DashboardSummaryView(APIView):
         ).aggregate(s=Coalesce(Sum("amount"), 0, output_field=DecimalField()))["s"]
 
         pending_count = orders_in_scope.filter(status__in=PENDING).count()
-        booked_soon = orders_in_scope.filter(
-            status=SalesOrder.Status.BOOKED, booked_expires_at__isnull=False,
-            booked_expires_at__lte=now + timedelta(minutes=10),
-        ).count()
+        booked_soon = (
+            orders_in_scope.filter(
+                status=SalesOrder.Status.BOOKED,
+                booked_expires_at__isnull=False,
+                booked_expires_at__lte=now + timedelta(minutes=10),
+            )
+            .exclude(received_payment_exists())
+            .count()
+        )
 
         active_batches = Batch.objects.filter(status__in=ACTIVE_BATCH)
         # R6 (code review): cận hạn = lô BÁN ĐƯỢC (cùng tiêu chí S1 — còn hạn, không DRAFT)
@@ -92,6 +98,7 @@ class DashboardSummaryView(APIView):
         orders = (
             orders_in_scope.select_related("invoice")
             .prefetch_related("payments", "invoice__credit_notes", "invoice__delivery_notes")
+            .annotate(_has_countable_payment=received_payment_exists())
             .order_by("-created_at", "-id")[:8]
         )
         recent_orders = [{
@@ -102,6 +109,7 @@ class DashboardSummaryView(APIView):
             "status_label": o.get_status_display(),
             "expires_at": o.booked_expires_at.isoformat() if o.booked_expires_at else None,
             "reason": order_reason(o),
+            "held_for_payment": is_order_held_for_payment(o, now=now),
         } for o in orders]
 
         # ---- Tồn theo lô: theo thứ tự xuất FEFO (BR-BH-05, cùng khoá với sellable_batches) ----
