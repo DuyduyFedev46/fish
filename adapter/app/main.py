@@ -60,6 +60,7 @@ app = FastAPI(
 )
 
 
+@app.get("/health")
 @app.get("/healthz")
 async def healthz() -> dict:
     return {"status": "ok"}

@@ -185,3 +185,17 @@ Route: `GET /api/osin/v1/<view_name>` (nhận cả có và không có `/` cuối
 
 - **Lô 2 (FE Shop)**: script `frontend/scripts/write-version.mjs` và cấu hình header `Cache-Control` cho `/version.json` trên Firebase Hosting (đã ghi sẵn bước gọi vào runbook `doc/ops/moi-truong.md`).
 - **Ba view trả 501 ở lát này**: `reported_paid` (chờ S6), `checkout_errors` (chờ S7), `bank_feed` (chờ chốt Q6 với Lộc); `health.checks.last_backup_at` để `null` tới S13.
+
+## Lô 3 nhỏ: adapter /health
+
+- **Bối cảnh (S4 — `health.checks.payment_adapter_ok`)**: Trên tên miền `*.run.app`, Google Frontend chặn đường dẫn `/healthz` (trả trang 404 của Google trước khi yêu cầu tới container), trong khi adapter trước đó chỉ mở `GET /healthz` (`adapter/app/main.py:63`).
+- **File đã sửa / thêm**:
+  - `adapter/app/main.py`: gắn thêm route `@app.get("/health")` dùng chung hàm `healthz()` với `@app.get("/healthz")` (không lặp logic, giữ nguyên `/healthz` cho probe nội bộ Cloud Run).
+  - `adapter/tests/test_health.py` (mới): 3 test cho `GET /health` (`200`), `GET /healthz` giữ nguyên và khớp thân với `/health`, và ca ngoài đường thuận `POST /health` (`405`).
+- **Endpoint mới & JSON mẫu**:
+  - `GET /health` → HTTP `200`:
+    ```json
+    {"status": "ok"}
+    ```
+- **Migration & rule nghiệp vụ**: Không có migration, không thêm thư viện, không đổi rule `BR-*`, không đụng dữ liệu khách hay giá vốn.
+- **Lưu ý vận hành còn lại**: Khi triển khai `cangca-api-staging` / `cangca-api` gọi qua tên miền `*.run.app`, đặt `OSIN_PORTAL_ADAPTER_HEALTHZ_URL` trỏ vào đường dẫn `/health` của dịch vụ adapter sau khi adapter bản mới lên môi trường tương ứng.
