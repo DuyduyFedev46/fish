@@ -6,8 +6,9 @@ E2E OS-1 & OS-2 trên Shop (2026-12-27-shop-pause-underpaid-hold):
     quay về form ngay khi đã mở lại; tách 503 không mã / 500 / 502 ra banner lỗi hệ thống (không chứa chữ "tạm ngưng");
     giữ nguyên màn `SHOP_CLOSED` khi thiếu chính sách quyền riêng tư.
   - OS-2 (02b §4.6, §6.4 C): trang đơn `payment_short` hiện tiêu đề "Cá Về đã nhận một phần tiền", số tiền còn thiếu,
-    hotline, danh sách món; không có đồng hồ đếm ngược, không có mã QR hay nút mở cổng thanh toán, không lộ dữ liệu
-    cá nhân người nhận hay tên nhà cung cấp cổng.
+    hotline, khối tóm tắt (đúng một chữ "Tổng tiền đơn", Đã nhận, Còn thiếu), danh sách món (vẫn hiện dòng "Mã giảm giá (…)"
+    khi đơn có mã); không có đồng hồ đếm ngược, không có mã QR hay nút mở cổng thanh toán, không lộ dữ liệu cá nhân người nhận
+    hay tên nhà cung cấp cổng.
 
 Hỗ trợ 2 chế độ:
   1. Mặc định: tự phục vụ `frontend/out` (`USE_MOCK=0`) trên cổng ngẫu nhiên `127.0.0.1:0` (không đụng 8000/3000/3100)
@@ -425,6 +426,53 @@ def attach_mock_api(context, state: dict) -> None:
                     },
                 )
                 return
+            if body.get("order_code") == "SO261227-SHORT2":
+                fulfill_json(
+                    route,
+                    200,
+                    {
+                        "order_code": "SO261227-SHORT2",
+                        "status": "BOOKED",
+                        "state": "payment_short",
+                        "status_label": "Đã nhận một phần tiền",
+                        "placed_at": "2026-12-27T02:10:00Z",
+                        "paid_at": None,
+                        "delivered_at": None,
+                        "booked_expires_at": "2026-12-27T02:40:00Z",
+                        "server_now": "2026-12-27T04:30:00Z",
+                        "hold_minutes": 30,
+                        "payment_pending_minutes": 5,
+                        "payment_pending_since": None,
+                        "delivery": None,
+                        "lines": [
+                            {
+                                "item_code": "MUC-ONG",
+                                "name": "Mực ống",
+                                "unit": "kg",
+                                "qty": "1.5",
+                                "amount": "270000",
+                                "rate": "180000",
+                            },
+                            {
+                                "item_code": "COMBO-HAISAN-GD",
+                                "name": "Combo hải sản gia đình",
+                                "unit": "combo",
+                                "qty": "1",
+                                "amount": "450000",
+                                "rate": "450000",
+                            },
+                        ],
+                        "subtotal": "720000",
+                        "discount": {"source": "voucher", "code": "CA50", "amount": "50000"},
+                        "total_amount": "670000",
+                        "paid_total": "400000",
+                        "missing": "270000",
+                        "cancel_notice": None,
+                        "late_payment": False,
+                        "lookup_token": "route-token-short2",
+                    },
+                )
+                return
             fulfill_json(route, 404, {"detail": "Không tìm thấy đơn."})
             return
 
@@ -565,6 +613,28 @@ def run_route_contract_checks(browser, report: MiniReport, origin: str, shots_di
             page.locator("#f-name").is_visible(),
         )
 
+        # 6b. 503 SHOP_CLOSED (thiếu chính sách quyền riêng tư, 02b §3.4 & §6.4 A): giữ đúng màn EmptyState trước OS-1
+        state["paused"] = False
+        state["ordering_status_mode"] = "ok"
+        state["create_mode"] = "closed"
+        fill_checkout_form(page)
+        page.get_by_role("button", name="Đặt hàng").click()
+        page.locator("#empty-title").wait_for(state="visible", timeout=10000)
+        closed_text = page.inner_text("main")
+        cart_after_closed = page.evaluate("() => localStorage.getItem('cangcaloc_cart_v1') || ''")
+        report.ok(
+            f"{tag} 02b §3.4/§6.4A 503 SHOP_CLOSED -> giữ màn EmptyState trước OS-1 (hotline + giữ giỏ, không shop-paused-screen, không nút Thử lại)",
+            page.locator("#empty-title").inner_text().strip() == "Cá Về tạm ngưng nhận đơn online"
+            and f"Gọi {MOCK_HOTLINE_ROUTE} để đặt hàng." in closed_text
+            and "Giỏ hàng vẫn được giữ." in closed_text
+            and page.get_by_test_id("shop-paused-screen").count() == 0
+            and page.get_by_role("button", name="Thử lại").count() == 0
+            and page.get_by_role("link", name="Xem giỏ").count() == 1
+            and "MUC-ONG" in cart_after_closed
+            and no_horizontal_scroll(page, width),
+            closed_text,
+        )
+
         # 7. OS-2 trang đơn `payment_short` (02b §4.6, §6.4 C)
         page.goto(origin + "/shop/orders/", wait_until="networkidle")
         page.fill("#lookup-code", "SO261227-SHORT1")
@@ -579,9 +649,20 @@ def run_route_contract_checks(browser, report: MiniReport, origin: str, shots_di
             "Cá Về đã nhận một phần tiền" in order_text
             and "Đơn còn thiếu 220.000đ." in order_text
             and "Hàng vẫn được giữ cho bạn." in order_text
+            and "720.000đ" in order_text
             and "500.000đ" in order_text
             and MOCK_HOTLINE_ROUTE in order_text,
             order_text[:350],
+        )
+        total_label_count = order_text.count("Tổng tiền đơn")
+        report.ok(
+            f"{tag} OS-2 N5 payment_short -> có đúng 1 chữ 'Tổng tiền đơn' (không lặp ở OrderLines), khối tóm tắt giữ đủ 720.000đ / 500.000đ / 220.000đ",
+            total_label_count == 1
+            and page.locator("main dt", has_text="Tổng tiền đơn").count() == 1
+            and "720.000đ" in order_text
+            and "500.000đ" in order_text
+            and "220.000đ" in order_text,
+            (total_label_count, order_text[:350]),
         )
         report.ok(
             f"{tag} OS-2 payment_short -> KHÔNG đồng hồ đếm ngược, KHÔNG mã QR/nút Thanh toán, KHÔNG tên cổng, KHÔNG lộ PII",
@@ -596,6 +677,25 @@ def run_route_contract_checks(browser, report: MiniReport, origin: str, shots_di
             order_text[:250],
         )
         save_shot(page, shots_dir, "order-payment-short", width)
+
+        # 7b. OS-2 N5: đơn `payment_short` có mã giảm giá -> vẫn hiện dòng "Mã giảm giá (…)" và đúng 1 chữ "Tổng tiền đơn"
+        page.fill("#other-code", "SO261227-SHORT2")
+        page.fill("#other-phone", FAKE_PHONE)
+        page.get_by_role("button", name="Tra cứu").click()
+        page.get_by_text("SO261227-SHORT2", exact=True).wait_for(state="visible", timeout=10000)
+        discount_order_text = page.inner_text("main")
+        discount_total_label_count = discount_order_text.count("Tổng tiền đơn")
+        report.ok(
+            f"{tag} OS-2 N5 payment_short có mã giảm giá -> đúng 1 chữ 'Tổng tiền đơn', hiện dòng 'Mã giảm giá (CA50)' −50.000đ và tóm tắt 670.000đ / 400.000đ / 270.000đ",
+            discount_total_label_count == 1
+            and "Mã giảm giá (CA50)" in discount_order_text
+            and "−50.000đ" in discount_order_text
+            and "670.000đ" in discount_order_text
+            and "400.000đ" in discount_order_text
+            and "270.000đ" in discount_order_text
+            and no_horizontal_scroll(page, width),
+            (discount_total_label_count, discount_order_text[:350]),
+        )
 
         real_console_errors = [
             text
@@ -672,9 +772,10 @@ def run_mock_server_checks(browser, report: MiniReport, origin: str, shots_dir: 
         page.get_by_role("heading", name="Cá Về đã nhận một phần tiền", level=1).wait_for(state="visible", timeout=10000)
         main_text = page.inner_text("main")
         report.ok(
-            f"{tag} mock đơn SO000000-MOCKB5 -> màn payment_short thiếu 220.000đ, không đồng hồ, không QR, không cuộn ngang",
+            f"{tag} mock đơn SO000000-MOCKB5 -> màn payment_short thiếu 220.000đ, đúng 1 chữ 'Tổng tiền đơn', không đồng hồ, không QR, không cuộn ngang",
             "Cá Về đã nhận một phần tiền" in main_text
             and "Đơn còn thiếu 220.000đ." in main_text
+            and main_text.count("Tổng tiền đơn") == 1
             and page.locator("[role=timer]").count() == 0
             and page.locator("#hold-title").count() == 0
             and page.locator("#payment-method-title").count() == 0

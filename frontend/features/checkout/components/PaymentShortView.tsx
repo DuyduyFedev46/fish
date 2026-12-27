@@ -108,8 +108,6 @@ export default function PaymentShortView({ order, hotline, lookup }: PaymentShor
         title="Món trong đơn"
         variant="order"
         lines={order.lines}
-        total={order.total_amount}
-        totalLabel="Tổng tiền đơn"
         discount={discount}
         headingId="order-lines-title"
       />
