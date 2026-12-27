@@ -326,3 +326,9 @@ Nguồn: `doc/design/shop/README.md` (chốt 06–07/10) và trả lời của D
   niêm yết (giữ quyết định 2026-10-10). Memo `doc/features/2026-12-12-shop-category-rename/05-phap-ly.md`.
 - **Ngâm tương** tự sản xuất, bán theo hũ qua combo một thành phần. Chưa có giấy an toàn thực phẩm thì chỉ hiện "Sắp có" (không giá, không đặt).
   Hồ sơ `doc/features/2026-12-12-shop-category-rename/`.
+
+## 2026-12-27 — Tạm ngưng nhận đơn trước mở bán, giữ đơn chuyển thiếu chờ Lộc — [DUY CHỐT]
+
+Duy 27/12 duyệt đề xuất của đội trực (nhà máy osin), câu "làm theo đề xuất". Hồ sơ `doc/features/2026-12-27-shop-pause-underpaid-hold/`.
+- **Có nút tạm ngưng nhận đơn trước khi mở bán.** Thay vế "để sau" của quyết định 10/10. Chủ và Quản lý được bấm; chỉ chặn đơn mới, đơn cũ chạy như thường; ghi nhật ký kèm lý do.
+- **Đơn đã có tiền về nhưng thiếu thì không tự huỷ khi hết 30 phút giữ hàng**, giữ hàng chờ Lộc (khách bù, hoặc huỷ và hoàn). Đơn chưa trả đồng nào vẫn tự huỷ như cũ. Đổi BR-BH-03; câu chữ mới trong `doc/business-process-spec.md` do Tech Lead đề xuất ở 02b.
