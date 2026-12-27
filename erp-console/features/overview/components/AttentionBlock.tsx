@@ -1,9 +1,10 @@
 "use client";
 
-// Khối "Cần chú ý" của Tổng quan (ED-08-AC3 / D1; CS-15-AC6): các dòng việc quá hạn từ /api/dashboard/attention/ (mỗi dòng bấm sang
-// màn xử lý), dòng đề xuất AI (có cổng, xem AiProposalsRow), rồi các lô cận hạn từ dashboard/summary.
+// Khối "Cần chú ý" của Tổng quan (ED-08-AC3 / D1; CS-15-AC6; OS-2-AC3): các dòng việc quá hạn từ /api/dashboard/attention/ (mỗi dòng bấm sang
+// màn xử lý; riêng `underpaid_held` liệt kê tối đa 10 đơn thiếu tiền quá giờ bên dưới, bấm mở chi tiết đơn), dòng đề xuất AI (có cổng, xem AiProposalsRow),
+// rồi các lô cận hạn từ dashboard/summary.
 // Lỗi RIÊNG của khối này (CS-15-AC6): báo "Chưa tải được" + Thử lại, phần còn lại của màn vẫn hiện. 403 = người này không có việc
-// nào để báo (vd chỉ có quyền xem tổng quan) nên coi như trống, không phải lỗi. Chỉ số đếm, không có tên/SĐT khách (bất biến 9).
+// nào để báo (vd chỉ có quyền xem tổng quan) nên coi như trống, không phải lỗi. Chỉ mã đơn và tiền, không có tên/SĐT khách (bất biến 9).
 // Giữ data-attention="<khoá>" trên từng dòng (e2e bám vào).
 
 import Link from "next/link";
@@ -14,7 +15,7 @@ import { useResource } from "@/shared/lib/useResource";
 import { Icon } from "@/shared/ui/Icon";
 import { getDashboardAttention } from "../api";
 import type { ExpiryAlert } from "../types";
-import { attentionRows, expiryLine } from "../view";
+import { attentionRows, expiryLine, underpaidHeldRows } from "../view";
 import { AiProposalsRow } from "./AiProposalsRow";
 import s from "../overview.module.css";
 
@@ -45,13 +46,14 @@ function ExpiryRows({ alerts }: { alerts: ExpiryAlert[] }) {
   );
 }
 
-export function AttentionBlock({ alerts }: { alerts: ExpiryAlert[] }) {
+export function AttentionBlock({ alerts, asOf }: { alerts: ExpiryAlert[]; asOf?: string | null }) {
   const { me } = useAuth();
   const res = useResource(me ? `dashboard-attention:${me.id}` : null, getDashboardAttention);
   const forbidden = res.error instanceof ApiError && res.error.status === 403;
   const failed = res.data === undefined && !!res.error && !res.loading && !forbidden;
   const loading = res.data === undefined && !res.error;
   const rows = res.data ? attentionRows(res.data) : [];
+  const heldOrders = res.data ? underpaidHeldRows(res.data, asOf) : [];
 
   return (
     <>
@@ -79,6 +81,24 @@ export function AttentionBlock({ alerts }: { alerts: ExpiryAlert[] }) {
               </span>
               <Icon name="arrow_forward" className={s.rowGo} />
             </Link>
+            {r.key === "underpaid_held" && heldOrders.length > 0 && (
+              <ul className={s.subList}>
+                {heldOrders.map((item) => (
+                  <li key={item.orderId} data-underpaid-held-item={item.orderCode}>
+                    <Link href={item.href} className={s.subRow}>
+                      <span className={s.subText}>
+                        <span className={s.code}>{item.orderCode}</span>
+                        {" · "}
+                        <span>{item.missingText}</span>
+                        {" · "}
+                        <span className={item.urgent ? s.over : s.rowMeta}>{item.overdueText}</span>
+                      </span>
+                      <Icon name="arrow_forward" className={s.rowGo} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
         <AiProposalsRow />

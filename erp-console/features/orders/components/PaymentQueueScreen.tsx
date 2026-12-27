@@ -74,7 +74,27 @@ export function PaymentQueueScreen() {
       ),
     },
     { key: "state", header: M.colResolution, render: (p) => <Chip table={ENUMS.paymentResolutionStatus} value={p.resolution_status} /> },
-    { key: "order", header: M.colOrder, mono: true, render: (p) => p.order?.code ?? <span className="muted">{M.noOrder}</span> },
+    {
+      key: "order",
+      header: M.colOrder,
+      mono: true,
+      render: (p) =>
+        p.order ? (
+          p.order.held_for_payment ? (
+            <span className={s.summaryLine}>
+              <span>{p.order.code}</span>
+              <Chip entry={{ label: M.queueOrderHeldChip, tone: "warn" }} />
+              {p.order.missing && Number(p.order.missing) > 0 && (
+                <span className="warn-text num">{M.queueOrderMissing(p.order.missing)}</span>
+              )}
+            </span>
+          ) : (
+            p.order.code
+          )
+        ) : (
+          <span className="muted">{M.noOrder}</span>
+        ),
+    },
     { key: "at", header: M.colReceivedAt, tabular: true, render: (p) => dateTime(p.received_at) },
   ];
   // Chỉ người có "Xác nhận đã nhận tiền" thấy nút; BE vẫn chặn 403 (BR-TT-18).

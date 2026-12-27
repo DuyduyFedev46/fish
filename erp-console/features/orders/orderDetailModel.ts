@@ -17,6 +17,7 @@ import type {
   PaymentQueueItem,
   RefundQueueAction,
   RefundQueueItem,
+  UnderpaidCancelReasonCode,
 } from "./types";
 
 export type ActionItem = { key: string; label: string; danger?: boolean; blockedReason?: string };
@@ -35,6 +36,14 @@ export const ORDER_STEPS: PathStep[] = [
 
 export const BLOCKED_CANCEL_BOOKED = "Đơn chưa thanh toán sẽ tự huỷ khi hết giờ giữ chỗ.";
 export const BLOCKED_CANCEL_DELIVERING = "Đơn đang giao: báo giao thất bại trước rồi mới huỷ được.";
+
+/** OS-2 (02b §4.4): 4 lý do cố định khi huỷ đơn chuyển thiếu đang giữ chỗ. */
+export const UNDERPAID_CANCEL_REASONS: readonly { value: UnderpaidCancelReasonCode; label: string }[] = [
+  { value: "CUSTOMER_NO_TOP_UP", label: "Khách không chuyển bù" },
+  { value: "CUSTOMER_CHANGED_MIND", label: "Khách đổi ý" },
+  { value: "UNREACHABLE", label: "Không liên lạc được khách" },
+  { value: "OTHER", label: "Lý do khác" },
+];
 
 type PathInput = { status: string; deliveryStatus?: string | null; hasInvoice?: boolean };
 
@@ -108,7 +117,10 @@ export function orderActionPlan(i: PlanInput): ActionPlan {
 
   if (has("create_refund") && primary?.key !== "create_refund") menu.push({ key: "create_refund", label: "Lập phiếu hoàn tiền" });
 
-  if (!has("cancel") && i.canCancel) {
+  // OS-2 (02b §6.3): đơn giữ chỗ đã nhận một phần tiền → mục "Huỷ và hoàn phần đã trả" thay cho mục khoá BLOCKED_CANCEL_BOOKED.
+  if (has("cancel_underpaid")) {
+    menu.push({ key: "cancel_underpaid", label: M.cancelUnderpaidMenu, danger: true });
+  } else if (!has("cancel") && i.canCancel) {
     if (i.status === "BOOKED") menu.push({ key: "cancel", label: "Huỷ đơn", danger: true, blockedReason: BLOCKED_CANCEL_BOOKED });
     else if (i.status === "PROCESSING" && i.deliveryStatus === "DELIVERING")
       menu.push({ key: "cancel", label: "Huỷ đơn", danger: true, blockedReason: BLOCKED_CANCEL_DELIVERING });
@@ -123,13 +135,25 @@ export function orderActionPlan(i: PlanInput): ActionPlan {
 // ---------------------------------------------------------------------------------------------------------------------
 // Giữ chỗ
 
-export type HoldInfo = { over: boolean; left: string | null; until: string | null };
+export type HoldInfo = { over: boolean; left: string | null; until: string | null; heldForPayment?: boolean };
 
-/** "Còn giữ chỗ" mm:ss và "Tự huỷ lúc" — hai trường riêng (ED-09-AC5). Chỉ đơn Giữ chỗ; mốc luôn do BE trả. */
-export function holdInfo(status: string, reservedUntil: string | null | undefined, now: number): HoldInfo | null {
+/**
+ * "Còn giữ chỗ" mm:ss và "Tự huỷ lúc" — hai trường riêng (ED-09-AC5). Chỉ đơn Giữ chỗ; mốc luôn do BE trả.
+ * OS-2 (02b §6.3): `heldForPayment` = true → đơn thiếu tiền quá giờ không tự huỷ, ô "Còn giữ chỗ" hiện
+ * "Quá giờ, đang chờ xử lý tiền thiếu".
+ */
+export function holdInfo(
+  status: string,
+  reservedUntil: string | null | undefined,
+  now: number,
+  heldForPayment = false,
+): HoldInfo | null {
   if (status !== "BOOKED" || !reservedUntil) return null;
   const end = new Date(reservedUntil).getTime();
   if (Number.isNaN(end)) return null;
+  if (heldForPayment) {
+    return { over: true, left: M.heldForPaymentHoldText, until: reservedUntil, heldForPayment: true };
+  }
   const ms = Math.max(0, end - now);
   const total = Math.floor(ms / 1000);
   const m = Math.floor(total / 60);
@@ -137,10 +161,29 @@ export function holdInfo(status: string, reservedUntil: string | null | undefine
   return { over: ms <= 0, left: `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`, until: reservedUntil };
 }
 
-/** Đơn Giữ chỗ đã hết giờ thì chip đổi sang "Đã huỷ" ngay, không cần tải lại (ED-09-AC5). BE vẫn là nơi chốt trạng thái. */
-export function effectiveOrderStatus(status: string, reservedUntil: string | null | undefined, now: number): string {
-  const h = holdInfo(status, reservedUntil, now);
+/**
+ * Đơn Giữ chỗ đã hết giờ thì chip đổi sang "Đã huỷ" ngay, không cần tải lại (ED-09-AC5).
+ * OS-2 (02b §6.3): `heldForPayment` = true thì giữ nguyên trạng thái BOOKED, không đổi chip.
+ */
+export function effectiveOrderStatus(
+  status: string,
+  reservedUntil: string | null | undefined,
+  now: number,
+  heldForPayment = false,
+): string {
+  if (heldForPayment) return status;
+  const h = holdInfo(status, reservedUntil, now, false);
   return h?.over ? "AUTO_CANCELLED" : status;
+}
+
+/** Tổng tiền khách đã trả còn tính cho đơn chuyển thiếu (để hiện trong hộp thoại "Huỷ và hoàn phần đã trả", 02b §6.3). */
+export function underpaidOrderPaidTotal(order: Pick<OrderDetail, "payments" | "refund_summary">): string {
+  const gross = order.payments
+    .filter((p) => p.match_status === "MATCHED" || p.match_status === "UNDERPAID")
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const deducted =
+    Number(order.refund_summary?.refunded_amount ?? 0) + Number(order.refund_summary?.pending_amount ?? 0);
+  return String(Math.max(0, Math.round(gross - deducted)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

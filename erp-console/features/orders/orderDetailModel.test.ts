@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as ordersApi from "./api";
-import { mockOrderDetailApi } from "./mock";
+import { mockOrderDetailApi, mockOrdersApi, mockUnderpaidHeldAttention } from "./mock";
 import {
   BLOCKED_CANCEL_BOOKED,
   BLOCKED_CANCEL_DELIVERING,
+  UNDERPAID_CANCEL_REASONS,
   confirmPaymentToast,
   customerLinkHref,
   effectiveOrderStatus,
@@ -25,6 +26,7 @@ import {
   refundActionPlan,
   refundPath,
   refundTimeline,
+  underpaidOrderPaidTotal,
   type OrderDetailView,
 } from "./orderDetailModel";
 
@@ -141,6 +143,151 @@ describe("giữ chỗ (ED-09-AC5)", () => {
     expect(holdInfo("PAID", until, 0)).toBeNull();
     expect(holdInfo("BOOKED", null, 0)).toBeNull();
     expect(effectiveOrderStatus("PAID", until, end + 1)).toBe("PAID");
+  });
+  it("OS-2 (02b §6.3): heldForPayment = true thì quá giờ vẫn giữ chip BOOKED và hiện câu chờ xử lý tiền thiếu", () => {
+    expect(effectiveOrderStatus("BOOKED", until, end + 60_000, true)).toBe("BOOKED");
+    expect(holdInfo("BOOKED", until, end + 60_000, true)).toEqual({
+      over: true,
+      left: "Quá giờ, đang chờ xử lý tiền thiếu",
+      until,
+      heldForPayment: true,
+    });
+  });
+});
+
+describe("OS-2: cancel_underpaid trong orderActionPlan & mock API (02b §4.4, §6.3)", () => {
+  const tokenFor = (username: string) => `mock-token-${username}-${Date.now() + 60_000}`;
+
+  it("có cancel_underpaid thì mục menu là 'Huỷ và hoàn phần đã trả' (không còn BLOCKED_CANCEL_BOOKED)", () => {
+    expect(UNDERPAID_CANCEL_REASONS.map((r) => r.value)).toEqual([
+      "CUSTOMER_NO_TOP_UP",
+      "CUSTOMER_CHANGED_MIND",
+      "UNREACHABLE",
+      "OTHER",
+    ]);
+    const ownerPlan = plan("BOOKED", ["confirm_payment", "cancel_underpaid"]);
+    expect(ownerPlan.primary?.key).toBe("confirm_payment");
+    expect(ownerPlan.menu.find((m) => m.key === "cancel_underpaid")).toEqual({
+      key: "cancel_underpaid",
+      label: "Huỷ và hoàn phần đã trả",
+      danger: true,
+    });
+    expect(ownerPlan.menu.some((m) => m.key === "cancel")).toBe(false);
+
+    const managerPlan = plan("BOOKED", ["cancel_underpaid"]);
+    expect(managerPlan.primary).toBeNull();
+    expect(managerPlan.menu.find((m) => m.key === "cancel_underpaid")?.label).toBe("Huỷ và hoàn phần đã trả");
+  });
+
+  it("underpaidOrderPaidTotal tính đúng tổng khoản MATCHED/UNDERPAID trừ phần đã/chờ hoàn", () => {
+    expect(
+      underpaidOrderPaidTotal({
+        payments: [
+          { id: 1, bank_txn_id: "FT1", amount: "200000", match_status: "UNDERPAID", received_at: null },
+          { id: 2, bank_txn_id: "FT2", amount: "100000", match_status: "UNDERPAID", received_at: null },
+          { id: 3, bank_txn_id: "FT3", amount: "90000", match_status: "ORPHAN", received_at: null },
+        ],
+        refund_summary: { refunded_amount: "0", pending_amount: "50000" },
+      }),
+    ).toBe("250000");
+  });
+
+  it("mock cancel-underpaid: 3 vai nhân viên 403, đơn không tiền 400, SĐT trong ghi chú 400 BR-GH-19, Chủ/Quản lý 200 idempotent theo request_id", () => {
+    const reqId = "11111111-2222-4333-8444-555555555555";
+    for (const staff of ["kho1", "giao1", "cs1"]) {
+      const denied = mockOrdersApi({
+        method: "POST",
+        path: "/api/sales/orders/106/cancel-underpaid/",
+        body: { reason_code: "CUSTOMER_NO_TOP_UP", cancel_note: "", request_id: reqId },
+        token: tokenFor(staff),
+      });
+      expect(denied.status).toBe(403);
+    }
+
+    // Đơn 101 chưa có tiền về → 400 UNDERPAID_CANCEL_NOT_ALLOWED
+    const noPay = mockOrdersApi({
+      method: "POST",
+      path: "/api/sales/orders/101/cancel-underpaid/",
+      body: { reason_code: "CUSTOMER_NO_TOP_UP", cancel_note: "", request_id: reqId },
+      token: tokenFor("loc"),
+    });
+    expect(noPay.status).toBe(400);
+    expect((noPay.body as { code?: string }).code).toBe("UNDERPAID_CANCEL_NOT_ALLOWED");
+
+    // Ghi chú chứa SĐT → 400 BR-GH-19
+    const piiNote = mockOrdersApi({
+      method: "POST",
+      path: "/api/sales/orders/106/cancel-underpaid/",
+      body: { reason_code: "OTHER", cancel_note: "Gọi 0901234567 không bắt máy", request_id: reqId },
+      token: tokenFor("loc"),
+    });
+    expect(piiNote.status).toBe(400);
+    expect((piiNote.body as { code?: string }).code).toBe("BR-GH-19");
+
+    // Quản lý (có cancel_paid_order + create_refund) huỷ đơn 106 → CANCELLED + 1 phiếu hoàn PENDING; gửi lại cùng request_id → không sinh phiếu thứ 2
+    const first = mockOrdersApi({
+      method: "POST",
+      path: "/api/sales/orders/106/cancel-underpaid/",
+      body: { reason_code: "CUSTOMER_NO_TOP_UP", cancel_note: "Khách báo mai đặt lại", request_id: reqId },
+      token: tokenFor("ql1"),
+    });
+    expect(first.status).toBe(200);
+    const firstBody = first.body as { order: { status: string }; refunds: { id: number; status: string }[] };
+    expect(firstBody.order.status).toBe("CANCELLED");
+    expect(firstBody.refunds).toHaveLength(1);
+    expect(firstBody.refunds[0].status).toBe("PENDING");
+
+    const retry = mockOrdersApi({
+      method: "POST",
+      path: "/api/sales/orders/106/cancel-underpaid/",
+      body: { reason_code: "CUSTOMER_NO_TOP_UP", cancel_note: "Khách báo mai đặt lại", request_id: reqId },
+      token: tokenFor("ql1"),
+    });
+    expect(retry.status).toBe(200);
+    expect((retry.body as typeof firstBody).refunds).toEqual(firstBody.refunds);
+  });
+
+  it("mockUnderpaidHeldAttention tính urgent khi quá 24 giờ và không chứa dữ liệu cá nhân hay giá vốn", () => {
+    const futureMs = Date.now() + 26 * 3_600_000;
+    const held = mockUnderpaidHeldAttention(futureMs);
+    expect(held.alert_hours).toBe(24);
+    const raw = JSON.stringify(held);
+    expect(raw).not.toContain("phone");
+    expect(raw).not.toContain("customer");
+    expect(raw).not.toContain("unit_cost");
+  });
+
+  it("cancelUnderpaidOrder gọi đúng POST /api/sales/orders/{id}/cancel-underpaid/ khi tắt mock", async () => {
+    const called: { url: string; method?: string; body?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        called.push({ url: String(input), method: init?.method, body: String(init?.body ?? "") });
+        return new Response(
+          JSON.stringify({
+            order: { id: 12, code: "SO261227-ABC123", status: "CANCELLED" },
+            refunds: [{ id: 40, amount: "150000", status: "PENDING" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    const res = await ordersApi.cancelUnderpaidOrder(12, {
+      reason_code: "CUSTOMER_NO_TOP_UP",
+      cancel_note: "",
+      request_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    });
+    expect(called).toHaveLength(1);
+    expect(called[0].url).toContain("/api/sales/orders/12/cancel-underpaid/");
+    expect(called[0].method).toBe("POST");
+    expect(JSON.parse(called[0].body ?? "{}")).toEqual({
+      reason_code: "CUSTOMER_NO_TOP_UP",
+      cancel_note: "",
+      request_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    });
+    expect(res.order.status).toBe("CANCELLED");
+    expect(res.refunds[0].amount).toBe("150000");
+    vi.unstubAllGlobals();
   });
 });
 

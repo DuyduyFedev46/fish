@@ -1,10 +1,11 @@
 "use client";
 
-// Tổng quan (ED-08 / D1): dải 5 số liệu · "Cần chú ý" · "Đơn hàng gần đây" · "Tồn kho theo lô".
-// Dữ liệu: GET /api/dashboard/summary/ (cache dùng chung với Đơn, Kho & lô và tab Hoạt động) + /api/dashboard/attention/ (khối riêng).
+// Tổng quan (ED-08 / D1, OS-1, OS-2): dải nhận đơn Shop · dải 5 số liệu · "Cần chú ý" · "Đơn hàng gần đây" · "Tồn kho theo lô".
+// Dữ liệu: GET /api/dashboard/summary/ (cache dùng chung với Đơn, Kho & lô và tab Hoạt động) + /api/dashboard/attention/ + /api/sales/shop-ordering/.
 // Giá vốn: ô "Giá trị tồn kho" và cột "Giá vốn/kg" chỉ có trong DOM khi `user.can_cost` (bất biến 1, ED-08-AC4).
 // Bảng đơn không có tên khách/SĐT (SR-17, bất biến 9). Tìm kiếm dùng ô tìm chung của khung app (⌘K), màn này không có ô tìm riêng.
-// Đếm ngược giữ chỗ ở CỘT RIÊNG, không gộp vào Lý do (ED-08-AC2). Đơn Giữ chỗ quá mốc đổi sang "Đã huỷ" ngay tại máy (ED-09-AC5).
+// Đếm ngược giữ chỗ ở CỘT RIÊNG, không gộp vào Lý do (ED-08-AC2). Đơn Giữ chỗ quá mốc đổi sang "Đã huỷ" ngay tại máy (ED-09-AC5),
+// trừ đơn chuyển thiếu đang giữ chờ xử lý (`held_for_payment`, OS-2).
 
 import Link from "next/link";
 import { useAuth } from "@/features/auth/components/AuthProvider";
@@ -27,6 +28,7 @@ import type { DashboardBatch, OverviewData, RecentOrder } from "../types";
 import { orderLine } from "../view";
 import { AttentionBlock } from "./AttentionBlock";
 import { KpiTiles } from "./KpiTiles";
+import { ShopOrderingBanner } from "./ShopOrderingBanner";
 import s from "../overview.module.css";
 
 function orderColumns(now: number): Column<RecentOrder>[] {
@@ -37,12 +39,12 @@ function orderColumns(now: number): Column<RecentOrder>[] {
       key: "status",
       header: "Trạng thái",
       width: "128px",
-      render: (o) => <Chip table={ENUMS.salesOrderStatus} value={orderLine(o.status, o.expires_at, now).status} />,
+      render: (o) => <Chip table={ENUMS.salesOrderStatus} value={orderLine(o.status, o.expires_at, now, o.reason, o.held_for_payment).status} />,
     },
     {
       key: "reason",
       header: "Lý do",
-      render: (o) => orderLine(o.status, o.expires_at, now, o.reason).reason ?? <span className="muted">—</span>,
+      render: (o) => orderLine(o.status, o.expires_at, now, o.reason, o.held_for_payment).reason ?? <span className="muted">—</span>,
     },
     {
       key: "hold",
@@ -50,9 +52,15 @@ function orderColumns(now: number): Column<RecentOrder>[] {
       num: true,
       width: "96px",
       render: (o) => {
-        const until = orderLine(o.status, o.expires_at, now).holdUntil;
-        const h = until ? holdInfo("BOOKED", until, now) : null;
-        return h ? <span className={s.hold}>{h.left}</span> : <span className="muted">—</span>;
+        const until = orderLine(o.status, o.expires_at, now, o.reason, o.held_for_payment).holdUntil;
+        const h = until ? holdInfo("BOOKED", until, now, o.held_for_payment) : null;
+        return h ? (
+          <span className={s.hold} title={h.heldForPayment ? (h.left ?? undefined) : undefined}>
+            {h.left}
+          </span>
+        ) : (
+          <span className="muted">—</span>
+        );
       },
     },
   ];
@@ -89,7 +97,7 @@ function Body({ data }: { data: OverviewData }) {
   const { me } = useAuth();
   const canCost = data.user.can_cost;
   const canPurchase = canView(me, "purchasing");
-  const hasBooked = data.recent_orders.some((o) => o.status === "BOOKED" && !!o.expires_at);
+  const hasBooked = data.recent_orders.some((o) => o.status === "BOOKED" && !!o.expires_at && !o.held_for_payment);
   const now = useNow(hasBooked, 1000);
   const batches = fefoOrder(data.batches);
 
@@ -104,7 +112,7 @@ function Body({ data }: { data: OverviewData }) {
           count={data.kpis.near_expiry ? `${data.kpis.near_expiry} lô cận hạn` : undefined}
           flush
         >
-          <AttentionBlock alerts={data.alerts} />
+          <AttentionBlock alerts={data.alerts} asOf={data.as_of} />
         </Section>
 
         <DataTable
@@ -165,6 +173,7 @@ export function OverviewScreen() {
   return (
     <div className={s.page}>
       {res.data?.as_of && <span className={s.asof}>Cập nhật {timeHM(res.data.as_of)}</span>}
+      <ShopOrderingBanner />
       <ResourceView
         res={res}
         skeleton={
