@@ -57,9 +57,12 @@ eq("D3 quá ngưỡng", pick(at({ state: "awaiting_payment", payment_pending_min
 eq("D3 ngưỡng mặc định 5", pick(at({ state: "awaiting_payment" }, "success", 6 * MIN)), ["pending_slow", null, 30000]);
 eq("D3 chưa có mốc chờ", pick(at({ state: "awaiting_payment", payment_pending_minutes: 5 }, "success", null)), ["pending", null, 5000]);
 
-// hết giờ
+// hết giờ và chuyển thiếu quá giờ (OS-2)
 eq("D4 hộp thoại, không result", pick(at({ state: "hold_expired" }, null)), ["expired_dialog", null, 5000]);
 eq("D4 hộp thoại, result success", pick(at({ state: "hold_expired" }, "success")), ["expired_dialog", null, 5000]);
+eq("OS-2 thiếu tiền quá giờ, không result", pick(at({ state: "payment_short" }, null)), ["payment_short", null, 30000]);
+eq("OS-2 thiếu tiền quá giờ, bỏ qua result success", pick(at({ state: "payment_short" }, "success")), ["payment_short", null, 30000]);
+eq("OS-2 thiếu tiền quá giờ, bỏ qua result cancel", pick(at({ state: "payment_short" }, "cancel")), ["payment_short", null, 30000]);
 eq("D4 trang", pick(at({ state: "expired" }, "success")), ["expired_page", null, null]);
 
 // huỷ
@@ -80,6 +83,7 @@ eq("E3", pick(at({ state: "completed" }, "cancel")), ["delivered", null, null]);
 // màn thanh toán
 eq("isPaymentScreen D1", m.isPaymentScreen("payment"), true);
 eq("isPaymentScreen D4 hộp thoại", m.isPaymentScreen("expired_dialog"), true);
+eq("isPaymentScreen OS-2 payment_short", m.isPaymentScreen("payment_short"), false);
 eq("isPaymentScreen E1", m.isPaymentScreen("order"), false);
 eq("isPaymentScreen D3", m.isPaymentScreen("pending"), false);
 
@@ -97,6 +101,7 @@ eq("effective: hết giờ", m.effectiveState("awaiting_payment", 0), "hold_expi
 eq("effective: còn giờ", m.effectiveState("awaiting_payment", 1000), "awaiting_payment");
 eq("effective: không có hạn", m.effectiveState("awaiting_payment", null), "awaiting_payment");
 eq("effective: state khác", m.effectiveState("preparing", 0), "preparing");
+eq("effective: payment_short giữ nguyên khi remaining = 0", m.effectiveState("payment_short", 0), "payment_short");
 
 // định dạng
 eq("mm:ss 29:42", m.formatRemaining(29 * MIN + 42 * 1000), "29:42");
@@ -118,6 +123,7 @@ eq("timeline failed", stepStates("delivery_failed"), "done,done,done,failed,upco
 eq("timeline completed", stepStates("completed"), "done,done,done,done,done");
 eq("timeline huỷ: không có", m.buildOrderTimeline({ ...baseOrder, state: "cancelled" }), []);
 eq("timeline chờ trả: không có", m.buildOrderTimeline({ ...baseOrder, state: "awaiting_payment" }), []);
+eq("timeline payment_short: không có", m.buildOrderTimeline({ ...baseOrder, state: "payment_short" }), []);
 eq(
   "timeline giờ chỉ ở 3 mốc",
   m.buildOrderTimeline({ ...baseOrder, delivered_at: "2026-10-11T08:00:00Z", state: "completed" }).map((s) => s.time ?? null),

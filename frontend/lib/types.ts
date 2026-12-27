@@ -217,10 +217,18 @@ export type PriceChangedErrorData = {
   new_total: Money;
 };
 
-/** `state` do máy chủ tính (bảng E6, 02b §3.4.2). FE chỉ ánh xạ sang màn (features/checkout/orderState.ts). */
+/** Lỗi tạo đơn khi Shop đang tạm ngưng nhận đơn (`503 SHOP_PAUSED`, OS-1, BR-BH-37, 02b §2.1). */
+export type ShopPausedErrorData = {
+  code: "SHOP_PAUSED";
+  detail: string;
+  paused_since: string | null;
+};
+
+/** `state` do máy chủ tính (bảng E6, 02b §3.4.2; OS-2 `payment_short`, 02b §4.6). FE chỉ ánh xạ sang màn (features/checkout/orderState.ts). */
 export type OrderState =
   | "awaiting_payment"
   | "hold_expired"
+  | "payment_short"
   | "expired"
   | "cancelled"
   | "preparing"
@@ -266,6 +274,9 @@ export type OrderLookupResult = {
   subtotal: Money;
   discount: OrderDiscount;
   total_amount: Money;
+  /** OS-2 (02b §4.6): tổng tiền đã nhận và số còn thiếu; máy chủ chỉ trả khi `state === "payment_short"`. */
+  paid_total?: Money;
+  missing?: Money;
   cancel_notice: CancelNotice | null;
   late_payment: boolean;
   lookup_token: string;

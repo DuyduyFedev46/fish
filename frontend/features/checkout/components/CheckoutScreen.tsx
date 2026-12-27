@@ -23,7 +23,7 @@ import { formatPriceVnd } from "@/lib/format";
 import { parseQtyRule, qtyToApiString, formatQty } from "@/lib/quantity";
 import { contactTarget } from "@/components/shopLinks";
 import type { AddressUnitSuggestion, CatalogResponse, CreateOrderPayload, OutOfStockLine } from "@/lib/types";
-import { getPrivacyPolicy, getSiteInfo } from "@/features/site/api";
+import { getOrderingStatus, getPrivacyPolicy, getSiteInfo } from "@/features/site/api";
 import type { PrivacyPolicyResponse, SiteInfoResponse } from "@/features/site/types";
 import { pickHotline } from "@/lib/phone";
 import ShopFrame from "@/components/ShopFrame";
@@ -36,6 +36,7 @@ import Checkbox from "@/components/ui/Checkbox";
 import Dialog from "@/components/ui/Dialog";
 import EmptyState from "@/components/ui/EmptyState";
 import FormErrorSummary from "@/components/ui/FormErrorSummary";
+import Icon from "@/components/ui/Icon";
 import Skeleton from "@/components/ui/Skeleton";
 import TextField from "@/components/ui/TextField";
 import { useToast } from "@/components/ui/Toast";
@@ -162,6 +163,7 @@ function CheckoutForm() {
   // Khối "Còn N chỗ cần sửa" chỉ hiện sau khi bấm "Đặt hàng"; lỗi khi rời ô chỉ hiện dưới ô, không đẩy bố cục (QA B1).
   const [summaryShown, setSummaryShown] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [systemError, setSystemError] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -174,6 +176,8 @@ function CheckoutForm() {
   const [policy, setPolicy] = useState<PrivacyPolicyResponse | null>(null);
   const [consentRequired, setConsentRequired] = useState<boolean | null>(null);
   const [shopClosed, setShopClosed] = useState(false);
+  const [shopPaused, setShopPaused] = useState(false);
+  const [retryingPause, setRetryingPause] = useState(false);
 
   const [mapOpen, setMapOpen] = useState(false);
   const [mapFailedOpen, setMapFailedOpen] = useState(false);
@@ -207,20 +211,27 @@ function CheckoutForm() {
     [siteInfo]
   );
 
-  // Site-info và chính sách quyền riêng tư: hai nguồn độc lập. Thiếu chính sách đã đăng mà phải xin đồng ý thì Shop tạm ngưng (X2, GL-03-AC5).
+  // Site-info, chính sách quyền riêng tư và trạng thái nhận đơn gọi song song (02b §3.5).
+  // Thiếu chính sách đã đăng mà phải xin đồng ý thì Shop đóng (SHOP_CLOSED); đang tạm ngưng (OS-1) thì hiện màn tạm ngưng ngay;
+  // lỗi gọi ordering-status thì coi như đang mở (POST tạo đơn vẫn chặn đúng ở máy chủ).
   useEffect(() => {
     let active = true;
-    Promise.allSettled([getSiteInfo(), getPrivacyPolicy()]).then(([siteRes, policyRes]) => {
-      if (!active) return;
-      let required = true;
-      if (siteRes.status === "fulfilled" && siteRes.value) {
-        setSiteInfo(siteRes.value);
-        if (siteRes.value.privacy_consent_required === false) required = false;
+    Promise.allSettled([getSiteInfo(), getPrivacyPolicy(), getOrderingStatus()]).then(
+      ([siteRes, policyRes, orderingRes]) => {
+        if (!active) return;
+        let required = true;
+        if (siteRes.status === "fulfilled" && siteRes.value) {
+          setSiteInfo(siteRes.value);
+          if (siteRes.value.privacy_consent_required === false) required = false;
+        }
+        setConsentRequired(required);
+        if (policyRes.status === "fulfilled" && policyRes.value) setPolicy(policyRes.value);
+        else if (required) setShopClosed(true);
+        if (orderingRes.status === "fulfilled" && orderingRes.value?.paused === true) {
+          setShopPaused(true);
+        }
       }
-      setConsentRequired(required);
-      if (policyRes.status === "fulfilled" && policyRes.value) setPolicy(policyRes.value);
-      else if (required) setShopClosed(true);
-    });
+    );
     return () => {
       active = false;
     };
@@ -375,7 +386,7 @@ function CheckoutForm() {
 
   // Điện thoại (< 768px): đo chiều cao thanh tóm tắt dính đáy để vùng Toast luôn nổi phía trên nút "Đặt hàng" (LD-5-AC2).
   useEffect(() => {
-    if (shopClosed) return;
+    if (shopClosed || shopPaused) return;
     const summaryEl = document.querySelector<HTMLElement>("[data-cart-summary]");
     const syncSummaryHeight = () => {
       if (!summaryEl) return;
@@ -394,7 +405,7 @@ function CheckoutForm() {
       observer?.disconnect();
       document.body.style.removeProperty("--checkout-summary-height");
     };
-  }, [shopClosed]);
+  }, [shopClosed, shopPaused]);
 
   function handleRememberRecipientChange(checked: boolean) {
     setRememberRecipient(checked);
@@ -553,6 +564,7 @@ function CheckoutForm() {
       submittingRef.current = true;
       setSubmitting(true);
       setBanner(null);
+      setSystemError(false);
       try {
         const res = await createOrder(payload);
         // Thành công (201 hoặc 200 khi gửi lại): nhớ/xoá người nhận trên máy theo ô tick (RC-1-AC2, AC5, AC7),
@@ -675,7 +687,11 @@ function CheckoutForm() {
       setPolicyOpen(true);
       return;
     }
-    if (code === "SHOP_CLOSED" || err.status === 503) {
+    if (code === "SHOP_PAUSED") {
+      setShopPaused(true);
+      return;
+    }
+    if (code === "SHOP_CLOSED") {
       setShopClosed(true);
       return;
     }
@@ -699,6 +715,11 @@ function CheckoutForm() {
     }
     if (code === "INVALID_QTY") {
       setBanner("Số lượng trong giỏ chưa đúng mức bán. Quay lại giỏ hàng để chỉnh rồi đặt lại.");
+      return;
+    }
+    if (err.status >= 500) {
+      // OS-1-AC8 (02b §3.4 & §6.4 B): 503 khác, 502/504, 500 -> banner lỗi hệ thống, không báo "tạm ngưng".
+      setSystemError(true);
       return;
     }
     setBanner(err.message || "Chưa đặt được hàng. Bạn thử lại sau ít phút.");
@@ -795,7 +816,81 @@ function CheckoutForm() {
     void send({ lines: nextLines, renewId: true, afterPriceChanged: true });
   }
 
+  async function retryOrderingStatus() {
+    if (retryingPause) return;
+    setRetryingPause(true);
+    try {
+      const status = await getOrderingStatus();
+      if (!mountedRef.current) return;
+      if (siteInfo === null) {
+        getSiteInfo()
+          .then((v) => {
+            if (mountedRef.current && v) setSiteInfo(v);
+          })
+          .catch(() => {});
+      }
+      if (!status.paused) {
+        setShopPaused(false);
+        return;
+      }
+      toast.show({ message: "Cá Về vẫn đang tạm ngưng nhận đơn. Bạn thử lại sau ít phút nhé." });
+    } catch {
+      if (!mountedRef.current) return;
+      toast.show({ message: "Chưa kiểm tra được trạng thái nhận đơn. Bạn thử lại sau ít phút nhé." });
+    } finally {
+      if (mountedRef.current) setRetryingPause(false);
+    }
+  }
+
   const ready = cart.ready && consentRequired !== null;
+
+  if (shopPaused) {
+    return (
+      <ShopFrame header="checkout" title="Thông tin nhận hàng" footer="compact" bottomNav={false} backHref="/shop/cart/">
+        <div className={s.page}>
+          <CheckoutSteps current={2} />
+          <div className={s.paused}>
+            <section className={s.pausedCard} data-testid="shop-paused-screen" aria-labelledby="shop-paused-title">
+              <span className={s.pausedIcon} aria-hidden="true">
+                <Icon name="clock" size={30} />
+              </span>
+              <h1 id="shop-paused-title" className={s.pausedTitle}>
+                Cá Về tạm ngưng nhận đơn online
+              </h1>
+              <p className={s.pausedDescription}>
+                Bạn vẫn xem hàng được, giỏ hàng vẫn được giữ.{" "}
+                {hotline ? `Gọi ${hotline} để đặt hàng, hoặc quay lại sau ít phút.` : "Liên hệ Cá Về để đặt hàng."}
+              </p>
+              <div className={s.pausedActions}>
+                <Button
+                  size="lg"
+                  fullWidth
+                  href={contactTarget(hotline)}
+                  iconStart={<Icon name="phone" size={18} />}
+                >
+                  {hotline ? `Gọi ${hotline}` : "Liên hệ chúng tôi"}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
+                  loading={retryingPause}
+                  loadingText="Đang kiểm tra…"
+                  iconStart={<Icon name="refresh" size={18} />}
+                  onClick={() => void retryOrderingStatus()}
+                >
+                  Thử lại
+                </Button>
+                <Button variant="ghost" size="lg" fullWidth href="/shop/cart/">
+                  Xem giỏ
+                </Button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </ShopFrame>
+    );
+  }
 
   if (shopClosed) {
     return (
@@ -848,7 +943,24 @@ function CheckoutForm() {
                 </ul>
               </section>
             ) : null}
-            {banner ? (
+            {systemError ? (
+              <div className={s.block} data-testid="checkout-system-error-banner">
+                <Banner tone="crit" live="assertive">
+                  <p className={s.systemErrorText}>
+                    Hệ thống đang bận nên chưa đặt được hàng. Bạn bấm Đặt hàng lại sau ít phút, hoặc{" "}
+                    {hotline ? (
+                      <>
+                        gọi <a href={contactTarget(hotline)}>{hotline}</a> để đặt.
+                      </>
+                    ) : (
+                      <>
+                        <a href={contactTarget(undefined)}>liên hệ Cá Về</a> để đặt.
+                      </>
+                    )}
+                  </p>
+                </Banner>
+              </div>
+            ) : banner ? (
               <div className={s.block}>
                 <Banner tone="crit" live="assertive">
                   {banner}
