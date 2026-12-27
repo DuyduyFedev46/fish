@@ -161,7 +161,17 @@ class PeriodicTickInternalApiTests(TestCase):
 
         resp = self._post_tick(token=VALID_TOKEN)
         self.assertEqual(resp.status_code, 200, resp.content)
-        self.assertEqual(resp.json(), {"ok": True, "cancelled": 1})
+        self.assertEqual(
+            resp.json(),
+            {
+                "ok": True,
+                "cancelled": 1,
+                "escalated": 0,
+                "auto_cancelled": 0,
+                "blocked": 0,
+                "confirmation_ok": True,
+            },
+        )
 
         expired_order.refresh_from_db()
         active_order.refresh_from_db()
@@ -188,11 +198,31 @@ class PeriodicTickInternalApiTests(TestCase):
 
         first = self._post_tick(token=VALID_TOKEN)
         self.assertEqual(first.status_code, 200)
-        self.assertEqual(first.json(), {"ok": True, "cancelled": 1})
+        self.assertEqual(
+            first.json(),
+            {
+                "ok": True,
+                "cancelled": 1,
+                "escalated": 0,
+                "auto_cancelled": 0,
+                "blocked": 0,
+                "confirmation_ok": True,
+            },
+        )
 
         second = self._post_tick(token=VALID_TOKEN)
         self.assertEqual(second.status_code, 200)
-        self.assertEqual(second.json(), {"ok": True, "cancelled": 0})
+        self.assertEqual(
+            second.json(),
+            {
+                "ok": True,
+                "cancelled": 0,
+                "escalated": 0,
+                "auto_cancelled": 0,
+                "blocked": 0,
+                "confirmation_ok": True,
+            },
+        )
 
         active_order.refresh_from_db()
         self.assertEqual(active_order.status, SalesOrder.Status.BOOKED)
@@ -236,9 +266,16 @@ class PeriodicTickInternalApiTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.json()
-        self.assertEqual(set(payload.keys()), {"ok", "cancelled"})
+        self.assertEqual(
+            set(payload.keys()),
+            {"ok", "cancelled", "escalated", "auto_cancelled", "blocked", "confirmation_ok"},
+        )
         self.assertIs(payload["ok"], True)
         self.assertEqual(payload["cancelled"], 1)
+        self.assertEqual(payload["escalated"], 0)
+        self.assertEqual(payload["auto_cancelled"], 0)
+        self.assertEqual(payload["blocked"], 0)
+        self.assertIs(payload["confirmation_ok"], True)
 
         raw_body = resp.content.decode("utf-8")
         logged_text = "\n".join(handler.messages)
@@ -277,4 +314,14 @@ class PeriodicTickInternalApiTests(TestCase):
             HTTP_X_INTERNAL_TOKEN=VALID_TOKEN,
         )
         self.assertEqual(resp_bad_auth.status_code, 200)
-        self.assertEqual(resp_bad_auth.json(), {"ok": True, "cancelled": 0})
+        self.assertEqual(
+            resp_bad_auth.json(),
+            {
+                "ok": True,
+                "cancelled": 0,
+                "escalated": 0,
+                "auto_cancelled": 0,
+                "blocked": 0,
+                "confirmation_ok": True,
+            },
+        )
