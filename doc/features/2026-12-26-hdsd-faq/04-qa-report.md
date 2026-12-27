@@ -100,3 +100,42 @@ Mức Low (nên sửa cùng lượt): nhãn câu 11 ("Thanh toán lại"), câu 
 Việc cho điều phối viên/Duy (ngoài phạm vi FE): BR-BH-23 trong spec còn ghi "dưới 1 kg" (lỗi thời so với `decisions.md:281`); BR-GH-07, BR-DM-09/34-44 chưa nằm trong spec — cân nhắc đưa vào spec; khi OS-2 lên phải sửa câu 9.
 
 Sau khi sửa, QA chỉ cần kiểm lại: câu 15, các nguồn ở mục 6.2, và dựng lại HTML để quét chuỗi cấm. Không cần chạy lại mục 3, 4.
+
+---
+
+# Vòng 2 · 27/12/2026
+
+## Kết luận vòng 2: APPROVED — mọi điểm REJECTED ở vòng 1 đã sửa đúng, các câu còn lại không bị đổi, #faq đạt ở 360 và 1280 px
+
+Phạm vi: nhánh dev `DuyduyFedev46/claude-hdsd-faq-fe` commit 5189491 (diff `87d565e..5189491` chỉ sửa `chapters.py` và `03-dev-notes.md`), bản dựng `/tmp/cave-hdsd-hd3/HDSD-Ca-Ve.html` (dựng lại 27/12 22:16). Ảnh chụp ở `/tmp/hd3-qa/r2-*.png` (ngoài git).
+
+| Điểm vòng 1 | Kết quả vòng 2 |
+|---|---|
+| Câu 15 sai một phần | ✅ Viết lại: "trên thẻ danh sách ở màn Việc giao của tôi" SĐT và nút Gọi khách ẩn khi Chờ lấy hàng; màn chi tiết phiếu vẫn thấy SĐT khi phiếu chưa kết thúc và 7 ngày sau khi hoàn tất hoặc huỷ. Khớp `MyDeliveriesScreen.tsx:52`, `serializers.py:223-236`, `pii_scope.py:5-10`. Nguồn dẫn thêm file:line đúng. |
+| Nguồn câu 1 (BR-DM-09, 34, 35) | ✅ Tách khỏi spec: BR-DM-09 → `anh-mat-hang/01-analysis.md:99,128` (đã mở, đúng); BR-DM-34, 35 → `shop-category-rename/01-analysis.md:215-216`. Còn BR-DM-02, BR-BH-23 ghi spec (có thật). |
+| Nguồn câu 3 (BR-DM-36) | ✅ Dẫn `shop-category-rename/01-analysis.md:136,155,217` (dòng 217 là BR-DM-36); BR-DM-25 vẫn ghi spec (đúng). |
+| Nguồn câu 5 (BR-DM-38) | ✅ → `01-analysis.md:219` + `selling.py:48-83`, `settings.py:431`. |
+| Nguồn câu 6 (BR-DM-44) | ✅ → `01-analysis.md:225` + `promotions/services.py:360-379,521-567`. |
+| Nguồn câu 7 (BR-DM-40) | ✅ → `01-analysis.md:221` + `discount_cap.py:19-28`, `settings.py:433`; BR-DM-08, 17, 18, 21 vẫn ghi spec (có thật). |
+| Nguồn câu 20 (BR-PQ-19) | ✅ Bỏ khỏi danh sách spec, dẫn `authentication.py:1-36` (đầu file nêu BR-PQ-19 S48), `settings.py:81`, `staff/services.py:174,272,306-318`. |
+| Câu 13 | ✅ Bỏ BR-GH-04 và hồ sơ `huy-don-dang-giao`; dẫn `orders/services.py:795-799` (mã lỗi BR-GH-07), giữ BR-GH-24, BR-HT-05, BR-HV-01/02. Câu trả lời không đổi. |
+| Câu 9 | ✅ Bỏ BR-BH-03 khỏi nguồn; dẫn BR-BH-04, BR-TT-04/05/07/18 và `settings.py:279`, `orders/services.py:576-577,686-712` (`cancel_unpaid_expired`, đã mở, đúng). Nội dung câu không đổi, không nhắc OS-1/OS-2. |
+| Nhãn câu 11, 18, 20, 23 | ✅ Câu 11 "Thanh toán (hoặc Thanh toán lại)"; câu 18 "Tái nhập vào lô" / "Huỷ hàng, ghi lỗ" (khớp `enums.ts:173-174`: "Huỷ hàng, ghi lỗ"); câu 20 "Đặt lại mật khẩu"; câu 23 "Thêm vào màn hình chính" (khớp `IosInstallGuide.tsx:99`). |
+
+Soát nhanh các câu không bị sửa: diff chỉ đụng các câu trên; câu 2, 4, 8, 10, 12, 14, 16, 17, 19, 21, 22, 24 giữ nguyên chữ, kết luận vòng 1 (✅) còn hiệu lực.
+
+Playwright `file://…/HDSD-Ca-Ve.html#faq`:
+
+| Kiểm | 360 px | 1280 px |
+|---|---|---|
+| `#faq` nhảy đúng (đỉnh mục cách mép 16 px) | ✅ | ✅ |
+| Mục lục có "7.3 Câu hỏi thường gặp" | ✅ | ✅ |
+| 24 thẻ, 7 nhóm | ✅ | ✅ |
+| 2 ảnh câu 1 tải được | ✅ | ✅ |
+| Không cuộn ngang | ✅ 360 = 360 | ✅ 1280 = 1280 |
+| Lỗi console | không | không |
+| Chữ cũ trong `#faq` ("Thanh toán tiếp", "Thêm vào MH chính", "Tái nhập kho", "Huỷ bỏ ghi lỗ", "Đặt lại mật khẩu tạm", "BR-GH-04", "BR-xx (doc/business-process-spec.md)" cho mã không có trong spec) | không còn | không còn |
+
+`grep -cE 'run\.app|web\.app|cave_erp_token|QaVideoPass'` trên HTML = 0.
+
+Ghi chú ngoài phạm vi HD-3 (không chặn): vài chương khác trong HDSD còn chữ "Thanh toán tiếp", "Tái nhập kho", "Thêm vào MH chính" (ngoài mục 7.3). Việc cho điều phối viên vẫn như vòng 1: BR-GH-07 và BR-DM-34…44 chưa vào spec, BR-BH-23 còn ghi "dưới 1 kg", câu 9 phải sửa khi OS-2 lên. Còn lại: điều phối viên đăng lại `/guide/` (staging rồi production) theo AC5.
