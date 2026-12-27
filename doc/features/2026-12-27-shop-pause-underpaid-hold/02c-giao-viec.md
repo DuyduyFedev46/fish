@@ -30,9 +30,9 @@ flowchart TD
 
 | ☐/☑ | Lô | Story / AC | Kiểu | Phụ thuộc | Song song | Commit |
 |---|---|---|---|---|---|---|
-| ☐ | 1 | OS-1 (AC1–AC6, AC9 phía máy chủ), OS-2 (AC1–AC7 phía máy chủ) | BE | — | Lô 2, Lô 3 | |
-| ☐ | 2 | OS-1-AC1, AC3, AC4, AC8 (Shop); OS-2 trang đơn `payment_short` | FE Shop | contract 02b §2.3, §3.4, §4.6 | Lô 1, Lô 3 | |
-| ☐ | 3 | OS-1-AC5, AC6, AC7 (ERP); OS-2-AC3, AC5 (ERP) | FE ERP | contract 02b §2.2, §4.4, §4.5, §6.1–§6.3 | Lô 1, Lô 2 | |
+| ☑ | 1 | OS-1 (AC1–AC6, AC9 phía máy chủ), OS-2 (AC1–AC7 phía máy chủ) | BE | — | Lô 2, Lô 3 | |
+| ☑ | 2 | OS-1-AC1, AC3, AC4, AC8 (Shop); OS-2 trang đơn `payment_short` | FE Shop | contract 02b §2.3, §3.4, §4.6 | Lô 1, Lô 3 | |
+| ☑ | 3 | OS-1-AC5, AC6, AC7 (ERP); OS-2-AC3, AC5 (ERP) | FE ERP | contract 02b §2.2, §4.4, §4.5, §6.1–§6.3 | Lô 1, Lô 2 | |
 
 ---
 
