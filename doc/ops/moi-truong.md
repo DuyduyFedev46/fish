@@ -147,6 +147,45 @@ Deploy bản này có kèm data migration `accounts/0012` (gỡ `sales.view_cust
 
 Các job đều idempotent (khoá dòng, chạy lại không làm hai lần). Log job chỉ ghi mã việc/mã giao dịch/tên lỗi, không ghi tên, SĐT, địa chỉ hay nội dung chuyển khoản.
 
+## Cổng chỉ xem cho đội trực osin (S4, S10 — `osin.portal/v1`)
+
+Cổng máy-tới-máy `GET <API>/api/osin/v1/<view>` chỉ đọc, không nhận token nhân viên ERP, không chứa dữ liệu khách hay giá vốn (`doc/features/2026-12-28-watch-portal/02b-tech-design.md`). Mặc định khi chưa đặt biến là **cổng tắt** (mọi lời gọi trả `401`).
+
+### Bảng biến môi trường
+
+| Biến | Ở đâu | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `OSIN_PORTAL_KEY_SHA256` | Cloud Run (`cangca-api-staging` / `cangca-api`) | rỗng (cổng tắt) | Băm SHA-256 (64 ký tự hex) của mã chỉ xem; cho phép tối đa 2 băm cách nhau dấu phẩy để xoay mã không gián đoạn |
+| `OSIN_PORTAL_ENV` | Cloud Run | rỗng (cổng tắt) | Bắt buộc đặt tường minh `staging` hoặc `production` (lệch `SEPAY_ENV` thì `health.ok = false`) |
+| `APP_VERSION` | Cloud Run | rỗng | Nhãn phiên bản backend đang chạy (vd `api:v37`), đặt lại mỗi lần deploy backend để `health` và `release` báo đúng |
+| `SHOP_EXPECTED_VERSION` | Cloud Run | rỗng (= `APP_VERSION`) | Phiên bản Shop mong đợi để so với `/version.json`; đặt khi deploy riêng Shop mà không deploy backend |
+| `OSIN_PORTAL_ADAPTER_HEALTHZ_URL` | Cloud Run | rỗng (`null`) | URL `/healthz` của adapter tương ứng (staging/production); backend gọi timeout 0,5 s, cache 60 s |
+| `OSIN_PORTAL_MAX_ITEMS` | Cloud Run | `200` | Trần số dòng mỗi view danh sách; vượt trần trả `complete: false` |
+| `OSIN_PORTAL_RECENT_RELEASE_MINUTES` | Cloud Run | `60` | Cửa sổ (phút) giữ đơn `AUTO_CANCELLED` vừa nhả hàng trong `holding_orders` (`stock_released: true`) |
+| `OSIN_PORTAL_STATEMENT_TIMEOUT_MS` | Cloud Run | `800` | Giới hạn thời gian câu lệnh SQL chỉ đọc trên PostgreSQL (ms) |
+| `THROTTLE_OSIN_PORTAL_IP` | Cloud Run | `60/min` | Giới hạn tần suất theo IP (chạy trước kiểm mã) |
+| `SHOP_RELEASE_VERSION` | Khi build Shop | — (bắt buộc lúc deploy) | Ghi vào `out/version.json` qua `node scripts/write-version.mjs`, khớp với `SHOP_EXPECTED_VERSION` / `APP_VERSION` |
+
+### Cấp, xoay và thu hồi mã chỉ xem
+
+1. **Sinh mã mới trên máy vận hành** (không cần DB, không ghi file; staging và production dùng **2 mã khác nhau**):
+   ```bash
+   cd backend && .venv/bin/python manage.py issue_osin_portal_key
+   ```
+   - `OSIN_PORTAL_KEY`: dán vào kho bí mật phía nhà máy osin (Cá Về không lưu mã gốc).
+   - `OSIN_PORTAL_KEY_SHA256`: đặt lên biến môi trường Cloud Run.
+2. **Bật trên staging** (đặt kèm `APP_VERSION` mỗi lần deploy backend):
+   ```bash
+   gcloud run services update cangca-api-staging --region asia-southeast1 --project keolai-63ec1 \
+     --update-env-vars OSIN_PORTAL_KEY_SHA256=<băm_staging>,OSIN_PORTAL_ENV=staging,APP_VERSION=api:v37,OSIN_PORTAL_ADAPTER_HEALTHZ_URL=https://cangca-adapter-staging-675411800433.asia-southeast1.run.app/healthz
+   ```
+   Production (`cangca-api`) làm tương tự với `OSIN_PORTAL_ENV=production` và mã riêng **chỉ sau khi Duy duyệt lên thật**.
+3. **Xoay mã không gián đoạn:**
+   - Bước 1: sinh mã mới, cập nhật `OSIN_PORTAL_KEY_SHA256="<băm_mới>,<băm_cũ>"` (dùng dấu `;` hoặc `^;^` của `gcloud` khi truyền giá trị có dấu phẩy: `--update-env-vars "^;^OSIN_PORTAL_KEY_SHA256=<băm_mới>,<băm_cũ>"`).
+   - Bước 2: đổi mã mới bên nhà máy osin và kiểm `GET /api/osin/v1/health` trả `200`.
+   - Bước 3: gỡ băm cũ, chỉ giữ `OSIN_PORTAL_KEY_SHA256=<băm_mới>`.
+4. **Thu hồi khẩn:** đặt `OSIN_PORTAL_KEY_SHA256=""` bằng `gcloud run services update` — revision mới lên (~1 phút) sẽ tắt cổng ngay (`401`).
+
 ## Deploy
 **Backend / adapter:**
 - Build image một lần, deploy lên `*-staging` trước. Staging đạt thì deploy **cùng image** lên production.
@@ -159,12 +198,14 @@ Các job đều idempotent (khoá dòng, chạy lại không làm hai lần). Lo
   # Shop staging (truyền NEXT_PUBLIC_PWA_MODE=staging để bật cài app)
   cd frontend && rm -rf out .next && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_PWA_MODE=staging \
     NEXT_PUBLIC_API_BASE=https://cangca-api-staging-675411800433.asia-southeast1.run.app npm run build \
-    && node scripts/check-no-mock.mjs && node scripts/check-pwa-build.mjs --mode staging
+    && node scripts/check-no-mock.mjs && SHOP_RELEASE_VERSION=<phiên_bản> node scripts/write-version.mjs \
+    && node scripts/check-pwa-build.mjs --mode staging
   firebase deploy --only hosting --config firebase.staging.json --project keolai-63ec1
   # Shop production (KHÔNG truyền NEXT_PUBLIC_PWA_MODE cho tới khi Duy duyệt; khi duyệt thêm NEXT_PUBLIC_PWA_MODE=production)
   cd frontend && rm -rf out .next && NEXT_PUBLIC_USE_MOCK=0 \
     NEXT_PUBLIC_API_BASE=https://cangca-api-675411800433.asia-southeast1.run.app npm run build \
-    && node scripts/check-no-mock.mjs && node scripts/check-pwa-build.mjs --mode off
+    && node scripts/check-no-mock.mjs && SHOP_RELEASE_VERSION=<phiên_bản> node scripts/write-version.mjs \
+    && node scripts/check-pwa-build.mjs --mode off
   firebase deploy --only hosting --project keolai-63ec1
 
   # ERP staging: luôn bật cài app bản thử
@@ -188,7 +229,7 @@ Các job đều idempotent (khoá dòng, chạy lại không làm hai lần). Lo
   (production: `--site cangca-erp`). Script chép phiên bản đang chạy rồi chỉ thêm `/guide/**`; kiểm
   `curl -s -o /dev/null -w "%{http_code}" https://cangca-erp.web.app/guide/` ra 200. Ai có link đều mở được (header noindex).
 - Sau khi build, grep thư mục `out/_next` để chắc bản build trỏ đúng URL. Thư mục `out/` đang chứa bản build nào thì deploy ra đúng bản đó.
-- Staging được gắn header `X-Robots-Tag: noindex, nofollow` qua `firebase.staging.json` để chặn máy tìm kiếm index; sau deploy kiểm bằng `curl -sI https://cangca-loc-staging.web.app/shop/ | grep -i x-robots-tag` và `https://cangca-erp-staging.web.app/`.
+- Staging được gắn header `X-Robots-Tag: noindex, nofollow` qua `firebase.staging.json` để chặn máy tìm kiếm index; sau deploy kiểm bằng `curl -sI https://cangca-loc-staging.web.app/shop/ | grep -i x-robots-tag` và `https://cangca-erp-staging.web.app/`. Kiểm file phiên bản Shop không bị cache bằng `curl -sI https://cangca-loc-staging.web.app/version.json | grep -i cache-control`.
 
 ## Bucket ảnh mặt hàng (A1 — đã tạo 2026-09-27; kiểm: đọc object 200, liệt kê 403)
 > Còn nợ: cả `cangca-api` và `cangca-api-staging` đang chạy bằng SA mặc định `675411800433-compute@` (roles/editor cả project), nên chưa tách quyền ghi theo môi trường. Chưa đặt budget alert 5 USD.

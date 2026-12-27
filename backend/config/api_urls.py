@@ -7,7 +7,7 @@
 View import từ module tính năng `apps/<domain>/<tinh_nang>/api.py` (xem backend/README.md).
 URL giữ nguyên — FE/adapter không phải đổi gì.
 """
-from django.urls import include, path
+from django.urls import include, path, re_path
 from rest_framework.routers import DefaultRouter
 
 from apps.accounts.audit.api import AuditLogListView
@@ -56,6 +56,7 @@ from apps.inventory.stocktake.api import StockReconciliationViewSet
 from apps.purchasing.costs.api import PurchaseCostViewSet
 from apps.purchasing.invoices.api import PurchaseInvoiceViewSet
 from apps.purchasing.receipts.api import PurchaseReceiptViewSet, SupplierViewSet
+from apps.osin_portal.views import OsinPortalView
 from apps.reports.api import BatchPnlListView, BatchPnlView, PeriodPnlView
 from apps.reports.dashboard_api import DashboardSummaryView
 from apps.sales.customers.api import CustomerViewSet
@@ -228,6 +229,8 @@ urlpatterns = [
     # P8b Lô 3-5: nhập lô mua tại cảng (id lệnh AI `...receive_batches`, `spec.path` là `/receive-batches/`). Đặt trước
     # router vì route chi tiết `<pk>/` của router sẽ nuốt `receive-batches/`. Route tên cũ đã gỡ ở Lô 5.
     path("purchasing/receipts/receive-batches/", PurchaseReceiptViewSet.as_view({"post": "receive_batches"})),
+    # Cổng chỉ xem cho đội trực osin (S4, S10 — 02b §1.2): bắt mọi tên view để kiểm mã trước khi xét tên view.
+    re_path(r"^osin/v1/(?P<view_name>[a-z_]{1,40})/?$", OsinPortalView.as_view(), name="osin-portal"),
     # Back-office (router)
     path("", include(router.urls)),
 ]

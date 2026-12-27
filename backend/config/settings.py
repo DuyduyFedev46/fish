@@ -66,6 +66,8 @@ INSTALLED_APPS = [
     "apps.ai",
     # CMS viết bài (doc/features/2026-09-28-cms-viet-bai)
     "apps.content",
+    # Cổng chỉ xem cho đội trực osin (S4, S10 — doc/features/2026-12-28-watch-portal)
+    "apps.osin_portal",
 ]
 
 MIDDLEWARE = [
@@ -266,6 +268,7 @@ _DEFAULT_THROTTLE_RATES = {
     "change_password": _rate("THROTTLE_CHANGE_PASSWORD", "10/hour"),
     "customer_search": _rate("THROTTLE_CUSTOMER_SEARCH", "30/min"),
     "public_content": _rate("THROTTLE_PUBLIC_CONTENT", "600/min"),
+    "osin_portal_ip": _rate("THROTTLE_OSIN_PORTAL_IP", "60/min"),
 }
 
 CAVEVE_THROTTLE_RATES = {k: None for k in _DEFAULT_THROTTLE_RATES} if TESTING else _DEFAULT_THROTTLE_RATES
@@ -457,3 +460,18 @@ ITEM_IMPORT_MAX_UNPACKED_BYTES = int(os.getenv("ITEM_IMPORT_MAX_UNPACKED_BYTES",
 ITEM_IMPORT_PREVIEW_TTL_MINUTES = int(os.getenv("ITEM_IMPORT_PREVIEW_TTL_MINUTES", "30"))
 ITEM_IMPORT_PRICE_ALERT_PERCENT = int(os.getenv("ITEM_IMPORT_PRICE_ALERT_PERCENT", "30"))
 ITEM_IMPORT_PRICE_ZERO_FACTOR = int(os.getenv("ITEM_IMPORT_PRICE_ZERO_FACTOR", "5"))
+
+# --- Cổng chỉ xem cho đội trực osin (S4, S10 — doc/features/2026-12-28-watch-portal/02b §2.1, §9) ---
+_OSIN_HEX_CHARS = frozenset("0123456789abcdef")
+OSIN_PORTAL_KEY_SHA256 = [
+    h
+    for h in [x.strip().lower() for x in os.getenv("OSIN_PORTAL_KEY_SHA256", "").split(",") if x.strip()][:2]
+    if len(h) == 64 and set(h) <= _OSIN_HEX_CHARS
+]
+OSIN_PORTAL_ENV = os.getenv("OSIN_PORTAL_ENV", "").strip()
+OSIN_PORTAL_MAX_ITEMS = int(os.getenv("OSIN_PORTAL_MAX_ITEMS", "200"))
+OSIN_PORTAL_RECENT_RELEASE_MINUTES = int(os.getenv("OSIN_PORTAL_RECENT_RELEASE_MINUTES", "60"))
+OSIN_PORTAL_ADAPTER_HEALTHZ_URL = os.getenv("OSIN_PORTAL_ADAPTER_HEALTHZ_URL", "").strip()
+OSIN_PORTAL_STATEMENT_TIMEOUT_MS = int(os.getenv("OSIN_PORTAL_STATEMENT_TIMEOUT_MS", "800"))
+APP_VERSION = os.getenv("APP_VERSION", "").strip()
+SHOP_EXPECTED_VERSION = os.getenv("SHOP_EXPECTED_VERSION", "").strip()

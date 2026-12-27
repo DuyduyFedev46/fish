@@ -82,6 +82,9 @@ class DeliveryNote(models.Model):
             ("print_label", "In / huỷ tem giao"),
             ("assign_deliverynote", "Chọn người giao"),
         ]
+        indexes = [
+            models.Index(fields=["status"]),
+        ]
 
     def __str__(self):
         return self.code

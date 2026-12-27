@@ -24,6 +24,7 @@ FORBIDDEN_PREFIXES = (
     "/api/catalog/vouchers/",  # mã giảm giá (SHOP-3b-01, BR-DM-23): tiền rời túi, chỉ Chủ/người được uỷ làm bằng tay
     "/api/catalog/item-promotions/",  # kỳ giá khuyến mãi (CR-5, BR-DM-44): sửa giá bán chỉ Chủ làm bằng tay, có cờ nhạy cảm below_cost_warning
     "/api/sales/shop-ordering/",  # tạm ngưng nhận đơn (OS-1, BR-BH-37): chỉ Chủ/Quản lý bấm tay
+    "/api/osin/",  # cổng chỉ xem cho đội trực osin (S4, 02b §4): phòng thủ nhiều lớp, AI không bao giờ gọi vào cổng
 )
 
 # Hậu tố URL cấm hẳn (tem có tên/SĐT/địa chỉ khách)

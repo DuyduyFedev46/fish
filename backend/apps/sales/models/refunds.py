@@ -86,6 +86,9 @@ class Refund(models.Model):
             ("create_refund", "Lập phiếu hoàn tiền"),
             ("confirm_refund", "Xác nhận đã hoàn tiền (tiền rời tài khoản)"),
         ]
+        indexes = [
+            models.Index(fields=["status"]),
+        ]
 
     def __str__(self):
         return f"HT-{self.pk} · {format_vnd(self.amount)} ({self.get_status_display()})"

@@ -23,6 +23,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.delivery.confirmation import services as confirmation_services
+from apps.osin_portal.heartbeat import mark_job_run
 from apps.sales.payments.internal_api import check_internal_token
 
 from . import services
@@ -61,6 +62,7 @@ class PeriodicTickInternalView(APIView):
                     auto_cancelled,
                     blocked,
                 )
+            mark_job_run("confirmation_job")
         except Exception as exc:
             confirmation_ok = False
             logger.error("Bước quét hạn gọi xác nhận gặp lỗi: %s", type(exc).__name__)

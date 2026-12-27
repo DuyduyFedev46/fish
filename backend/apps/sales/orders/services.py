@@ -723,6 +723,9 @@ def cancel_unpaid_expired(*, now=None):
             voucher_redemptions.release(order=o)  # BR-DM-20: nhả lượt mã cùng giao dịch với nhả giữ chỗ
             record_audit("cancel_unpaid_expired", actor=None, obj=o)
             cancelled += 1
+    from apps.osin_portal.heartbeat import mark_job_run
+
+    mark_job_run("ttl_job")
     return cancelled
 
 

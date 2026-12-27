@@ -105,6 +105,9 @@ class SalesOrder(models.Model):
             # PV-07 (BR-PQ-38): tên, SĐT, địa chỉ khách trên đơn, hoá đơn, phiếu hoàn tiền. Khác `view_customer_list`.
             ("view_order_customer_info", "Xem thông tin khách trên đơn, hoá đơn, phiếu hoàn tiền"),
         ]
+        indexes = [
+            models.Index(fields=["status", "booked_expires_at"]),
+        ]
 
     def __str__(self):
         return self.code
