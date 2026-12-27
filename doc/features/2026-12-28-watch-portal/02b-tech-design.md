@@ -92,8 +92,10 @@ class OsinPortalView(APIView):
 - Đúng mã, view có trong hợp đồng nhưng Cá Về chưa làm (`reported_paid`, `checkout_errors`, `bank_feed`) → **501**, thân
   chuẩn với `complete:false`, `items: []` (xem §3.7).
 - Quá tần suất → 429 (`apps/common/api.py:156-164` đã đổi thông điệp).
-- Không cần CORS: nhà máy gọi máy-tới-máy. Không thêm origin vào `CORS_ALLOWED_ORIGINS` (`config/settings.py:179`). Trình
-  duyệt từ Shop/ERP gọi sang sẽ bị chặn bởi CORS, đúng ý.
+- Không cần CORS: nhà máy gọi máy-tới-máy. Không thêm origin vào `CORS_ALLOWED_ORIGINS` (`config/settings.py:179`).
+  *(Sửa 28/12 theo QA lô F1, QA tổng G3: origin Shop/ERP đã có sẵn trong `CORS_ALLOWED_ORIGINS` và `CORS_URLS_REGEX` mặc định `^.*$`
+  nên trình duyệt từ Shop/ERP **không** bị chặn CORS khi gọi cổng. Không có rủi ro thật vì cổng không dùng cookie
+  (`CORS_ALLOW_CREDENTIALS` mặc định False) và bắt buộc mã chỉ xem không có trong trình duyệt nào.)*
 
 ## 2. Xác thực bằng mã chỉ xem
 

@@ -159,7 +159,7 @@ Cổng máy-tới-máy `GET <API>/api/osin/v1/<view>` chỉ đọc, không nhậ
 | `OSIN_PORTAL_ENV` | Cloud Run | rỗng (cổng tắt) | Bắt buộc đặt tường minh `staging` hoặc `production` (lệch `SEPAY_ENV` thì `health.ok = false`) |
 | `APP_VERSION` | Cloud Run | rỗng | Nhãn phiên bản backend đang chạy (vd `api:v37`), đặt lại mỗi lần deploy backend để `health` và `release` báo đúng |
 | `SHOP_EXPECTED_VERSION` | Cloud Run | rỗng (= `APP_VERSION`) | Phiên bản Shop mong đợi để so với `/version.json`; đặt khi deploy riêng Shop mà không deploy backend |
-| `OSIN_PORTAL_ADAPTER_HEALTHZ_URL` | Cloud Run | rỗng (`null`) | URL `/healthz` của adapter tương ứng (staging/production); backend gọi timeout 0,5 s, cache 60 s |
+| `OSIN_PORTAL_ADAPTER_HEALTHZ_URL` | Cloud Run | rỗng (`null`) | URL **`/health`** của adapter tương ứng (staging/production; **không dùng `/healthz`**, Cloud Run chặn đường này trên `*.run.app`; cần adapter ≥ v6); backend gọi timeout 0,5 s, cache 60 s |
 | `OSIN_PORTAL_MAX_ITEMS` | Cloud Run | `200` | Trần số dòng mỗi view danh sách; vượt trần trả `complete: false` |
 | `OSIN_PORTAL_RECENT_RELEASE_MINUTES` | Cloud Run | `60` | Cửa sổ (phút) giữ đơn `AUTO_CANCELLED` vừa nhả hàng trong `holding_orders` (`stock_released: true`) |
 | `OSIN_PORTAL_STATEMENT_TIMEOUT_MS` | Cloud Run | `800` | Giới hạn thời gian câu lệnh SQL chỉ đọc trên PostgreSQL (ms) |
@@ -177,7 +177,7 @@ Cổng máy-tới-máy `GET <API>/api/osin/v1/<view>` chỉ đọc, không nhậ
 2. **Bật trên staging** (đặt kèm `APP_VERSION` mỗi lần deploy backend):
    ```bash
    gcloud run services update cangca-api-staging --region asia-southeast1 --project keolai-63ec1 \
-     --update-env-vars OSIN_PORTAL_KEY_SHA256=<băm_staging>,OSIN_PORTAL_ENV=staging,APP_VERSION=api:v37,OSIN_PORTAL_ADAPTER_HEALTHZ_URL=https://cangca-adapter-staging-675411800433.asia-southeast1.run.app/healthz
+     --update-env-vars OSIN_PORTAL_KEY_SHA256=<băm_staging>,OSIN_PORTAL_ENV=staging,APP_VERSION=api:v37,OSIN_PORTAL_ADAPTER_HEALTHZ_URL=https://cangca-adapter-staging-675411800433.asia-southeast1.run.app/health
    ```
    Production (`cangca-api`) làm tương tự với `OSIN_PORTAL_ENV=production` và mã riêng **chỉ sau khi Duy duyệt lên thật**.
 3. **Xoay mã không gián đoạn:**
