@@ -429,9 +429,13 @@ type MockOrder = {
   voucher?: { code: string; amount: number } | null;
   /** Mốc bắt đầu chờ tiền về (D3), do mock ghi như máy chủ thật sẽ ghi. */
   pending_since?: number | null;
+  /** OS-2 (02b §4.6): tổng tiền khách đã chuyển cho đơn BOOKED (thiếu tiền quá giờ -> `payment_short`). */
+  paid_amount?: number;
 };
 
 const ORDERS_STORAGE_KEY = "cangcaloc_mock_orders_v4";
+const MOCK_ORDERING_STORAGE_KEY = "cangcaloc_mock_shop_ordering_v1";
+const DEFAULT_MOCK_PAUSED_SINCE = "2026-12-27T03:15:00Z";
 const MOCK_HOLD_MINUTES = 30;
 const MOCK_PAYMENT_PENDING_MINUTES = 5;
 const MOCK_HOTLINE = "0900000000";
@@ -528,6 +532,12 @@ function seedOrders(now: number): MockOrder[] {
     }),
     // Đơn còn hạn nhưng mở cổng thanh toán lỗi lần đầu (câu "Chưa mở được trang thanh toán. Thử lại.").
     seedOrder("SO000000-MOCKB4", now, { placed_at: now - 4 * MIN, hold_until: now + 26 * MIN, checkout_fails: 1 }),
+    // OS-2 (02b §4.6): đơn chuyển thiếu đã quá giờ giữ hàng -> giữ đơn chờ xử lý (`payment_short`), không tự huỷ.
+    seedOrder("SO000000-MOCKB5", now, {
+      placed_at: now - 95 * MIN,
+      hold_until: now - 65 * MIN,
+      paid_amount: 500000,
+    }),
   ];
 }
 
@@ -579,7 +589,10 @@ function settleOrder(o: MockOrder, now: number): boolean {
 type MockState = OrderState;
 
 function stateOf(o: MockOrder, now: number): MockState {
-  if (o.status === "BOOKED") return now < o.hold_until ? "awaiting_payment" : "hold_expired";
+  if (o.status === "BOOKED") {
+    if (now < o.hold_until) return "awaiting_payment";
+    return (o.paid_amount ?? 0) > 0 ? "payment_short" : "hold_expired";
+  }
   if (o.status === "AUTO_CANCELLED") return o.late_payment ? "cancelled" : "expired";
   if (o.status === "CANCELLED") return "cancelled";
   if (o.status === "COMPLETED") return "completed";
@@ -591,6 +604,7 @@ function stateOf(o: MockOrder, now: number): MockState {
 const STATUS_LABELS: Record<string, string> = {
   awaiting_payment: "Chờ thanh toán",
   hold_expired: "Chờ thanh toán",
+  payment_short: "Đã nhận một phần tiền",
   expired: "Đã huỷ vì quá giờ thanh toán",
   cancelled: "Đã huỷ",
   delivering: "Đang giao",
@@ -669,7 +683,14 @@ function toWireLookup(o: MockOrder, now: number): OrderLookupResult {
     hold_minutes: MOCK_HOLD_MINUTES,
     payment_pending_minutes: MOCK_PAYMENT_PENDING_MINUTES,
     payment_pending_since: o.pending_since ? new Date(o.pending_since).toISOString() : null,
-    delivery: state === "cancelled" || state === "expired" || state === "hold_expired" || state === "awaiting_payment" ? null : delivery,
+    delivery:
+      state === "cancelled" ||
+      state === "expired" ||
+      state === "hold_expired" ||
+      state === "payment_short" ||
+      state === "awaiting_payment"
+        ? null
+        : delivery,
     lines: o.lines.map((l) => ({
       item_code: l.item_code,
       name: l.name,
@@ -681,6 +702,12 @@ function toWireLookup(o: MockOrder, now: number): OrderLookupResult {
     subtotal: String(o.lines.reduce((sum, l) => sum + l.amount, 0)),
     discount,
     total_amount: String(o.total),
+    ...(state === "payment_short"
+      ? {
+          paid_total: String(o.paid_amount ?? 0),
+          missing: String(Math.max(0, o.total - (o.paid_amount ?? 0))),
+        }
+      : {}),
     cancel_notice,
     late_payment: o.late_payment,
     lookup_token: mockLookupToken(o.order_code),
@@ -1151,14 +1178,36 @@ function toWireCreate(o: MockOrder, now: number): CreateOrderResponse {
   };
 }
 
+function readMockPausedSince(customerName: string): string | null {
+  if (customerName.includes("#paused")) return DEFAULT_MOCK_PAUSED_SINCE;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(MOCK_ORDERING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { paused?: unknown; paused_since?: unknown };
+    if (parsed && parsed.paused === true) {
+      return typeof parsed.paused_since === "string" && parsed.paused_since
+        ? parsed.paused_since
+        : DEFAULT_MOCK_PAUSED_SINCE;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Tạo đơn giả (02b §3.3). Ca cố định cho QA: tên chứa `#timeout` (ghi đơn rồi ném lỗi mạng; gửi lại cùng
- * `client_request_id` trả đơn cũ), `#throttle` (429), `#policy` (409), `#closed` (503 Shop tạm ngưng).
+ * Tạo đơn giả (02b §3.3; OS-1 `SHOP_PAUSED` 02b §3.1). Ca cố định cho QA: tên chứa `#timeout` (ghi đơn rồi ném lỗi mạng; gửi lại cùng
+ * `client_request_id` trả đơn cũ), `#throttle` (429), `#policy` (409), `#closed` (503 thiếu chính sách), `#paused` (503 tạm ngưng nhận đơn),
+ * `#server503` (503 lỗi hệ thống không mã).
  */
 export async function mockCreateOrder(payload: CreateOrderPayload): Promise<CreateOrderResponse> {
   const name = payload.customer?.name ?? "";
   if (name.includes("#closed")) {
     throw new ApiError("Shop tạm chưa nhận đơn.", 503, "SHOP_CLOSED");
+  }
+  if (name.includes("#server503")) {
+    throw new ApiError("Lỗi máy chủ (503)", 503);
   }
   const fields: Record<string, string> = {};
   const phone = normalizePhone(payload.customer?.phone ?? "");
@@ -1189,6 +1238,16 @@ export async function mockCreateOrder(payload: CreateOrderPayload): Promise<Crea
   const now = Date.now();
   const existing = allOrders(now).find((o) => o.request_id === payload.client_request_id);
   if (existing) return delay(toWireCreate(existing, now));
+
+  const pausedSince = readMockPausedSince(name);
+  if (pausedSince !== null) {
+    const detail = "Cá Về tạm ngưng nhận đơn online.";
+    throw new ApiError(detail, 503, "SHOP_PAUSED", {
+      code: "SHOP_PAUSED",
+      detail,
+      paused_since: pausedSince,
+    });
+  }
 
   if (name.includes("#policy")) {
     throw new ApiError("Chính sách vừa cập nhật, vui lòng xem và đồng ý lại.", 409, "POLICY_CHANGED", {

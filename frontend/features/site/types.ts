@@ -39,6 +39,12 @@ export interface ConfirmationPolicyConfig {
   hotline: string;
 }
 
+/** Trạng thái nhận đơn công khai của Shop (OS-1, BR-BH-37, 02b §2.3). Không có người bấm hay lý do. */
+export interface OrderingStatusResponse {
+  paused: boolean;
+  paused_since: string | null;
+}
+
 export interface SiteInfoResponse {
   seller: SellerInfo;
   seller_complete: boolean;
@@ -51,6 +57,8 @@ export interface SiteInfoResponse {
   policies?: ShopPolicies | null;
   // 02b §1.9b.5: true khi máy chủ đã cấu hình VIETMAP_API_KEY; false/vắng -> ẩn nút tìm địa chỉ.
   address_search_enabled?: boolean;
+  // OS-1-AC9 (02b §2.3): cờ tạm ngưng nhận đơn công khai (site-info cache 5 phút; đặt hàng đọc /api/shop/ordering-status/).
+  ordering?: OrderingStatusResponse;
 }
 
 export interface FooterLinkItem {

@@ -36,6 +36,7 @@ import AppReturnHint from "./AppReturnHint";
 import ExpiredView from "./ExpiredView";
 import LookupForm, { type LookupStatus } from "./LookupForm";
 import OrderView from "./OrderView";
+import PaymentShortView from "./PaymentShortView";
 import PaymentView from "./PaymentView";
 import PendingView from "./PendingView";
 import s from "./OrderScreen.module.css";
@@ -575,6 +576,13 @@ export default function OrderScreen() {
           reordering={reordering}
           onReorder={() => void reorder()}
         />
+      </>
+    );
+  } else if (screen === "payment_short") {
+    body = (
+      <>
+        <AppReturnHint phase="loaded" result={result} layout="order" />
+        <PaymentShortView order={order} hotline={hotline} lookup={lookupProps} />
       </>
     );
   } else {

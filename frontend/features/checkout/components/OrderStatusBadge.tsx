@@ -5,6 +5,7 @@ import s from "./OrderStatusBadge.module.css";
 const TONE: Record<OrderState, "warn" | "accent" | "good" | "neutral"> = {
   awaiting_payment: "warn",
   hold_expired: "warn",
+  payment_short: "warn",
   preparing: "accent",
   delivering: "accent",
   completed: "good",

@@ -18,6 +18,7 @@ export type OrderScreenKey =
   | "pending" // D3: chờ tiền, dưới ngưỡng
   | "pending_slow" // D3 biến thể: chờ quá ngưỡng, "Cá Về sẽ kiểm tra giao dịch và gọi cho bạn"
   | "expired_dialog" // D4 dạng hộp thoại: đồng hồ về 0, job chưa chạy
+  | "payment_short" // OS-2 (02b §4.6): chuyển thiếu quá giờ giữ, vẫn giữ hàng chờ xử lý
   | "expired_page" // D4 dạng trang: đơn đã tự huỷ
   | "cancelled" // E2
   | "cancelled_late" // E2 biến thể: hết giờ giữ hàng, tiền về sau
@@ -72,6 +73,8 @@ export function screenFor(order: ScreenOrder, result: PaymentResult, clock: Scre
     }
     case "hold_expired":
       return { screen: "expired_dialog", banner: null, pollMs: POLL_FAST_MS };
+    case "payment_short":
+      return { screen: "payment_short", banner: null, pollMs: POLL_SLOW_MS };
     case "expired":
       return { screen: "expired_page", banner: null, pollMs: null };
     case "cancelled":
