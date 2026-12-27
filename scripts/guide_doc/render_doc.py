@@ -211,11 +211,23 @@ def _diagram_html(diagram_key: str, raw_mermaid: str, svg_map: dict[str, str], c
     )
 
 
-def _render_tables_html(tables: tuple[Any, ...]) -> str:
+def _table_toc_parts(chapter_code: str, title: str) -> tuple[str, str, str] | None:
+    """Tách số mục (vd ``7.1a``, ``7.2``) của bảng Phụ lục để gắn neo và đưa vào Mục lục."""
+    matched = re.match(r"^(\d+\.\d+[a-z]?)\.\s+(.+)$", title.strip())
+    if not matched:
+        return None
+    sec_num, sec_title = matched.group(1), matched.group(2)
+    tbl_anchor = f"ref-{chapter_code}-{sec_num.replace('.', '-')}"
+    return sec_num, sec_title, tbl_anchor
+
+
+def _render_tables_html(tables: tuple[Any, ...], *, chapter_code: str = "") -> str:
     if not tables:
         return ""
     blocks: list[str] = []
     for tbl in tables:
+        toc_parts = _table_toc_parts(chapter_code, tbl.title) if chapter_code else None
+        id_attr = f' id="{html.escape(toc_parts[2])}"' if toc_parts else ""
         ths = "".join(f'<th scope="col">{html.escape(h)}</th>' for h in tbl.headers)
         trs: list[str] = []
         for row in tbl.rows:
@@ -223,7 +235,7 @@ def _render_tables_html(tables: tuple[Any, ...]) -> str:
             trs.append(f"<tr>{tds}</tr>")
         note_html = f'<p class="ref-note">{html.escape(tbl.note)}</p>' if tbl.note else ""
         blocks.append(
-            f'<section class="ref-table-card">'
+            f'<section class="ref-table-card"{id_attr}>'
             f"<h3>{html.escape(tbl.title)}</h3>"
             f"{note_html}"
             f'<div class="table-wrap"><table><thead><tr>{ths}</tr></thead><tbody>{"".join(trs)}</tbody></table></div>'
@@ -232,21 +244,113 @@ def _render_tables_html(tables: tuple[Any, ...]) -> str:
     return "".join(blocks)
 
 
-def _render_faqs_html(faqs: tuple[Any, ...]) -> str:
+def _group_faqs(faqs: tuple[Any, ...]) -> list[tuple[str, list[Any]]]:
+    """Gom danh sách câu hỏi thường gặp theo nhóm chủ đề, giữ nguyên thứ tự khai báo."""
+    group_map: dict[str, list[Any]] = {}
+    group_order: list[str] = []
+    for faq in faqs:
+        group_name = (getattr(faq, "group", "") or "Câu hỏi vận hành chung").strip()
+        if group_name not in group_map:
+            group_map[group_name] = []
+            group_order.append(group_name)
+        group_map[group_name].append(faq)
+    return [(name, group_map[name]) for name in group_order]
+
+
+def _render_faqs_html(faqs: tuple[Any, ...], *, output_dir: Path | None = None) -> str:
     if not faqs:
         return ""
-    items: list[str] = []
-    for faq in faqs:
-        items.append(
-            f'<article class="faq-item">'
-            f"<h4>{html.escape(faq.question)}</h4>"
-            f"<p>{html.escape(faq.answer)}</p>"
-            f"</article>"
+    grouped = _group_faqs(faqs)
+    nav_chips: list[str] = []
+    group_blocks: list[str] = []
+    question_index = 0
+
+    for group_index, (group_name, group_items) in enumerate(grouped, start=1):
+        group_anchor = f"faq-group-{group_index}"
+        nav_chips.append(
+            f'<a class="faq-group-chip" href="#{group_anchor}">'
+            f"{html.escape(group_name)} <span>({len(group_items)})</span>"
+            f"</a>"
         )
+        card_items: list[str] = []
+        for faq in group_items:
+            question_index += 1
+            checklist = tuple(getattr(faq, "checklist", ()) or ())
+            example = str(getattr(faq, "example", "") or "").strip()
+            source = str(getattr(faq, "source", "") or "").strip()
+            figures = tuple(getattr(faq, "figures", ()) or ())
+
+            checklist_html = ""
+            if checklist:
+                li_rows = "".join(f"<li>{html.escape(point)}</li>" for point in checklist)
+                checklist_html = f'<ul class="faq-checklist">{li_rows}</ul>'
+
+            example_html = ""
+            if example:
+                example_html = (
+                    f'<div class="faq-example">'
+                    f"<strong>Ví dụ thực tế:</strong> {html.escape(example)}"
+                    f"</div>"
+                )
+
+            figure_cards: list[str] = []
+            for fig in figures:
+                rel_path = str(fig.rel_image)
+                if output_dir is not None and not (output_dir / rel_path).is_file():
+                    continue
+                figure_cards.append(
+                    f'<figure class="faq-figure">'
+                    f'<div class="step-shot-wrap">'
+                    f'<img src="{html.escape(rel_path)}" alt="{html.escape(str(fig.alt))}" loading="eager" />'
+                    f"</div>"
+                    f"<figcaption>{html.escape(str(fig.caption))}</figcaption>"
+                    f"</figure>"
+                )
+            figures_html = f'<div class="faq-figures">{"".join(figure_cards)}</div>' if figure_cards else ""
+
+            source_html = ""
+            if source:
+                source_html = (
+                    f'<p class="faq-source">'
+                    f"<strong>Nguồn đối chiếu:</strong> {html.escape(source)}"
+                    f"</p>"
+                )
+
+            has_detail = bool(checklist_html or figures_html)
+            item_cls = "faq-item has-detail" if has_detail else "faq-item"
+            card_items.append(
+                f'<article class="{item_cls}" id="faq-q-{question_index}">'
+                f"<h5>{html.escape(faq.question)}</h5>"
+                f'<p class="faq-answer">{html.escape(faq.answer)}</p>'
+                f"{checklist_html}"
+                f"{example_html}"
+                f"{figures_html}"
+                f"{source_html}"
+                f"</article>"
+            )
+
+        group_blocks.append(
+            f'<div class="faq-group" id="{group_anchor}">'
+            f'<h4 class="faq-group-title">'
+            f'<span class="faq-group-badge">Nhóm {group_index}</span>'
+            f"<span>{html.escape(group_name)}</span>"
+            f"</h4>"
+            f'<div class="faq-list">{"".join(card_items)}</div>'
+            f"</div>"
+        )
+
+    group_nav_html = (
+        f'<nav class="faq-group-nav" aria-label="Nhóm câu hỏi thường gặp">{"".join(nav_chips)}</nav>'
+        if len(grouped) > 1
+        else ""
+    )
     return (
-        '<section class="faq-section">'
-        "<h3>7.3. Câu hỏi thường gặp trong vận hành</h3>"
-        f'<div class="faq-list">{"".join(items)}</div>'
+        '<section class="faq-section" id="faq">\n'
+        "<h3>7.3. Câu hỏi thường gặp</h3>\n"
+        f'<p class="ref-note">Tổng hợp {len(faqs)} câu hỏi thường gặp chia thành {len(grouped)} nhóm tình huống thực tế; '
+        "mỗi câu trả lời đều ghi rõ nguồn quy tắc nghiệp vụ, quyết định hoặc tệp mã nguồn để đối chiếu nhanh.</p>\n"
+        f"{group_nav_html}\n"
+        f'{"".join(group_blocks)}\n'
         "</section>"
     )
 
@@ -282,6 +386,7 @@ def build_document_html(
     generated_at_vn: dt.datetime,
     git_ref: str,
     git_commit: str,
+    output_dir: Path | None = None,
 ) -> str:
     """Ghép toàn bộ trang bìa, mục lục, sơ đồ SVG, các bước kèm ảnh và hộp quy tắc thành một tệp HTML offline."""
     short_sha = git_commit[:8] if git_commit else "local"
@@ -289,6 +394,7 @@ def build_document_html(
     total_images = sum(len(m.get("steps") or []) for m in section_manifests.values())
     total_rules = sum(len(ch.rules) for ch in chapters)
     unique_rule_codes = len({rule.code for ch in chapters for rule in ch.rules})
+    total_faqs = sum(len(ch.faqs) for ch in chapters)
 
     toc_items: list[str] = []
     chapter_blocks: list[str] = []
@@ -365,6 +471,24 @@ def build_document_html(
                 f"</section>"
             )
 
+        for tbl in ch.tables:
+            toc_parts = _table_toc_parts(ch.code, tbl.title)
+            if toc_parts is not None:
+                sec_num, sec_title, tbl_anchor = toc_parts
+                sub_toc.append(
+                    f'<li><a href="#{html.escape(tbl_anchor)}"><span class="toc-num">{html.escape(sec_num)}</span> '
+                    f"{html.escape(sec_title)}</a>"
+                    f'<span class="toc-meta">Bảng tra cứu</span></li>'
+                )
+
+        if ch.faqs:
+            faq_group_count = len(_group_faqs(ch.faqs))
+            faq_meta = f"{len(ch.faqs)} câu · {faq_group_count} nhóm" if faq_group_count > 1 else f"{len(ch.faqs)} câu"
+            sub_toc.append(
+                f'<li><a href="#faq"><span class="toc-num">7.3</span> Câu hỏi thường gặp</a>'
+                f'<span class="toc-meta">{html.escape(faq_meta)}</span></li>'
+            )
+
         sub_toc_html = f'<ul class="toc-sub">{"".join(sub_toc)}</ul>' if sub_toc else ""
         toc_items.append(
             f'<li class="toc-chapter">'
@@ -382,8 +506,8 @@ def build_document_html(
             svg_map,
             f"Sơ đồ luồng vận hành Chương {ch.index}: {ch.title}",
         )
-        tables_html = _render_tables_html(ch.tables)
-        faqs_html = _render_faqs_html(ch.faqs)
+        tables_html = _render_tables_html(ch.tables, chapter_code=ch.code)
+        faqs_html = _render_faqs_html(ch.faqs, output_dir=output_dir)
         rules_html = _render_rules_box(ch.index, ch.rules)
 
         chapter_blocks.append(
@@ -436,7 +560,12 @@ def build_document_html(
       --amber-ink: #78350F;
     }}
     * {{ box-sizing: border-box; }}
-    html {{ scroll-behavior: smooth; }}
+    html {{ scroll-behavior: auto; }}
+    a:focus-visible {{
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }}
     body {{
       margin: 0;
       background: var(--bg);
@@ -919,28 +1048,142 @@ def build_document_html(
       font-size: 12.5px;
     }}
     tr:last-child td {{ border-bottom: 0; }}
-    .faq-section {{ margin-top: 24px; }}
+    .faq-section {{
+      margin-top: 26px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border-soft);
+      scroll-margin-top: 16px;
+    }}
+    .faq-group-nav {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 18px;
+    }}
+    .faq-group-chip {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 11px;
+      border-radius: 10px;
+      background: var(--brand-soft);
+      color: var(--brand-deep);
+      border: 1px solid #BFDBFE;
+      font-size: 12.8px;
+      font-weight: 600;
+      text-decoration: none;
+    }}
+    .faq-group-chip:hover {{
+      background: #DBEAFE;
+      text-decoration: underline;
+    }}
+    .faq-group-chip span {{
+      color: var(--muted);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }}
+    .faq-group {{
+      margin-top: 20px;
+      scroll-margin-top: 16px;
+    }}
+    .faq-group-title {{
+      margin: 0 0 10px;
+      font-size: 16px;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      break-after: avoid;
+      page-break-after: avoid;
+    }}
+    .faq-group-badge {{
+      display: inline-block;
+      background: var(--brand);
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.02em;
+      font-variant-numeric: tabular-nums;
+    }}
     .faq-list {{
       display: grid;
       gap: 12px;
+      min-width: 0;
     }}
     .faq-item {{
       background: var(--bg);
       border: 1px solid var(--border-soft);
       border-radius: 10px;
-      padding: 12px 16px;
+      padding: 13px 16px;
+      min-width: 0;
+      overflow-wrap: anywhere;
       break-inside: avoid;
       page-break-inside: avoid;
     }}
-    .faq-item h4 {{
+    .faq-item h4,
+    .faq-item h5 {{
       margin: 0 0 6px;
       font-size: 14.5px;
       color: var(--brand-deep);
+      break-after: avoid;
+      page-break-after: avoid;
     }}
     .faq-item p {{
       margin: 0;
       font-size: 13.8px;
       color: var(--ink-2);
+    }}
+    .faq-checklist {{
+      margin: 9px 0 0;
+      padding-left: 20px;
+      display: grid;
+      gap: 7px;
+      font-size: 13.7px;
+      color: var(--ink);
+    }}
+    .faq-checklist li {{
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }}
+    .faq-example {{
+      margin-top: 10px;
+      padding: 10px 13px;
+      border-radius: 8px;
+      background: var(--brand-soft);
+      border: 1px solid #BFDBFE;
+      font-size: 13.5px;
+      color: var(--ink);
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }}
+    .faq-figures {{
+      margin-top: 12px;
+      display: grid;
+      gap: 12px;
+    }}
+    .faq-figure {{
+      margin: 0;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }}
+    .faq-figure figcaption {{
+      margin-top: 7px;
+      font-size: 12.6px;
+      color: var(--muted);
+    }}
+    .faq-source {{
+      margin-top: 8px !important;
+      padding-top: 7px;
+      border-top: 1px dashed var(--border);
+      font-size: 12.4px !important;
+      color: var(--muted) !important;
     }}
     /* ---- Hộp Quy tắc cần nhớ ---- */
     .rules-box {{
@@ -1056,8 +1299,19 @@ def build_document_html(
         break-before: page;
         page-break-before: always;
       }}
-      .rules-box {{
+      .rules-box,
+      .faq-item.has-detail {{
         break-inside: auto;
+        page-break-inside: auto;
+      }}
+      .faq-group-nav {{
+        display: none;
+      }}
+      .faq-figure .step-shot-wrap img {{
+        max-height: 330px;
+        width: auto;
+        max-width: 100%;
+        margin: 0 auto;
       }}
       .rules-list li {{
         break-inside: avoid;
@@ -1106,6 +1360,7 @@ def build_document_html(
         <span class="stat-pill"><strong>{len(chapters)}</strong> chương vận hành</span>
         <span class="stat-pill"><strong>{total_images}</strong> ảnh chụp màn hình thật có khoanh đỏ</span>
         <span class="stat-pill"><strong>{total_rules}</strong> mục quy tắc (<strong>{unique_rule_codes}</strong> mã)</span>
+        {f'<span class="stat-pill"><strong>{total_faqs}</strong> câu hỏi thường gặp</span>' if total_faqs else ''}
       </div>
       <div class="cover-meta-grid">
         <div class="meta-cell">
@@ -1383,6 +1638,7 @@ def main() -> None:
                 generated_at_vn=now_vn,
                 git_ref=args.ref,
                 git_commit=commit_sha,
+                output_dir=output_dir,
             )
 
             leak_match = FORBIDDEN_HTML_REGEX.search(html_content)
