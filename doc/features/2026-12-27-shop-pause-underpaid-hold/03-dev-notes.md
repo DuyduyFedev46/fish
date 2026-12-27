@@ -310,3 +310,32 @@ check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
 - **Thuật ngữ chuẩn ERP:** câu cảnh báo và nhãn nút trong `CancelUnderpaidModal` dùng đầy đủ `"phiếu hoàn tiền"` (`"Hàng giữ cho đơn sẽ được nhả. Hệ thống lập phiếu hoàn tiền {paid_total} chờ anh/chị chuyển trả."`, nút `"Huỷ và lập phiếu hoàn tiền"`) để khớp `doc/thuat-ngu-va-trang-thai.md` và cổng `shared/lib/noLabelCopies.test.ts` (`/phiếu hoàn(?! tiền)/i`).
 - **Hàng chờ thanh toán:** chip `"Đơn quá giờ, đang giữ"` và `"Thiếu {missing}"` đặt ngay trong cột `Đơn` để giữ nguyên bộ 6 tiêu đề cột chuẩn của bảng Hàng chờ.
 - **Lệch thiết kế:** không có.
+
+---
+
+## Sửa nhỏ sau QA (N1, N5) 28/12
+
+- **Vai:** `fe-dev` (`gemini-4-carbon`, mức `high`) · **Story:** `OS-1`, `OS-2` (`BR-BH-37`, `BR-BH-03`)
+- **Lệch thiết kế:** Không có.
+
+### 1. Thay đổi theo file
+
+- `frontend/features/checkout/components/PaymentShortView.tsx`:
+  - **N5:** bỏ truyền `total` và `totalLabel` vào lời gọi `OrderLines` (không đụng `OrderLines.tsx`, nơi chỉ vẽ dòng tổng khi `total !== undefined` ở `:60`, còn dòng `discount` ở `:53-58` vẫn hiện bình thường). Giữ nguyên khối tóm tắt đơn phía trên (`Tổng tiền đơn`, `Đã nhận`, `Còn thiếu`), nhờ đó trang đơn `payment_short` ở cả `360 px` và `1280 px` chỉ còn đúng một chữ `"Tổng tiền đơn"`.
+- `frontend/e2e/shop_pause_underpaid_hold.py`:
+  - **N1:** thêm khẳng định `report.ok(...)` ở `360 px` và `1280 px` cho ca `503 SHOP_CLOSED` (route `mode = "closed"`): giữ đúng màn `EmptyState` trước `OS-1` (`CheckoutScreen.tsx:895-916`, đã xác nhận với điều phối viên qua Orca `msg_359aea3e0b80`), tiêu đề `"Cá Về tạm ngưng nhận đơn online"`, mô tả kèm hotline, ghi chú `"Giỏ hàng vẫn được giữ."`, giỏ hàng còn nguyên, không có `data-testid="shop-paused-screen"` và không có nút `"Thử lại"`.
+  - **N5:** thêm khẳng định đếm `"Tổng tiền đơn"` trên trang `payment_short` bằng `1` ở cả `360 px` và `1280 px` (chế độ `route` và `--mock-server`), số tiền khối tóm tắt giữ nguyên, đồng thời bổ sung ca tra đơn `SO261227-SHORT2` có mã giảm giá vẫn hiện dòng `"Mã giảm giá (CA50)"` `−50.000đ`.
+
+### 2. API trong repo và thư viện ngoài đã dùng (`file:line`)
+
+- `frontend/features/checkout/components/OrderLines.tsx:26,53-67` — `OrderLines` (prop `total?: Money`, `totalLabel?: string`, `discount?: { code: string; amount: Money }`).
+- `frontend/features/checkout/components/CheckoutScreen.tsx:694-696,895-916` — nhánh `SHOP_CLOSED` hiển thị `EmptyState` trước `OS-1`.
+- `/Library/Frameworks/Python.framework/Versions/3.11/lib/python3.11/site-packages/playwright/sync_api/_generated.py:10185,10564,10602` — `Page.locator`, `Page.get_by_test_id`, `Page.get_by_text(..., exact=True)` (`playwright.sync_api`).
+
+### 3. Kết quả kiểm chứng
+
+- `cd frontend && npm ci && npx tsc --noEmit && NEXT_PUBLIC_USE_MOCK=0 NEXT_PUBLIC_API_BASE=http://localhost:8000 npm run build` → `0 vulnerabilities`, `tsc` sạch, build tĩnh `13/13` trang đạt; `node scripts/check-no-mock.mjs` xanh; `node scripts/test-order-state.mjs` `107/107` đạt.
+- `python3 frontend/e2e/shop_pause_underpaid_hold.py` → `32 PASS, 0 FAIL` (`+6` ca kiểm mới cho N1 và N5 ở `360 px` + `1280 px`); chế độ `--mock-server` → `10 PASS, 0 FAIL`.
+- `python3 frontend/e2e/run_shop_e2e.py --suite general_rules` → `PASS general_rules: 224 đạt, 0 lỗi, 1 bỏ qua` (exit `0`).
+- `python3 scripts/check_naming.py` → `check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.`
+- **Việc còn nợ:** Không có.
