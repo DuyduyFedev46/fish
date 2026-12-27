@@ -28,8 +28,8 @@ flowchart TD
 
 | ☐/☑ | Lô | Story / AC | Kiểu | Phụ thuộc | Song song | Commit |
 |---|---|---|---|---|---|---|
-| ☐ | 1 | S4-AC1 tới AC6; S10 phần máy chủ (`release`) | BE | — | Lô 2 | |
-| ☐ | 2 | S10-AC3 (file phiên bản Shop đọc từ ngoài) | FE Shop | 02b §3.6 | Lô 1 | |
+| ☑ | 1 | S4-AC1 tới AC6; S10 phần máy chủ (`release`) | BE | — | Lô 2 | |
+| ☑ | 2 | S10-AC3 (file phiên bản Shop đọc từ ngoài) | FE Shop | 02b §3.6 | Lô 1 | |
 
 ---
 
