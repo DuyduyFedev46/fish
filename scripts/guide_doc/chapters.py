@@ -28,6 +28,8 @@ class SectionSpec:
     when: str
     description: str
     session_name: str | None = None
+    steps_attr: str = "steps"
+    notes: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -96,11 +98,14 @@ MASTER_FLOWCHART = """flowchart TD
   B --> C["3. Quản lý kho theo lô, mở bán lên Shop"]
   C --> D["4. Khách chọn món, đặt đơn và quét mã QR"]
   D --> E{"Đủ tiền đúng hạn?"}
-  E -- "Quá hạn" --> F["Tự huỷ đơn, nhả hàng về kho"]
-  E -- "Đủ tiền" --> G["5. Gọi xác nhận, soạn lô, in tem và giao"]
+  E -- "Quá hạn, chưa có tiền" --> F["Tự huỷ đơn, nhả hàng về kho"]
+  E -- "Chuyển thiếu" --> F2["Giữ đơn và hàng chờ xử lý bù hoặc hoàn"]
+  F2 -- "Khách bù đủ" --> G["5. Gọi xác nhận, soạn lô, in tem và giao"]
+  F2 -- "Huỷ đơn thiếu" --> J["6. Duyệt hàng hoàn, Chủ hoàn tiền"]
+  E -- "Đủ tiền" --> G
   G --> H{"Giao thành công?"}
   H -- "Đã giao" --> I["Đơn hoàn tất"]
-  H -- "Thất bại / Huỷ" --> J["6. Duyệt hàng hoàn, Chủ hoàn tiền"]
+  H -- "Thất bại / Huỷ" --> J
   I --> K["Chủ chốt lô đã hết, xem báo cáo lãi lỗ"]
   J --> K
 """
@@ -495,7 +500,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             RuleItem("BR-BH-22", "Mặt hàng thường đặt tối thiểu từ 0,5 kg theo bước 0,5 kg; combo/hũ đặt theo số nguyên từ 1. Trần chống đơn ảo mỗi đơn trực tuyến: tối đa 20 kg/dòng món lẻ, 10 combo/dòng, tổng tạm tính 10.000.000 đ, tối đa 2 đơn giữ chỗ mở trên mỗi số điện thoại (BR-BH-31)."),
             RuleItem("BR-BH-23", "Shop chỉ công bố 3 mức tồn (Còn hàng, Sắp hết, Hết hàng — đuôi lô dưới mức đặt tối thiểu tự báo Hết hàng), không lộ số ký tồn (BR-BH-01); món hết xếp cuối kèm nút Liên hệ chúng tôi; món 'Sắp có' không hiện giá và chặn tạo đơn ở máy chủ."),
             RuleItem("BR-BH-05", "Ngay lúc khách bấm Đặt hàng, hệ thống khoá dòng lô (BR-BH-02), chọn lô bán được có hạn dùng sớm nhất theo FEFO (combo giữ chỗ đồng thời mọi thành phần, BR-BH-07) và chốt cứng phân bổ lô đó — lúc tiền về không chọn lại lô (BR-BH-11)."),
-            RuleItem("BR-BH-03", "Hàng trong giỏ chưa được giữ chỗ; chỉ khi tạo đơn hệ thống mới giữ hàng và giữ lượt mã trong 30 phút (tham số cấu hình) kèm mã chống bấm đúp tạo đơn trùng (BR-BH-27). Khách không tự huỷ đơn trên Shop (BR-BH-28)."),
+            RuleItem("BR-BH-03", "Hàng trong giỏ chưa được giữ chỗ; chỉ khi tạo đơn hệ thống mới giữ hàng và giữ lượt mã trong 30 phút (tham số cấu hình) kèm mã chống bấm đúp tạo đơn trùng (BR-BH-27). Hết 30 phút chỉ đơn chưa có khoản tiền nào về mới tự huỷ; đơn đã nhận một phần tiền chuyển thiếu vẫn được giữ hàng chờ xử lý. Khách không tự huỷ đơn trên Shop (BR-BH-28)."),
             RuleItem("BR-BH-30", "Dưới dòng Tổng tiền luôn công bố rõ 'Đã gồm giao hàng. Bạn trả một lần, không trả thêm khi nhận hàng' (BR-BH-10); thanh toán bằng mã VietQR động mang mã đơn (BR-TT-01)."),
             RuleItem("BR-BH-25", "Tra cứu đơn công khai dùng mã đơn cộng số điện thoại đầy đủ gửi ngầm (hoặc mã tra đơn tạm thời), không bao giờ đưa số điện thoại lên thanh địa chỉ URL; trang đơn công khai ẩn toàn bộ tên, số điện thoại và địa chỉ người nhận (BR-BH-26)."),
         ),
@@ -508,19 +513,28 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
         code="ch5",
         aliases=("5", "ch5", "fulfillment", "5-fulfillment"),
         title="Xử lý đơn",
-        who="Chủ vựa xử lý khoản tiền lệch; Nhân viên gọi xác nhận gọi khách; Quản lý điều phối phiếu giao; Nhân viên kho soạn đúng lô, in tem và đóng gói; Nhân viên giao đi giao trên điện thoại",
-        when="Diễn ra liên tục trong ca ngay sau khi khách đặt đơn và chuyển khoản VietQR thành công",
+        who="Chủ vựa hoặc Quản lý tạm ngưng/mở lại nhận đơn Shop và huỷ đơn chuyển thiếu không bù; Chủ vựa xử lý khoản tiền lệch; Nhân viên gọi xác nhận gọi khách; Quản lý điều phối phiếu giao; Nhân viên kho soạn đúng lô, in tem và đóng gói; Nhân viên giao đi giao trên điện thoại",
+        when="Diễn ra liên tục trong ca bán hàng: khi cần tạm ngưng nhận đơn mới do sự cố, ngay sau khi khách đặt đơn và chuyển khoản VietQR, cho tới khi giao xong",
         overview=(
             "Khi tiền chuyển khoản của khách về khớp mã đơn và đủ số tiền, hệ thống tự động xuất hoá đơn, trừ kho "
-            "đúng lô FEFO đã giữ chỗ, chuyển đơn sang Đang xử lý và sinh phiếu giao hàng. Từ đây đơn đi qua dây chuyền "
-            "bốn bước nhịp nhàng: đối soát khoản tiền lệch (nếu khách chuyển sai số tiền hoặc trễ hạn), gọi điện xác "
-            "nhận với khách theo kịch bản chuẩn, kho soạn thùng dán tem che số điện thoại, và người giao cập nhật "
-            "trực tiếp ngoài đường trên điện thoại."
+            "đúng lô FEFO đã giữ chỗ, chuyển đơn sang Đang xử lý và sinh phiếu giao hàng. Trường hợp cổng thanh toán "
+            "hoặc vận hành gặp trục trặc, Chủ vựa hoặc Quản lý có thể bấm Tạm ngưng nhận đơn ngay trên màn Tổng quan để "
+            "chặn đơn mới mà không ảnh hưởng đơn cũ. Nếu khách đã chuyển khoản khớp mã đơn nhưng thiếu tiền, đơn không "
+            "bị tự huỷ khi hết 30 phút giữ chỗ mà hiện ở khối Cần chú ý (quá 24 giờ báo khẩn) và Hàng chờ thanh toán "
+            "chờ xử lý bù hoặc huỷ kèm lập phiếu hoàn. Các đơn đủ tiền đi tiếp qua dây chuyền gọi xác nhận, kho soạn "
+            "thùng dán tem che số điện thoại và người giao cập nhật trực tiếp ngoài đường trên điện thoại."
         ),
         mermaid="""flowchart TD
-  A["Tiền chuyển khoản về tài khoản vựa"] --> B{"Khớp mã đơn và đủ số tiền?"}
-  B -- "Chuyển thiếu, thừa, sai mã hoặc về sau khi đơn tự huỷ" --> C["Vào Hàng chờ thanh toán: Chủ đối chiếu sao kê xử lý tay"]
-  B -- "Khớp đủ" --> D["Tự xuất hoá đơn, trừ kho lô đã giữ, mở việc Gọi xác nhận"]
+  P0{"Có sự cố cần ngừng đơn mới?"} -- "Chủ hoặc Quản lý bấm tạm ngưng" --> P1["Shop báo tạm ngưng kèm số gọi, đơn cũ vẫn chạy"]
+  P1 -- "Hết sự cố, bấm Mở lại" --> A["Đơn đặt trên Shop: giữ hàng 30 phút"]
+  P0 -- "Đang nhận đơn" --> A
+  A --> B{"Tiền về và thời hạn 30 phút?"}
+  B -- "Hết 30 phút, chưa có tiền" --> B0["Tự huỷ đơn, nhả hàng và lượt mã"]
+  B -- "Chuyển thiếu khớp mã đơn" --> C1["Giữ đơn và hàng: hiện ở Cần chú ý và Hàng chờ thanh toán"]
+  C1 -- "Khách bù đủ, Chủ xác nhận đơn" --> D["Tự xuất hoá đơn, trừ kho lô đã giữ, mở việc Gọi xác nhận"]
+  C1 -- "Không bù: bấm Huỷ và hoàn phần đã trả" --> C2["Nhả hàng giữ chỗ, sinh phiếu Chờ hoàn tiền"]
+  B -- "Chuyển thừa, sai mã hoặc tiền về sau khi tự huỷ" --> C["Vào Hàng chờ thanh toán: Chủ đối chiếu sao kê xử lý tay"]
+  B -- "Khớp đủ" --> D
   D --> E["Nhân viên gọi xác nhận gọi khách theo kịch bản chuẩn"]
   E --> F{"Liên lạc và xác nhận được?"}
   F -- "Quá 3 lần không nghe hoặc muốn đổi/huỷ" --> G["Chuyển Cần quyết định cho Quản lý hoặc Chủ xử lý"]
@@ -541,6 +555,38 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             SectionSpec(
                 number="5.2",
+                title="Tạm ngưng nhận đơn và mở lại nhận đơn trực tuyến trên Shop",
+                who="Chủ vựa, Quản lý (Nhân viên kho, Nhân viên gọi xác nhận và Nhân viên giao không có quyền bật/tắt)",
+                when="Khi thanh toán đang trục trặc, hệ thống đang xử lý sự cố, kho đang cập nhật hàng hoặc tạm chưa giao được cần ngừng nhận đơn mới ngay",
+                description="Bật tạm ngưng nhận đơn mới ngay từ đầu màn Tổng quan kèm lý do cố định và mở lại có hiệu lực tức thì khi sự cố đã xong, giữ nguyên các đơn đã đặt trước đó chạy bình thường.",
+                session_name="e6_orders_payments",
+                steps_attr="steps_pause_shop_ordering",
+                notes=(
+                    "Ai bấm được và vị trí nút: chỉ Chủ và Quản lý thấy dải Shop đang nhận đơn kèm nút Tạm ngưng nhận đơn ở ngay đầu màn Tổng quan (trên dải 5 thẻ số liệu). Nhân viên kho, Nhân viên gọi xác nhận và Nhân viên giao không thấy nút này; gọi thẳng API máy chủ cũng từ chối 403.",
+                    "Chọn lý do cố định: bấm Tạm ngưng nhận đơn mở hộp thoại Tạm ngưng nhận đơn Shop? (nhắc rõ Khách vẫn xem được hàng nhưng chưa đặt được đơn mới. Đơn đã đặt vẫn chạy như thường.), bắt buộc chọn 1 trong 5 mục trong khung Lý do tạm ngưng * (Thanh toán đang trục trặc, Hệ thống đang trục trặc, Đang cập nhật hàng, Tạm chưa giao được, Lý do khác — không có ô gõ chữ tự do) rồi bấm nút đỏ Tạm ngưng (hoặc Thôi). Thao tác tự ghi Nhật ký hoạt động.",
+                    "Dải báo ở Tổng quan: suốt thời gian tạm ngưng, mọi tài khoản mở màn Tổng quan đều thấy dải cảnh báo vàng Shop đang tạm ngưng nhận đơn từ HH:MM DD/MM, lý do: … theo giờ Việt Nam (Chủ và Quản lý thấy thêm · người bấm: … cùng nút Mở lại nhận đơn; vai trò khác như Nhân viên kho chỉ thấy dải báo, không thấy người bấm và không có nút).",
+                    "Shop thấy gì và phân biệt với lỗi hệ thống: khách vẫn xem được mặt hàng và giỏ hàng vẫn giữ nguyên; khi mở trang đặt hàng (/shop/checkout/) hoặc bấm Đặt hàng, Shop hiện màn Cá Về tạm ngưng nhận đơn online với câu Bạn vẫn xem hàng được, giỏ hàng vẫn được giữ. Gọi <số gọi cửa hàng> để đặt hàng, hoặc quay lại sau ít phút. (số gọi lấy từ cấu hình cửa hàng) và ba nút Gọi <số gọi> (hoặc Liên hệ chúng tôi), Thử lại, Xem giỏ. Đơn đã tạo trước đó vẫn thanh toán, gọi xác nhận và giao như thường. Nếu máy chủ gặp lỗi 5xx khác mà không ai bấm tạm ngưng, Shop giữ nguyên biểu mẫu và hiện dải lỗi Hệ thống đang bận nên chưa đặt được hàng. Bạn bấm Đặt hàng lại sau ít phút, hoặc gọi <số gọi> để đặt.",
+                    "Mở lại nhận đơn: trên dải cảnh báo ở Tổng quan, Chủ hoặc Quản lý bấm Mở lại nhận đơn → hộp thoại Mở lại nhận đơn? (báo Khách đặt được ngay.) → bấm Mở lại (hoặc Thôi). Shop nhận đơn mới lại ngay lập tức mà không chờ bộ nhớ đệm, đồng thời Nhật ký hoạt động lưu số phút đã tạm ngưng.",
+                ),
+            ),
+            SectionSpec(
+                number="5.3",
+                title="Đơn chuyển thiếu được giữ chờ xử lý và huỷ kèm lập phiếu hoàn",
+                who="Chủ vựa theo dõi khối Cần chú ý, Hàng chờ thanh toán và xác nhận khi khách bù đủ; Chủ vựa hoặc Quản lý bấm Huỷ và hoàn phần đã trả trên Chi tiết đơn (chỉ Chủ vựa xác nhận tiền hoàn rời tài khoản)",
+                when="Khi đơn Giữ chỗ đã có ít nhất một khoản tiền về khớp mã đơn nhưng tổng tiền còn thiếu và qua mốc 30 phút giữ chỗ (hoặc khi khách báo không chuyển bù)",
+                description="Theo dõi đơn chuyển thiếu không tự huỷ ở khối Cần chú ý (quá 24 giờ báo khẩn) và Hàng chờ thanh toán, xác nhận đơn khi khách bù đủ hoặc bấm Huỷ và hoàn phần đã trả ngay trên trang Chi tiết đơn.",
+                session_name="e6_orders_payments",
+                steps_attr="steps_underpaid_hold",
+                notes=(
+                    "Không tự huỷ khi đã có tiền về: đơn mới đặt giữ hàng 30 phút; hết 30 phút tiến trình nền chỉ tự huỷ sang Hết giờ giữ chỗ những đơn chưa có khoản tiền nào về. Đơn Giữ chỗ đã có ít nhất một khoản tiền thật khớp mã đơn nhưng còn thiếu (loại khoản Chuyển thiếu, chưa hoàn và chưa có phiếu hoàn Chờ hoàn tiền / Đã hoàn tiền) sẽ không tự huỷ: trạng thái vẫn là Giữ chỗ, số ký trên lô FEFO và lượt mã vẫn giữ cho đơn.",
+                    "Khối Cần chú ý và mốc khẩn 24 giờ: trên màn Tổng quan của Chủ vựa, khối Cần chú ý hiện dòng đỏ <N> đơn chuyển thiếu đang chờ xử lý kèm tối đa 10 đơn cũ nhất bên dưới (<Mã đơn> · thiếu <số tiền> · quá giờ <thời gian>, chỉ hiện mã đơn và số tiền, không lộ tên/SĐT/địa chỉ khách hay giá vốn). Nếu đơn đã quá hạn giữ chỗ từ 24 giờ trở lên, dòng đơn đổi sang chữ đỏ khẩn quá 24 giờ, cần xử lý ngay (chỉ nhắc khẩn trên màn hình, hệ thống không tự huỷ đơn). Tại thẻ Hàng chờ thanh toán, cột Đơn gắn nhãn vàng Đơn quá giờ, đang giữ kèm Thiếu <số tiền>; trên Chi tiết đơn, ô Còn giữ chỗ hiện Quá giờ, đang chờ xử lý tiền thiếu.",
+                    "Khi khách chuyển bù đủ tổng đơn: Chủ vựa mở khoản tiền của đơn trong thẻ Hàng chờ thanh toán bấm nút Xác nhận đơn đủ tiền (trong hộp thoại Xác nhận đơn đã đủ tiền bấm Xác nhận đơn đủ <tổng tiền>; hoặc bấm Xác nhận đã nhận tiền trên đơn nếu ghi nhận tay theo sao kê) để xuất hoá đơn và chuyển đơn sang Đang xử lý.",
+                    "Huỷ đơn thiếu tiền và lập phiếu hoàn: khi khách không chuyển bù (có thể làm ngay trên đơn Giữ chỗ đã nhận tiền thiếu mà không cần đợi hết 30 phút), Chủ vựa (hoặc Quản lý) mở trang Chi tiết đơn → bấm nút … (Thao tác khác) góc phải trên → chọn mục đỏ Huỷ và hoàn phần đã trả. Trong hộp thoại Huỷ và hoàn phần đã trả (báo Hàng giữ cho đơn sẽ được nhả. Hệ thống lập phiếu hoàn tiền <số đã nhận> chờ anh/chị chuyển trả.), chọn Lý do huỷ * (Khách không chuyển bù, Khách đổi ý, Không liên lạc được khách, Lý do khác), nhập Ghi chú nếu cần (tối đa 200 ký tự, không ghi SĐT/số tài khoản) rồi bấm nút đỏ Huỷ và lập phiếu hoàn tiền (nếu giao dịch gắn nhãn Nghi trùng, hệ thống nhắc đối chiếu sao kê ở Hàng chờ thanh toán trước). Đơn chuyển sang Đã huỷ, nhả hàng giữ chỗ và tự sinh Phiếu hoàn tiền trạng thái Chờ hoàn tiền chờ Chủ vựa chuyển khoản trả khách.",
+                    "Khách thấy gì trên trang đơn Shop: khách không có nút tự huỷ đơn hay nút tự báo đã chuyển tiền trên Shop. Khi đơn chuyển thiếu đã qua 30 phút giữ chỗ, trang tra cứu đơn trên Shop ẩn đồng hồ đếm ngược, ẩn mã QR và ẩn thông tin người nhận; hiện nhãn Đã nhận một phần tiền, tiêu đề Cá Về đã nhận một phần tiền, câu Đơn còn thiếu <số tiền thiếu>. Hàng vẫn được giữ cho bạn. Cá Về sẽ gọi để hướng dẫn chuyển bù hoặc hoàn lại phần đã chuyển. Cần gấp, gọi <số gọi>., bảng Tổng tiền đơn / Đã nhận / Còn thiếu và nút Gọi <số gọi> (hoặc Liên hệ chúng tôi) cùng Tiếp tục mua.",
+                ),
+            ),
+            SectionSpec(
+                number="5.4",
                 title="Gọi xác nhận đơn theo kịch bản chuẩn và đẩy phiếu sang kho soạn hàng",
                 who="Nhân viên gọi xác nhận (Quản lý/Chủ xử lý tab Cần quyết định)",
                 when="Ngay khi đơn vừa thanh toán xuất hiện trong hàng chờ Chờ gọi hoặc đến giờ Hẹn gọi lại",
@@ -548,7 +594,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 session_name="e7_confirmation",
             ),
             SectionSpec(
-                number="5.3",
+                number="5.5",
                 title="Điều phối giao hàng: soạn theo lô FEFO, phân người giao, in tem và quét mã tem",
                 who="Quản lý, Nhân viên kho",
                 when="Khi phiếu giao chuyển sang Đang soạn hàng tại bàn đóng gói của kho lạnh",
@@ -556,7 +602,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 session_name="e8_deliveries",
             ),
             SectionSpec(
-                number="5.4",
+                number="5.6",
                 title="Việc giao của tôi trên điện thoại: nhận thùng lên xe, gọi khách và xác nhận hoàn tất",
                 who="Nhân viên giao hàng",
                 when="Khi nhân viên giao nhận thùng hàng tại cửa kho và di chuyển giao tận nhà cho khách",
@@ -565,11 +611,13 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
         ),
         rules=(
-            RuleItem("BR-BH-06", "Một dòng đơn có thể lấy từ nhiều lô; hệ thống bắt buộc lưu bảng phân bổ từng dòng ↔ mã lô ↔ số ký ↔ giá vốn để tính chuẩn lãi lỗ. Đơn quá hạn giữ chỗ chưa thanh toán được tiến trình nền nhả kho và nhả lượt mã an toàn, không lặp (BR-BH-04, BR-DM-20)."),
+            RuleItem("BR-BH-37", "Tạm ngưng nhận đơn Shop: Chủ và Quản lý bật/tắt ở đầu màn Tổng quan với 5 lý do cố định (không chữ tự do), lưu Nhật ký hoạt động và có hiệu lực ngay không chờ bộ nhớ đệm. Khi tạm ngưng, khách vẫn xem hàng và giữ giỏ nhưng không tạo được đơn mới (Shop hiện thông báo kèm số gọi từ cấu hình cửa hàng và phân biệt rõ với lỗi hệ thống); đơn đã đặt từ trước vẫn thanh toán, gọi xác nhận và giao như thường."),
+            RuleItem("BR-BH-03", "Đơn mới đặt giữ hàng 30 phút: hết giờ chỉ tự huỷ đơn chưa có khoản tiền nào về. Đơn đã có ít nhất một khoản tiền khớp đơn nhưng còn thiếu (chuyển thiếu) thì không tự huỷ mà tiếp tục giữ hàng, hiện ở Cần chú ý (quá 24 giờ ghi khẩn) và Hàng chờ thanh toán; khách bù đủ thì Chủ xác nhận đơn đủ tiền, khách không bù thì Chủ/Quản lý bấm Huỷ và hoàn phần đã trả để nhả hàng và lập phiếu hoàn (BR-BH-28). Đơn tự huỷ trước ngày áp luật không khôi phục."),
+            RuleItem("BR-BH-06", "Một dòng đơn có thể lấy từ nhiều lô; hệ thống bắt buộc lưu bảng phân bổ từng dòng ↔ mã lô ↔ số ký ↔ giá vốn để tính chuẩn lãi lỗ. Đơn quá hạn giữ chỗ chưa có khoản tiền nào về được tiến trình nền nhả kho và nhả lượt mã an toàn, không lặp (BR-BH-04, BR-DM-20)."),
             RuleItem("BR-TT-02", "Thông báo biến động số dư từ bên thứ ba bắt buộc đi qua cổng tiếp nhận riêng (FastAPI adapter) rồi mới gọi API nội bộ, không nối thẳng vào lõi hệ thống."),
             RuleItem("BR-TT-03", "Xử lý thông báo thanh toán luôn chống trùng lặp (idempotent) theo mã giao dịch ngân hàng để cổng thanh toán gửi lại nhiều lần cũng không cộng tiền hai lần."),
             RuleItem("BR-TT-06", "Doanh thu và giá vốn theo lô phân bổ được ghi nhận ngay tại thời điểm xác nhận thanh toán đủ tiền về tài khoản, không chờ tới lúc giao xong (kèm BR-BH-21)."),
-            RuleItem("BR-TT-04", "Khoản chuyển thiếu tiền, chuyển thừa, sai nội dung hoặc tiền về sau khi đơn đã tự huỷ (BR-TT-05) không bao giờ tự kích hoạt lại đơn mà vào Hàng chờ thanh toán; chỉ Chủ vựa có quyền đối chiếu sao kê để xác nhận tay hoặc ghi tay tiền về muộn (BR-TT-07, BR-TT-18)."),
+            RuleItem("BR-TT-04", "Khoản chuyển thiếu khớp mã đơn chưa tự xuất hoá đơn mà nằm ở Hàng chờ thanh toán và giữ đơn không tự huỷ khi quá 30 phút (BR-BH-03); các khoản chuyển thừa, sai nội dung hoặc tiền về sau khi đơn không có tiền đã tự huỷ (BR-TT-05) cũng vào Hàng chờ thanh toán và không tự kích hoạt lại đơn. Chỉ Chủ vựa đối chiếu sao kê để gắn đơn, xác nhận đơn đủ tiền, xác nhận tay hoặc ghi tay tiền về muộn (BR-TT-07, BR-TT-18)."),
             RuleItem("BR-GH-01", "Người giao trên mỗi phiếu là nhân viên nội bộ có hồ sơ số điện thoại liên hệ để điều phối trong khu vực giao hàng."),
             RuleItem("BR-GH-03", "Khối lượng xuất kho khi soạn đơn bằng đúng số ký khách đã đặt trên từng dòng phiếu; chênh lệch hao hụt thực tế được theo dõi qua kiểm kê định kỳ (BR-KK-06)."),
             RuleItem("Tem giao hàng", "Tem in dán thùng hàng giao cho khách chỉ hiển thị 4 số cuối số điện thoại người nhận (dạng xxxxxx4567) để bảo vệ thông tin cá nhân trên đường vận chuyển (nguồn: doc/decisions.md 10/10)."),
@@ -672,9 +720,9 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 rows=(
                     (
                         "Giữ chỗ",
-                        "Giữ chỗ (Cần thanh toán)",
+                        "Chờ thanh toán (hoặc Đã nhận một phần tiền khi chuyển thiếu quá giờ)",
                         "Khách vừa đặt đơn, kho đã khoá số ký trên lô FEFO và giữ lượt mã giảm giá trong 30 phút chờ chuyển khoản.",
-                        "Tiền về khớp đủ -> sang Đang xử lý; quá 30 phút chưa có tiền -> tự động huỷ và nhả hàng.",
+                        "Tiền về khớp đủ -> sang Đang xử lý; đã nhận một phần tiền chuyển thiếu -> quá 30 phút vẫn giữ hàng chờ xử lý bù hoặc huỷ hoàn; quá 30 phút chưa có khoản tiền nào -> tự động huỷ và nhả hàng.",
                     ),
                     (
                         "Đang xử lý",
@@ -689,16 +737,16 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                         "Trạng thái kết thúc (không huỷ đơn được nữa; nếu thiếu/hỏng món thì lập Phiếu hoàn tiền).",
                     ),
                     (
-                        "Đã huỷ (Hết giờ giữ chỗ)",
-                        "Tự huỷ (quá TTL)",
-                        "Đơn giữ chỗ quá thời hạn thanh toán mà chưa nhận được tiền; hệ thống đã tự nhả số ký giữ chỗ và lượt mã.",
+                        "Hết giờ giữ chỗ",
+                        "Đã huỷ vì quá giờ thanh toán",
+                        "Đơn giữ chỗ quá 30 phút thanh toán mà chưa nhận được khoản tiền nào; hệ thống đã tự nhả số ký giữ chỗ và lượt mã.",
                         "Nếu sau đó tiền khách mới chuyển về muộn -> khoản tiền vào Hàng chờ thanh toán để Chủ xử lý hoàn hoặc gắn đơn mới.",
                     ),
                     (
                         "Đã huỷ",
                         "Đã huỷ",
-                        "Đơn đã thanh toán nhưng được Chủ/Quản lý huỷ có lý do chuẩn (hoặc tự huỷ do không liên lạc được khách).",
-                        "Hàng đã tự hoàn về lô gốc, đã sinh phiếu trừ doanh thu; cần lập và xác nhận Phiếu hoàn tiền trả khách.",
+                        "Đơn đã thanh toán được Chủ/Quản lý huỷ có lý do chuẩn (hoặc tự huỷ do không liên lạc được khách), hoặc đơn giữ chỗ đã chuyển thiếu được bấm Huỷ và hoàn phần đã trả.",
+                        "Đơn đã thanh toán: hoàn kho về lô gốc, sinh phiếu trừ doanh thu và lập Phiếu hoàn tiền. Đơn giữ chỗ chuyển thiếu: nhả giữ chỗ lô và tự lập Phiếu hoàn tiền phần đã nhận.",
                     ),
                 ),
             ),
@@ -738,7 +786,8 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 note="Nguồn: doc/business-process-spec.md mục 1.4 – 1.6 và doc/thuat-ngu-va-trang-thai.md mục 1.9. Dấu ✓ = có mặc định; (uỷ) = Chủ có thể bật uỷ quyền trên màn Phân quyền; — = không có quyền.",
                 headers=("Công việc / Quyền hạn", "Chủ", "Quản lý", "NV kho", "NV gọi xác nhận", "NV giao"),
                 rows=(
-                    ("Xem màn Tổng quan vận hành", "✓", "✓", "—", "—", "—"),
+                    ("Xem màn Tổng quan vận hành", "✓", "✓", "✓ (ẩn cột giá vốn)", "—", "—"),
+                    ("Tạm ngưng và mở lại nhận đơn trên Shop", "✓", "✓", "— (chỉ thấy dải báo)", "—", "—"),
                     ("Thêm/sửa nhóm hàng, mặt hàng, đặt giá niêm yết, nhập Excel", "✓", "(uỷ sửa giá)", "Chỉ xem món", "—", "—"),
                     ("Đặt giá khuyến mãi Hot deal & kết thúc sớm", "✓", "(uỷ theo sửa giá)", "—", "—", "—"),
                     ("Tạo, sửa, tắt mã giảm giá công khai", "✓", "(uỷ)", "—", "—", "—"),
@@ -754,7 +803,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     ("Soạn hàng, in tem dán thùng / Phân công người giao", "✓ / ✓", "✓ / ✓", "✓ / —", "In tem / —", "—"),
                     ("Cập nhật giao hàng trên điện thoại (Việc giao của tôi)", "✓", "✓", "—", "—", "✓ (chỉ phiếu mình)"),
                     ("Xác nhận thanh toán thủ công & xử lý Hàng chờ thanh toán", "✓ (độc quyền)", "—", "—", "—", "—"),
-                    ("Huỷ đơn đã thanh toán & lập Phiếu hoàn tiền", "✓", "✓", "—", "—", "—"),
+                    ("Huỷ đơn đã thanh toán / Huỷ đơn chuyển thiếu & lập Phiếu hoàn tiền", "✓", "✓", "—", "—", "—"),
                     ("Xác nhận đã chuyển khoản hoàn tiền (nhập mã GD)", "✓ (độc quyền)", "—", "—", "—", "—"),
                     ("Xem danh bạ Khách hàng chung", "✓", "✓", "—", "Chỉ đơn đang gọi", "Chỉ phiếu đang giao"),
                     ("Quản lý nhân sự, phân quyền & xem Nhật ký hoạt động", "✓ (độc quyền)", "—", "—", "—", "—"),
@@ -914,15 +963,17 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 group="Đơn và thanh toán",
                 question="9. Khách đã chuyển khoản nhưng quên ghi mã đơn hoặc chuyển sau khi hết 30 phút giữ chỗ thì xử lý thế nào?",
                 answer=(
-                    "Khi tạo đơn, hệ thống khoá số ký trên lô hạn sớm và giữ đơn trong 30 phút chờ thanh toán; quá 30 phút chưa nhận đủ tiền khớp tự động thì đơn tự huỷ và nhả hàng về kho. "
-                    "Khoản chuyển khoản quên/sai mã đơn, chuyển thiếu, chuyển thừa hoặc tiền về muộn sau khi đơn đã tự huỷ sẽ tự động nằm ở thẻ Hàng chờ thanh toán (trong mục Đơn & tiền). "
-                    "Chỉ Chủ vựa đối chiếu sao kê ngân hàng để xử lý: nếu đơn vẫn đang giữ chỗ thì bấm Gắn vào đơn (hoặc xác nhận khi khách đã bù đủ); nếu đơn cũ đã tự huỷ hết giờ giữ chỗ thì "
-                    "không khôi phục đơn cũ (vì hàng có thể đã bán cho khách khác) mà liên hệ khách đặt đơn mới hoặc lập Phiếu hoàn tiền trả lại khách."
+                    "Khi tạo đơn, hệ thống khoá số ký trên lô hạn sớm và giữ đơn trong 30 phút chờ thanh toán. Nếu quá 30 phút mà đơn chưa nhận được khoản tiền nào khớp mã đơn "
+                    "(bao gồm trường hợp khách chuyển khoản quên/sai mã đơn nên tiền chưa gắn được vào đơn), hệ thống sẽ tự huỷ đơn sang Hết giờ giữ chỗ và nhả hàng về kho "
+                    "(riêng đơn đã nhận được ít nhất một khoản tiền khớp mã đơn nhưng còn thiếu thì không tự huỷ — xem Câu 14). "
+                    "Các khoản chuyển khoản quên/sai mã đơn, chuyển thừa hoặc tiền về muộn sau khi đơn đã tự huỷ đều nằm ở thẻ Hàng chờ thanh toán (trong mục Đơn & tiền) để chỉ Chủ vựa đối chiếu sao kê xử lý: "
+                    "nếu đơn vẫn đang Giữ chỗ thì bấm Gắn vào đơn (đủ tiền đơn sẽ đi tiếp; còn thiếu thì đơn tiếp tục được giữ chờ xử lý); nếu đơn cũ đã tự huỷ hết giờ giữ chỗ thì "
+                    "không khôi phục đơn cũ (vì hàng có thể đã bán cho khách khác) mà liên hệ khách đặt đơn mới hoặc bấm Lập phiếu hoàn tiền trả lại khách."
                 ),
                 source=(
-                    "BR-BH-04, BR-TT-04, BR-TT-05, BR-TT-07, BR-TT-18 (doc/business-process-spec.md); "
-                    "mã nguồn backend/config/settings.py:279 (SALES_ORDER_TTL_MINUTES) và "
-                    "backend/apps/sales/orders/services.py:576-577,686-712 (cancel_unpaid_expired)."
+                    "BR-BH-03, BR-BH-04, BR-TT-04, BR-TT-05, BR-TT-07, BR-TT-18 (doc/business-process-spec.md); doc/decisions.md mục 2026-12-27; "
+                    "mã nguồn backend/config/settings.py:282 (SALES_ORDER_TTL_MINUTES) và "
+                    "backend/apps/sales/orders/services.py:584,696-729 (cancel_unpaid_expired)."
                 ),
             ),
             FaqItem(
@@ -958,11 +1009,49 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 answer=(
                     "Tiền khách quét VietQR chuyển thẳng vào tài khoản ngân hàng của vựa (cổng thanh toán chỉ báo biến động số dư, không giữ tiền hộ) nên hệ thống không tự động bắn tiền hoàn ra ngoài. "
                     "Ngay khi huỷ đơn đã thanh toán, hệ thống tự hoàn số ký về đúng lô gốc và lập phiếu trừ doanh thu ngay lập tức. Về phần tiền, Quản lý hoặc Chủ vựa lập Phiếu hoàn tiền (hỗ trợ hoàn toàn phần "
-                    "hoặc hoàn một phần khi thiếu món, trạng thái Chờ hoàn); sau đó chỉ Chủ vựa trực tiếp chuyển khoản trả khách trên ứng dụng ngân hàng rồi vào mục Hoàn tiền chờ chuyển nhập mã giao dịch ngân hàng "
+                    "hoặc hoàn một phần khi thiếu món, trạng thái Chờ hoàn tiền); sau đó chỉ Chủ vựa trực tiếp chuyển khoản trả khách trên ứng dụng ngân hàng rồi vào thẻ Phiếu hoàn tiền nhập mã giao dịch ngân hàng "
                     "và bấm Xác nhận đã hoàn tiền."
                 ),
                 source=(
                     "BR-HT-01, BR-HT-02, BR-HT-03, BR-HT-05, BR-HT-06, BR-HT-07, BR-HT-08, BR-HT-10 (doc/business-process-spec.md); doc/decisions.md mục 2026-09-10."
+                ),
+            ),
+            FaqItem(
+                group="Đơn và thanh toán",
+                question="13. Muốn ngừng nhận đơn tạm thời thì làm sao?",
+                answer=(
+                    "Chỉ Chủ vựa và Quản lý mới có quyền bật hoặc tắt tạm ngưng nhận đơn (các vai trò Nhân viên kho, Nhân viên gọi xác nhận, Nhân viên giao không thấy nút này và gọi thẳng API cũng bị chặn 403). "
+                    "Anh chị mở màn Tổng quan trong ERP, tại dải Shop đang nhận đơn ngay đầu trang bấm nút Tạm ngưng nhận đơn → trong hộp thoại Tạm ngưng nhận đơn Shop?, chọn 1 trong 5 lý do cố định "
+                    "(Thanh toán đang trục trặc, Hệ thống đang trục trặc, Đang cập nhật hàng, Tạm chưa giao được hoặc Lý do khác — không có ô chữ tự do) rồi bấm nút đỏ Tạm ngưng. "
+                    "Suốt lúc tạm ngưng, đầu màn Tổng quan hiện dải cảnh báo vàng Shop đang tạm ngưng nhận đơn từ …, lý do: …; trên Shop khách vẫn xem hàng và giữ nguyên giỏ nhưng mở bước đặt hàng sẽ thấy màn "
+                    "Cá Về tạm ngưng nhận đơn online kèm số gọi lấy từ cấu hình cửa hàng (các nút Gọi số cửa hàng, Thử lại, Xem giỏ), trong khi các đơn đã đặt trước đó vẫn thanh toán, gọi xác nhận và giao bình thường. "
+                    "Khi xử lý xong sự cố, Chủ vựa hoặc Quản lý bấm nút Mở lại nhận đơn trên dải cảnh báo → hộp thoại Mở lại nhận đơn? bấm Mở lại để khách đặt được ngay lập tức mà không chờ bộ nhớ đệm (xem chi tiết tại Mục 5.2)."
+                ),
+                source=(
+                    "BR-BH-37 và §1.5 pause_shop_ordering (doc/business-process-spec.md:133,410); doc/decisions.md mục 2026-12-27; "
+                    "hồ sơ doc/features/2026-12-27-shop-pause-underpaid-hold/02-stories.md (OS-1-AC1..AC9); "
+                    "mã nguồn backend/apps/sales/shop_ordering/services.py:74-127, erp-console/features/overview/components/ShopOrderingBanner.tsx:59-265, "
+                    "erp-console/features/overview/view.ts:12-52 và frontend/features/checkout/components/CheckoutScreen.tsx:847-893,946-962."
+                ),
+            ),
+            FaqItem(
+                group="Đơn và thanh toán",
+                question="14. Khách chuyển thiếu tiền thì đơn có bị huỷ không?",
+                answer=(
+                    "Không bị tự huỷ khi đã có tiền thật khớp mã đơn. Nếu đơn Giữ chỗ đã nhận ít nhất một khoản chuyển khoản khớp mã đơn nhưng tổng tiền còn thiếu (loại khoản Chuyển thiếu, chưa hoàn và chưa có phiếu hoàn đang mở), "
+                    "thì khi qua mốc 30 phút giữ chỗ đơn vẫn giữ nguyên trạng thái Giữ chỗ, số ký trên lô FEFO và lượt mã giảm giá vẫn giữ cho khách (chỉ đơn hết 30 phút mà chưa có khoản tiền nào về mới tự huỷ sang Hết giờ giữ chỗ). "
+                    "Đơn chuyển thiếu quá giờ hiện ở khối Cần chú ý trên màn Tổng quan của Chủ vựa với dòng đơn chuyển thiếu đang chờ xử lý (quá 24 giờ sẽ đổi sang chữ đỏ khẩn quá 24 giờ, cần xử lý ngay chứ không tự huỷ) "
+                    "và gắn nhãn Đơn quá giờ, đang giữ tại thẻ Hàng chờ thanh toán; trên trang tra cứu đơn của Shop, khách thấy nhãn Đã nhận một phần tiền, số tiền còn thiếu và thông báo hàng vẫn được giữ, Cá Về sẽ gọi hướng dẫn chuyển bù hoặc hoàn lại. "
+                    "Có hai cách khép đơn trên ERP: (1) Khách chuyển bù đủ tổng đơn → Chủ vựa mở khoản tiền ở Hàng chờ thanh toán bấm Xác nhận đơn đủ tiền để đơn sang Đang xử lý; "
+                    "(2) Khách không chuyển bù → Chủ vựa (hoặc Quản lý) mở trang Chi tiết đơn bấm nút … (Thao tác khác) → chọn Huỷ và hoàn phần đã trả → chọn Lý do huỷ rồi bấm Huỷ và lập phiếu hoàn tiền "
+                    "để nhả hàng giữ chỗ và sinh Phiếu hoàn tiền trạng thái Chờ hoàn tiền chờ Chủ vựa chuyển khoản trả khách (xem chi tiết tại Mục 5.3)."
+                ),
+                source=(
+                    "BR-BH-03, BR-BH-28, BR-TT-04, BR-HT-01, BR-HT-05, BR-HT-07 (doc/business-process-spec.md:391,406,418,491-498); doc/decisions.md mục 2026-12-27; "
+                    "hồ sơ doc/features/2026-12-27-shop-pause-underpaid-hold/02-stories.md (OS-2-AC1..AC7); "
+                    "mã nguồn backend/apps/sales/orders/services.py:696-729,779-874, backend/apps/delivery/attention_api.py:106-133, backend/config/settings.py:325, "
+                    "erp-console/features/overview/components/AttentionBlock.tsx:76-102, erp-console/features/orders/components/PaymentQueueScreen.tsx:83-90, "
+                    "erp-console/features/orders/components/CancelUnderpaidModal.tsx:73-126 và frontend/features/checkout/components/PaymentShortView.tsx:50-123."
                 ),
             ),
             # -----------------------------------------------------------------
@@ -970,7 +1059,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             # -----------------------------------------------------------------
             FaqItem(
                 group="Gọi xác nhận và giao hàng",
-                question="13. Khách gọi báo huỷ đơn khi nhân viên giao đang chở hàng trên đường (trạng thái Đang giao) thì thao tác theo thứ tự nào?",
+                question="15. Khách gọi báo huỷ đơn khi nhân viên giao đang chở hàng trên đường (trạng thái Đang giao) thì thao tác theo thứ tự nào?",
                 answer=(
                     "Hệ thống chặn huỷ trực tiếp đơn có phiếu đang trên xe để tránh thất lạc thùng hàng. Nhân viên giao bấm Báo giao thất bại (chọn lý do Khách từ chối nhận) "
                     "trên màn Việc giao của tôi và mang thùng hàng về kho lạnh. Khi phiếu đã dừng giao, Quản lý hoặc Chủ thực hiện Huỷ đơn có lý do chuẩn, lập Phiếu hoàn tiền "
@@ -983,7 +1072,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Gọi xác nhận và giao hàng",
-                question="14. Nhân viên gọi xác nhận mở đơn thấy báo đang có người khác xử lý, hoặc gọi 3 lần khách không nghe máy / khách xin đổi món thì làm sao?",
+                question="16. Nhân viên gọi xác nhận mở đơn thấy báo đang có người khác xử lý, hoặc gọi 3 lần khách không nghe máy / khách xin đổi món thì làm sao?",
                 answer=(
                     "Mỗi khi một nhân viên mở đơn từ hàng chờ Gọi xác nhận, hệ thống tự giữ tạm đơn đó trong 5 phút để hai người không bấm gọi trùng cùng một khách. "
                     "Nếu gọi chưa bắt máy, nhân viên chọn Không nghe máy để hẹn gọi lại (cách nhau ít nhất 10 phút). Khi đã gọi đủ 3 lần không liên lạc được, hoặc khách báo sai số, "
@@ -997,7 +1086,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Gọi xác nhận và giao hàng",
-                question="15. Vì sao tem in dán thùng chỉ hiện 4 số cuối số điện thoại, và trên điện thoại nhân viên giao có lúc không thấy số điện thoại khách?",
+                question="17. Vì sao tem in dán thùng chỉ hiện 4 số cuối số điện thoại, và trên điện thoại nhân viên giao có lúc không thấy số điện thoại khách?",
                 answer=(
                     "Đây là quy định bảo vệ thông tin cá nhân khách hàng trên đường giao nhận: (1) Tem giấy in dán ngoài thùng hàng chỉ hiện 4 số cuối số điện thoại người nhận (dạng xxxxxx4567) "
                     "để người ngoài nhìn vào thùng không lấy được số điện thoại khách; (2) Nhân viên giao hàng chỉ nhìn thấy các phiếu giao gán cho chính mình: trên thẻ danh sách ở màn Việc giao của tôi, "
@@ -1017,7 +1106,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             # -----------------------------------------------------------------
             FaqItem(
                 group="Kho, lô, kiểm kê, hàng hoàn",
-                question="16. Vừa lập phiếu nhập lô tại cảng xong mà trên Shop món vẫn báo Hết hàng, và lúc soạn đơn nhân viên kho có được lấy thùng của lô mới nhập thay cho lô trên phiếu không?",
+                question="18. Vừa lập phiếu nhập lô tại cảng xong mà trên Shop món vẫn báo Hết hàng, và lúc soạn đơn nhân viên kho có được lấy thùng của lô mới nhập thay cho lô trên phiếu không?",
                 answer=(
                     "Lô hải sản vừa ghi nhận từ phiếu nhập tại cảng luôn khởi tạo ở trạng thái Nháp nên chưa cộng vào tồn bán trên Shop; sau khi kiểm tra chất lượng hàng đưa vào kho lạnh, "
                     "Quản lý hoặc Chủ vựa vào màn Kho & lô bấm Mở bán lô chuyển sang Đang bán thì tồn mới lên Shop. Khi khách đặt đơn, hệ thống tự động chọn và khoá cứng mã lô có hạn dùng sớm nhất "
@@ -1029,7 +1118,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Kho, lô, kiểm kê, hàng hoàn",
-                question="17. Nhân viên kho vừa đếm xong phiếu kiểm kê, vì sao bấm Duyệt kiểm kê lại bị hệ thống từ chối?",
+                question="19. Nhân viên kho vừa đếm xong phiếu kiểm kê, vì sao bấm Duyệt kiểm kê lại bị hệ thống từ chối?",
                 answer=(
                     "Theo quy tắc kiểm soát chéo chống tự ý sửa sổ tồn, tài khoản nhập số đếm kiểm kê và tài khoản bấm Duyệt kiểm kê bắt buộc phải là hai người khác nhau "
                     "(kiểm kê phải đếm riêng theo từng mã lô, và nếu số đếm thực tế dư hơn sổ sách thì bắt buộc ghi rõ lý do). Nhân viên kho bấm Gửi duyệt rồi báo Quản lý hoặc Chủ vựa "
@@ -1039,7 +1128,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Kho, lô, kiểm kê, hàng hoàn",
-                question="18. Lô chuyển sang Cận hạn hoặc Quá hạn thì Shop xử lý thế nào, và thùng hàng giao thất bại mang về kho có được cất thẳng lên kệ bán lại không?",
+                question="20. Lô chuyển sang Cận hạn hoặc Quá hạn thì Shop xử lý thế nào, và thùng hàng giao thất bại mang về kho có được cất thẳng lên kệ bán lại không?",
                 answer=(
                     "Khi lô còn từ 14 ngày trở xuống tới ngày hết hạn, hệ thống đổi trạng thái sang Cận hạn để cảnh báo trong ERP chứ không tự động hạ giá bán trên Shop. "
                     "Vừa bước qua ngày hạn dùng, lô chuyển ngay sang Quá hạn và bị loại tức thì khỏi tồn khả dụng trên Shop dù trong kho vẫn còn ký (Chủ vựa xác nhận huỷ ghi lỗ hoặc trả nhà cung cấp). "
@@ -1054,7 +1143,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Kho, lô, kiểm kê, hàng hoàn",
-                question="19. Vì sao bấm Chốt lô lại báo chưa đủ điều kiện chốt?",
+                question="21. Vì sao bấm Chốt lô lại báo chưa đủ điều kiện chốt?",
                 answer=(
                     "Chốt lô sẽ khoá vĩnh viễn mọi chi phí, kiểm kê, hàng hoàn và đông cứng lãi lỗ của lô nên chỉ Chủ vựa mới bấm được khi thoả đồng thời 3 điều kiện: "
                     "(1) tồn kho của lô đã bằng 0 (nếu lô quá hạn còn tồn phải xác nhận huỷ ghi lỗ hoặc trả nhà cung cấp hết số ký còn lại), "
@@ -1067,7 +1156,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             # -----------------------------------------------------------------
             FaqItem(
                 group="Nhân sự, đăng nhập, phân quyền",
-                question="20. Nhân viên quên mật khẩu đăng nhập ERP hoặc nhân viên nghỉ việc thì xử lý ở đâu?",
+                question="22. Nhân viên quên mật khẩu đăng nhập ERP hoặc nhân viên nghỉ việc thì xử lý ở đâu?",
                 answer=(
                     "Trang đăng nhập không có tính năng tự lấy lại mật khẩu công khai để đảm bảo an toàn nội bộ. Khi quên mật khẩu, nhân viên báo Chủ vựa mở mục Nhân sự → chọn hồ sơ → "
                     "bấm nút … (Thao tác khác) → Đặt lại mật khẩu để cấp mật khẩu tạm (lần đăng nhập kế tiếp hệ thống chặn các màn nghiệp vụ và bắt buộc nhân viên tự đổi sang mật khẩu mới trước). "
@@ -1082,7 +1171,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Nhân sự, đăng nhập, phân quyền",
-                question="21. Vì sao đang làm việc trên ERP lại bị đẩy ra màn hình đăng nhập, hoặc tài khoản mới tạo đăng nhập vào báo chưa có quyền vào hệ thống?",
+                question="23. Vì sao đang làm việc trên ERP lại bị đẩy ra màn hình đăng nhập, hoặc tài khoản mới tạo đăng nhập vào báo chưa có quyền vào hệ thống?",
                 answer=(
                     "Có 3 quy tắc bảo mật phiên làm việc cần lưu ý: (1) Mỗi tài khoản nội bộ tại một thời điểm chỉ giữ đúng 1 phiên đăng nhập — nếu đăng nhập cùng tài khoản đó trên một máy khác "
                     "hoặc bấm Đổi mật khẩu / Đăng xuất, thiết bị cũ sẽ tự động đăng xuất ngay; (2) Mỗi phiên đăng nhập có hiệu lực tối đa 12 giờ kể từ lúc cấp, hết hạn hệ thống yêu cầu đăng nhập lại; "
@@ -1096,7 +1185,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Nhân sự, đăng nhập, phân quyền",
-                question="22. Quản lý có xem được giá vốn hay báo cáo lãi lỗ không, và vì sao menu trái ERP đang ẩn bớt một số mục như Kiểm kê, Nội dung hay Báo cáo lãi lỗ?",
+                question="24. Quản lý có xem được giá vốn hay báo cáo lãi lỗ không, và vì sao menu trái ERP đang ẩn bớt một số mục như Kiểm kê, Nội dung hay Báo cáo lãi lỗ?",
                 answer=(
                     "Theo phân quyền 3 tầng kiểm soát từ máy chủ, Quản lý được giao các việc điều phối không để khách phải chờ (mở bán lô, duyệt kiểm kê, duyệt hàng hoàn, huỷ đơn, lập phiếu hoàn), "
                     "nhưng mặc định không thấy giá mua, giá vốn, Báo cáo lãi lỗ và không bấm xác nhận hoàn tiền rời tài khoản — các quyền này khoá riêng cho Chủ vựa. "
@@ -1114,7 +1203,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             # -----------------------------------------------------------------
             FaqItem(
                 group="Cài app và tài liệu",
-                question="23. Lỡ bấm nút X đóng mất thanh gợi ý cài ứng dụng ở đầu trang thì cài lại ở đâu, và cài app ERP trên điện thoại có sợ lưu lại giá vốn hay dữ liệu khách trong máy không?",
+                question="25. Lỡ bấm nút X đóng mất thanh gợi ý cài ứng dụng ở đầu trang thì cài lại ở đâu, và cài app ERP trên điện thoại có sợ lưu lại giá vốn hay dữ liệu khách trong máy không?",
                 answer=(
                     "Khi đã bấm nút X ẩn thanh Cài đặt đầu trang, nhân viên mở thẳng đường dẫn /install-app/ ngay trên trình duyệt của trang quản lý ERP (khách mua trên Shop cũng mở /install-app/ trên Shop, "
                     "hoặc sau 7 ngày thanh gợi ý trên Shop sẽ hiện lại): trên Chrome hoặc Edge bấm Cài đặt / Thêm vào màn hình chính; trên Safari của iPhone bấm nút Chia sẻ rồi chọn Thêm vào màn hình chính và bấm Thêm. "
@@ -1129,7 +1218,7 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
             FaqItem(
                 group="Cài app và tài liệu",
-                question="24. Mở lại tài liệu Hướng dẫn sử dụng này từ đâu trong ERP để không bị mất dở màn hình đang làm, và có tải về đọc khi mất mạng được không?",
+                question="26. Mở lại tài liệu Hướng dẫn sử dụng này từ đâu trong ERP để không bị mất dở màn hình đang làm, và có tải về đọc khi mất mạng được không?",
                 answer=(
                     "Mọi tài khoản đăng nhập được vào ERP đều có mục Hướng dẫn sử dụng (biểu tượng dấu hỏi) đặt cố định ở khu chân menu bên trái (dưới nhóm Quản trị) và trong menu tài khoản góc phải trên. "
                     "Khi bấm vào, tài liệu luôn mở sang một thẻ trình duyệt mới tại đường dẫn /guide/ nên phiếu nhập hay đơn hàng đang làm dở ở thẻ ERP cũ vẫn giữ nguyên; "

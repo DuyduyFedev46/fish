@@ -10,8 +10,10 @@ Ví dụ:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import html
+import importlib
 import json
 import os
 import re
@@ -454,6 +456,12 @@ def build_document_html(
                     f"</article>"
                 )
 
+            sec_notes = tuple(getattr(sec, "notes", ()) or ())
+            notes_html = ""
+            if sec_notes:
+                note_items = "".join(f"<li>{html.escape(str(item))}</li>" for item in sec_notes)
+                notes_html = f'<ul class="section-notes">{note_items}</ul>'
+
             section_blocks.append(
                 f'<section class="guide-section" id="{sec_anchor}">'
                 f'<div class="section-header">'
@@ -466,6 +474,7 @@ def build_document_html(
                 f"<span><strong>Ai làm:</strong> {html.escape(sec.who)}</span>"
                 f"<span><strong>Khi nào:</strong> {html.escape(sec.when)}</span>"
                 f"</div>"
+                f"{notes_html}"
                 f"</div>"
                 f'<div class="steps-grid">{"".join(step_cards)}</div>'
                 f"</section>"
@@ -933,6 +942,23 @@ def build_document_html(
       border-radius: 8px;
       margin-bottom: 16px;
       border: 1px solid var(--border-soft);
+    }}
+    .section-notes {{
+      margin: 0 0 16px;
+      padding: 12px 16px 12px 32px;
+      background: var(--brand-soft);
+      border: 1px solid #BFDBFE;
+      border-radius: 10px;
+      display: grid;
+      gap: 7px;
+      font-size: 13.8px;
+      color: var(--ink);
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }}
+    .section-notes li {{
+      break-inside: avoid;
+      page-break-inside: avoid;
     }}
     .steps-grid {{
       display: grid;
@@ -1572,6 +1598,15 @@ def main() -> None:
                                 )
                             session_run_count += 1
                             loaded = load_session(sec.session_name)
+                            steps_attr = str(getattr(sec, "steps_attr", "steps") or "steps").strip()
+                            if steps_attr != "steps":
+                                session_mod = importlib.import_module(f"guide_video.sessions.{loaded.module_name}")
+                                custom_steps = getattr(session_mod, steps_attr, None)
+                                if not callable(custom_steps):
+                                    raise RuntimeError(
+                                        f"Kịch bản {loaded.module_name!r} không có hàm bước chụp {steps_attr!r}."
+                                    )
+                                loaded = dataclasses.replace(loaded, steps_fn=custom_steps)
                             prefix = f"{sec.number.replace('.', '_')}-step"
                             cap = capture_session(
                                 loaded,
