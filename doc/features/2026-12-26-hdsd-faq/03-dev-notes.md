@@ -6,7 +6,9 @@ flowchart TD
   B --> C["Soạn 24 câu hỏi: câu 1 có danh sách kiểm, ví dụ Ngâm tương và 2 ảnh ERP"]
   C --> D["Gắn neo #faq, thêm mục 7.3 vào Mục lục và thanh nhảy nhóm"]
   D --> E["Dựng trọn bộ HTML và PDF ra thư mục tạm, kiểm 360 px và 1280 px"]
-  E --> F{"Cổng kiểm chứng đạt?"}
+  E --> F{"Cổng kiểm chứng và QA đạt?"}
+  F -- "Vòng 1 góp ý câu 15, nguồn BR và nhãn nút" --> H["Sửa hành vi câu 15, tách đúng nguồn hồ sơ/code và nhãn màn hình"]
+  H --> E
   F -- "Đạt" --> G["Commit trên nhánh worker, bàn giao điều phối viên và QA"]
 ```
 
@@ -138,3 +140,76 @@ check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
 
 - **Việc còn lại (của điều phối viên sau khi QA đạt, theo `HD-3-AC5`):** dựng/chép bản xuất chính thức vào `~/Documents/CaVe-HDSD/` và đăng lại `/guide/` bằng `scripts/guide_doc/publish_guide.py` (lên staging trước, Duy duyệt rồi mới lên production).
 - **Câu hỏi 🔴:** Không có.
+
+---
+
+## 6. Sửa theo phản hồi QA — Vòng 2 (`scripts/guide_doc/chapters.py`)
+
+### 6.1. Các hạng mục đã chỉnh
+1. **Câu 15 (hành vi ẩn/hiện SĐT trên màn giao hàng):** nói rõ trên thẻ danh sách ở màn **Việc giao của tôi** (`erp-console/features/deliveries/components/MyDeliveriesScreen.tsx:52`, `backend/apps/delivery/serializers.py:223-227`) số điện thoại và nút `Gọi khách` ẩn khi phiếu còn ở `Chờ lấy hàng` (chỉ hiện ngay trên thẻ khi `Đang giao` hoặc `Giao thất bại`), còn khi mở **màn chi tiết phiếu giao** (`erp-console/features/deliveries/components/DeliveryDetailScreen.tsx:388-400`, `backend/apps/delivery/serializers.py:229-241`, `backend/apps/delivery/pii_scope.py:5-10`) thì người có quyền trong phạm vi vẫn thấy số điện thoại trong suốt thời gian phiếu chưa kết thúc và trong cửa sổ `7` ngày kể từ ngày hoàn tất/huỷ (`SR-PII-02` tại `doc/features/2026-10-01-pham-vi-du-lieu-khach/02-stories.md:29`, `DELIVERY_PII_RECENT_DAYS` tại `backend/config/settings.py:354`); tem giấy vẫn chỉ in 4 số cuối (`backend/apps/delivery/labels/services.py:5`).
+2. **Tách đúng nguồn các mã `BR-*` chưa nằm trong `doc/business-process-spec.md` (Câu 1, 3, 5, 6, 7, 20):**
+   - **Câu 1:** giữ `BR-DM-02, BR-BH-23 (doc/business-process-spec.md)`; tách `BR-DM-09` về `doc/features/2026-09-26-anh-mat-hang/01-analysis.md:99,128` và `BR-DM-34, BR-DM-35` về `doc/features/2026-12-12-shop-category-rename/01-analysis.md:215-216` (kèm `02-stories.md` CR-2, CR-11).
+   - **Câu 3:** giữ `BR-DM-25 (doc/business-process-spec.md)`; tách `BR-DM-36` về `doc/features/2026-12-12-shop-category-rename/01-analysis.md:136,155,217` (kèm `02-stories.md` L9, CR-1-AC10, CR-11-AC8 và `backend/apps/catalog/items/public_text.py:28-83`).
+   - **Câu 5:** dẫn `BR-DM-38` về `doc/features/2026-12-12-shop-category-rename/01-analysis.md:219` và `02-stories.md` (L4, L5, CR-7-AC4, CR-7-AC5), kèm `backend/apps/catalog/pricing/selling.py:48-83` và `backend/config/settings.py:431`.
+   - **Câu 6:** dẫn `BR-DM-44` về `doc/features/2026-12-12-shop-category-rename/01-analysis.md:225` và `02-stories.md` (L7, CR-5-AC11, CR-5-AC12, CR-5-AC14), kèm `backend/apps/catalog/promotions/services.py:360-379,521-567`.
+   - **Câu 7:** giữ `BR-DM-08, BR-DM-17, BR-DM-18, BR-DM-21 (doc/business-process-spec.md)`; tách `BR-DM-40` về `doc/features/2026-12-12-shop-category-rename/01-analysis.md:221` và `02-stories.md` (L6, CR-9), kèm `backend/apps/sales/orders/discount_cap.py:19-28` (`cap_order_discount`) và `backend/config/settings.py:433`.
+   - **Câu 20:** giữ `BR-PQ-01, BR-PQ-02 (doc/business-process-spec.md)`; tách quy tắc `BR-PQ-19` về `backend/apps/accounts/auth/authentication.py:1-36`, `backend/config/settings.py:81`, `backend/apps/accounts/staff/services.py:174,272,306-318` và `erp-console/features/staff/messages.ts:59-60`.
+3. **Câu 13:** bỏ `BR-GH-04` và hồ sơ `doc/features/2026-10-01-huy-don-dang-giao/` (còn ở trạng thái chờ duyệt); dẫn đúng hành vi chặn huỷ đơn khi phiếu đang `Đang giao` (mã lỗi `BR-GH-07`) tại `backend/apps/sales/orders/services.py:795-799` cùng `BR-GH-24, BR-HT-05, BR-HV-01, BR-HV-02 (doc/business-process-spec.md)`.
+4. **Câu 9:** bỏ `BR-BH-03` khỏi nguồn (do `doc/business-process-spec.md` vừa cập nhật theo OS-2 chưa lên); dẫn trực tiếp `SALES_ORDER_TTL_MINUTES` tại `backend/config/settings.py:279` và `cancel_unpaid_expired` tại `backend/apps/sales/orders/services.py:576-577,686-712` cùng `BR-BH-04, BR-TT-04, BR-TT-05, BR-TT-07, BR-TT-18 (doc/business-process-spec.md)`. Nội dung giữ đúng 30 phút giữ hàng và tự huỷ khi hết giờ.
+5. **Chuẩn hoá nhãn giao diện thực tế (Câu 11, 13, 18, 20, 23):**
+   - **Câu 11:** `"Thanh toán tiếp"` → `"Thanh toán (hoặc Thanh toán lại)"` (`frontend/features/checkout/components/PaymentView.tsx:132`).
+   - **Câu 13 & Câu 18:** `"Tái nhập kho"` / `"Huỷ bỏ ghi lỗ"` → `"Tái nhập vào lô"` / `"Huỷ hàng, ghi lỗ"` (`erp-console/features/returns/messages.ts:53-54`, `erp-console/shared/lib/enums.ts:173-174`, `erp-console/features/returns/mock.ts:302`).
+   - **Câu 20:** `"Đặt lại mật khẩu tạm"` → `"bấm nút … (Thao tác khác) → Đặt lại mật khẩu"` (`erp-console/features/staff/messages.ts:59-60`, `erp-console/features/staff/components/StaffDetailScreen.tsx:101-112`).
+   - **Câu 23:** `"Thêm vào MH chính"` → `"Thêm vào màn hình chính"` (`erp-console/features/install-prompt/InstallAppScreen.tsx:274`, `erp-console/features/install-prompt/IosInstallGuide.tsx:99`).
+
+### 6.2. Kết quả Cổng kiểm chứng Vòng 2 (20 dòng cuối từng lệnh)
+
+#### `python3 scripts/guide_doc/render_doc.py --ports 84 --output-dir /tmp/cave-hdsd-hd3` (exit `0`)
+```text
+[capture] Đang chụp E14 — Cài ứng dụng Cá Về Quản lý (ERP) (1440x900)...
+[capture] Đang chụp E2 — Nhập lô tại cảng (Mua hàng) (1440x900)...
+[capture] Đang chụp E3 — Kho & lô, kiểm kê, hàng hoàn (1440x900)...
+[capture] Đang chụp E12 — Đặt giá khuyến mãi và Hot deal (1440x900)...
+[capture] Đang chụp S6 — Xem mục Hot deal và giá khuyến mãi (390x844)...
+[capture] Đang chụp S1 — Xem hàng và tìm món (390x844)...
+[capture] Đang chụp S2 — Đặt hàng và thanh toán (390x844)...
+[capture] Đang chụp S3 — Tra cứu đơn (390x844)...
+[capture] Đang chụp S4 — Cài app Cá Về lên điện thoại (390x844)...
+[capture] Đang chụp S5 — Chính sách, Góc bếp, liên hệ (390x844)...
+[capture] Đang chụp E6 — Đơn & tiền (1440x900)...
+[capture] Đang chụp E7 — Gọi xác nhận đơn (1440x900)...
+[capture] Đang chụp E8 — Giao hàng: phân việc, in tem, quét mã tem (1440x900)...
+[capture] Đang chụp E8B — Việc giao của tôi trên điện thoại (390x844)...
+[capture] Đang chụp E9 — Hoàn tiền chờ chuyển (1440x900)...
+[capture] Đang chụp E10 — Khách hàng (1440x900)...
+[capture] Đang chụp E15 — Báo cáo giá vốn và lãi lỗ (1440x900)...
+[mermaid] Đang dựng 9 sơ đồ luồng sang inline SVG...
+[doc] Đã ghi HTML offline: /private/tmp/cave-hdsd-hd3/HDSD-Ca-Ve.html
+[doc] Đang xuất PDF khổ A4: /private/tmp/cave-hdsd-hd3/HDSD-Ca-Ve.pdf...
+[done] Hoàn tất trong 304.2s · Số chương: 8 · Số ảnh: 381 · HTML: /private/tmp/cave-hdsd-hd3/HDSD-Ca-Ve.html · PDF: /private/tmp/cave-hdsd-hd3/HDSD-Ca-Ve.pdf (59.86 MB)
+```
+
+#### `grep -c 'id="faq"' /tmp/cave-hdsd-hd3/HDSD-Ca-Ve.html` (exit `0`)
+```text
+1
+```
+
+#### `! grep -nE 'run\.app|web\.app|cave_erp_token|QaVideoPass' /tmp/cave-hdsd-hd3/HDSD-Ca-Ve.html` (exit `0`)
+```text
+(0 dòng khớp — exit 0; quét mở rộng không có chuỗi môi trường/nháp/khoá bí mật)
+```
+
+#### `python3 scripts/check_naming.py` (exit `0`)
+```text
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/ItemGroupModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/PricingRuleForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/SetPriceModal.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: cảnh báo: không phân tích trọn vẹn erp-console/features/catalog/components/VoucherForm.tsx (JSX/ngoặc lạ), có thể sót tên.
+check_naming: OK - 6437 vi phạm cũ trong 173 file, không phát sinh mới.
+```
+
+#### Kiểm lại Playwright `360×800` & `1280×900` và PDF Vòng 2
+- `1280×900`: `rectTop = 16`, `scrollWidth = 1280 = innerWidth`, `24` câu / `7` nhóm, `2` ảnh ERP nạp đủ (`imgsOk = True`).
+- `360×800`: `rectTop = 16`, `scrollWidth = 360 = innerWidth`, không cuộn ngang, `imgsOk = True`.
+- PDF `/tmp/cave-hdsd-hd3/HDSD-Ca-Ve.pdf`: **240 trang A4** (`59,86 MB`).

@@ -797,10 +797,11 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     ),
                 ),
                 source=(
-                    "BR-DM-02, BR-DM-09, BR-DM-34, BR-DM-35, BR-BH-23 (doc/business-process-spec.md); "
-                    "hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md (CR-2, CR-11); "
-                    "mã nguồn backend/apps/catalog/items/shop_api.py (ShopCatalogView, _build_group_tree) và "
-                    "backend/apps/catalog/pricing/selling.py (selling_prices, _list_rate_on)."
+                    "BR-DM-02, BR-BH-23 (doc/business-process-spec.md); "
+                    "BR-DM-09 (hồ sơ doc/features/2026-09-26-anh-mat-hang/01-analysis.md:99,128); "
+                    "BR-DM-34, BR-DM-35 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:215-216 và 02-stories.md CR-2, CR-11); "
+                    "mã nguồn backend/apps/catalog/items/shop_api.py:120-206 (_build_group_tree, ShopCatalogView) và "
+                    "backend/apps/catalog/pricing/selling.py:32-37,86-148 (_list_rate_on, selling_prices)."
                 ),
             ),
             FaqItem(
@@ -827,9 +828,9 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     "('an toàn', 'sạch', 'đạt chuẩn', 'đã kiểm nghiệm', 'tốt cho sức khoẻ', 'chữa', 'bổ'). Anh chị xoá phần chữ vi phạm rồi bấm lưu lại."
                 ),
                 source=(
-                    "BR-DM-25, BR-DM-36 (doc/business-process-spec.md); Bất biến 1 & 9 (AGENTS.md); "
-                    "hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md (L9, CR-1-AC10, CR-11-AC8); "
-                    "mã nguồn backend/apps/catalog/items/public_text.py."
+                    "BR-DM-25 (doc/business-process-spec.md); Bất biến 1 & 9 (AGENTS.md); "
+                    "BR-DM-36 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:136,155,217 và 02-stories.md L9, CR-1-AC10, CR-11-AC8); "
+                    "mã nguồn backend/apps/catalog/items/public_text.py:28-83."
                 ),
             ),
             FaqItem(
@@ -859,8 +860,9 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     "nhưng hệ thống tự ẩn giá gạch và % giảm."
                 ),
                 source=(
-                    "BR-DM-38 (doc/business-process-spec.md); hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md (L4, L5, CR-7-AC4, CR-7-AC5); "
-                    "mã nguồn backend/apps/catalog/pricing/selling.py (_compare_at_for, _discount_percent_for)."
+                    "BR-DM-38 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:219 và 02-stories.md L4, L5, CR-7-AC4, CR-7-AC5); "
+                    "mã nguồn backend/apps/catalog/pricing/selling.py:48-83 (_compare_at_for, _discount_percent_for) và "
+                    "tham số PROMOTION_COMPARE_AT_DAYS trong backend/config/settings.py:431."
                 ),
             ),
             FaqItem(
@@ -872,7 +874,8 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     "không đủ điều kiện hiện giá gạch. Lưu ý kỳ đang chạy chỉ sửa được theo hướng có lợi hơn cho khách; muốn nâng giá trở lại thì bấm Kết thúc khuyến mãi và chọn lý do."
                 ),
                 source=(
-                    "BR-DM-44 (doc/business-process-spec.md); hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md (L7, CR-5-AC11, CR-5-AC12, CR-5-AC14)."
+                    "BR-DM-44 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:225 và 02-stories.md L7, CR-5-AC11, CR-5-AC12, CR-5-AC14); "
+                    "mã nguồn backend/apps/catalog/promotions/services.py:360-379,521-567."
                 ),
             ),
             FaqItem(
@@ -885,8 +888,10 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     "Nếu vượt trần 50%, hệ thống giữ nguyên giá Hot deal và tự cắt phần vượt trên số tiền giảm của mã, đồng thời hiện câu giải thích rõ tại giỏ hàng."
                 ),
                 source=(
-                    "BR-DM-08, BR-DM-17, BR-DM-18, BR-DM-21, BR-DM-40 (doc/business-process-spec.md); "
-                    "doc/decisions.md mục 2026-10-10 và 2026-12-20; hồ sơ doc/features/2026-12-12-shop-category-rename/02-stories.md (L6, CR-9)."
+                    "BR-DM-08, BR-DM-17, BR-DM-18, BR-DM-21 (doc/business-process-spec.md); "
+                    "BR-DM-40 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:221 và 02-stories.md L6, CR-9); "
+                    "doc/decisions.md mục 2026-10-10 và 2026-12-20; "
+                    "mã nguồn backend/apps/sales/orders/discount_cap.py:19-28 và backend/config/settings.py:433."
                 ),
             ),
             FaqItem(
@@ -915,8 +920,9 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     "không khôi phục đơn cũ (vì hàng có thể đã bán cho khách khác) mà liên hệ khách đặt đơn mới hoặc lập Phiếu hoàn tiền trả lại khách."
                 ),
                 source=(
-                    "BR-BH-03, BR-BH-04, BR-TT-04, BR-TT-05, BR-TT-07, BR-TT-18 (doc/business-process-spec.md); "
-                    "tham số SALES_ORDER_TTL_MINUTES trong backend/config/settings.py."
+                    "BR-BH-04, BR-TT-04, BR-TT-05, BR-TT-07, BR-TT-18 (doc/business-process-spec.md); "
+                    "mã nguồn backend/config/settings.py:279 (SALES_ORDER_TTL_MINUTES) và "
+                    "backend/apps/sales/orders/services.py:576-577,686-712 (cancel_unpaid_expired)."
                 ),
             ),
             FaqItem(
@@ -939,10 +945,11 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 answer=(
                     "Theo nguyên tắc bảo vệ dữ liệu cá nhân, trang đơn hàng công khai trên Shop ẩn hoàn toàn họ tên, số điện thoại và địa chỉ người nhận để người lạ có thấy mã đơn cũng không lộ thông tin khách. "
                     "Nếu đơn vẫn còn trong hạn 30 phút giữ chỗ mà khách lỡ tắt màn hình mã QR, khách không nên đặt đơn mới gây trùng giữ chỗ: hướng dẫn khách mở mục Tra cứu đơn trên Shop, "
-                    "nhập Mã đơn cùng Số điện thoại đặt hàng đầy đủ để mở lại trang đơn rồi bấm Thanh toán tiếp nhằm mở lại đúng mã VietQR của đơn đó."
+                    "nhập Mã đơn cùng Số điện thoại đặt hàng đầy đủ để mở lại trang đơn rồi bấm nút Thanh toán (hoặc Thanh toán lại) nhằm mở lại đúng mã VietQR của đơn đó."
                 ),
                 source=(
-                    "Bất biến 9 (AGENTS.md); BR-BH-25, BR-BH-26, BR-BH-27 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-10 và 2026-10-11."
+                    "Bất biến 9 (AGENTS.md); BR-BH-25, BR-BH-26, BR-BH-27 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-10 và 2026-10-11; "
+                    "mã nguồn frontend/features/checkout/components/PaymentView.tsx:132."
                 ),
             ),
             FaqItem(
@@ -967,10 +974,11 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 answer=(
                     "Hệ thống chặn huỷ trực tiếp đơn có phiếu đang trên xe để tránh thất lạc thùng hàng. Nhân viên giao bấm Báo giao thất bại (chọn lý do Khách từ chối nhận) "
                     "trên màn Việc giao của tôi và mang thùng hàng về kho lạnh. Khi phiếu đã dừng giao, Quản lý hoặc Chủ thực hiện Huỷ đơn có lý do chuẩn, lập Phiếu hoàn tiền "
-                    "và duyệt phiếu Hàng hoàn về kho (tái nhập về lô gốc nếu còn đảm bảo chuỗi lạnh hoặc huỷ bỏ ghi lỗ)."
+                    "và duyệt phiếu Hàng hoàn về kho (chọn Tái nhập vào lô nếu còn đảm bảo chuỗi lạnh hoặc Huỷ hàng, ghi lỗ)."
                 ),
                 source=(
-                    "BR-GH-04, BR-GH-24, BR-HT-05, BR-HV-01, BR-HV-02 (doc/business-process-spec.md); hồ sơ doc/features/2026-10-01-huy-don-dang-giao/."
+                    "BR-GH-24, BR-HT-05, BR-HV-01, BR-HV-02 (doc/business-process-spec.md); "
+                    "quy tắc chặn huỷ khi phiếu Đang giao (mã lỗi BR-GH-07) trong mã nguồn backend/apps/sales/orders/services.py:795-799."
                 ),
             ),
             FaqItem(
@@ -992,12 +1000,16 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 question="15. Vì sao tem in dán thùng chỉ hiện 4 số cuối số điện thoại, và trên điện thoại nhân viên giao có lúc không thấy số điện thoại khách?",
                 answer=(
                     "Đây là quy định bảo vệ thông tin cá nhân khách hàng trên đường giao nhận: (1) Tem giấy in dán ngoài thùng hàng chỉ hiện 4 số cuối số điện thoại người nhận (dạng xxxxxx4567) "
-                    "để người ngoài nhìn vào thùng không lấy được số điện thoại khách; (2) Nhân viên giao hàng chỉ nhìn thấy các phiếu giao gán cho chính mình; số điện thoại và nút Gọi khách "
-                    "ẩn khi phiếu đang ở Chờ lấy hàng, chỉ mở ra từ lúc bấm Đã lấy hàng chuyển sang Đang giao, và tự động ẩn lại sau 7 ngày kể từ khi phiếu giao hoàn tất hoặc huỷ."
+                    "để người ngoài nhìn vào thùng không lấy được số điện thoại khách; (2) Nhân viên giao hàng chỉ nhìn thấy các phiếu giao gán cho chính mình: trên thẻ danh sách ở màn Việc giao của tôi, "
+                    "số điện thoại và nút Gọi khách ẩn khi phiếu còn ở Chờ lấy hàng (chỉ hiện ngay trên thẻ khi phiếu chuyển sang Đang giao hoặc Giao thất bại), còn khi mở màn chi tiết phiếu giao "
+                    "thì người có quyền trong phạm vi vẫn thấy số điện thoại trong suốt thời gian phiếu chưa kết thúc và trong vòng 7 ngày kể từ ngày phiếu giao hoàn tất hoặc huỷ — quá 7 ngày hệ thống tự động ẩn lại thông tin cá nhân khách."
                 ),
                 source=(
                     "Bất biến 9 (AGENTS.md); BR-GH-06 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-10 (chiều); "
-                    "SR-PII-02 trong hồ sơ doc/features/2026-10-01-pham-vi-du-lieu-khach/; tham số DELIVERY_PII_RECENT_DAYS trong backend/config/settings.py."
+                    "SR-PII-02 trong hồ sơ doc/features/2026-10-01-pham-vi-du-lieu-khach/02-stories.md:29; "
+                    "mã nguồn backend/apps/delivery/labels/services.py:5, backend/apps/delivery/serializers.py:223-241, backend/apps/delivery/pii_scope.py:5-10, "
+                    "erp-console/features/deliveries/components/MyDeliveriesScreen.tsx:52, erp-console/features/deliveries/components/DeliveryDetailScreen.tsx:388-400 và "
+                    "tham số DELIVERY_PII_RECENT_DAYS trong backend/config/settings.py:354."
                 ),
             ),
             # -----------------------------------------------------------------
@@ -1032,11 +1044,12 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                     "Khi lô còn từ 14 ngày trở xuống tới ngày hết hạn, hệ thống đổi trạng thái sang Cận hạn để cảnh báo trong ERP chứ không tự động hạ giá bán trên Shop. "
                     "Vừa bước qua ngày hạn dùng, lô chuyển ngay sang Quá hạn và bị loại tức thì khỏi tồn khả dụng trên Shop dù trong kho vẫn còn ký (Chủ vựa xác nhận huỷ ghi lỗ hoặc trả nhà cung cấp). "
                     "Với thùng hàng giao thất bại mang về kho, nhân viên tuyệt đối không tự cất lại lên kệ bán tiếp mà phải lập phiếu Hàng hoàn về kho gắn về đúng lô gốc; Quản lý hoặc Chủ vựa kiểm tra "
-                    "thời gian hàng rời chuỗi lạnh (ngưỡng cảnh báo tham chiếu 6 giờ) rồi mới duyệt Tái nhập kho hoặc Huỷ bỏ ghi lỗ."
+                    "thời gian hàng rời chuỗi lạnh (ngưỡng cảnh báo tham chiếu 6 giờ) rồi mới duyệt chọn Tái nhập vào lô hoặc Huỷ hàng, ghi lỗ."
                 ),
                 source=(
                     "BR-LO-01, BR-LO-02, BR-LO-03, BR-LO-06, BR-HV-01, BR-HV-02, BR-HV-03 (doc/business-process-spec.md); "
-                    "tham số BATCH_NEAR_EXPIRY_DAYS, COLD_CHAIN_MAX_HOURS trong backend/config/settings.py."
+                    "tham số BATCH_NEAR_EXPIRY_DAYS, COLD_CHAIN_MAX_HOURS trong backend/config/settings.py:276,281; "
+                    "mã nguồn erp-console/features/returns/messages.ts:53-54, erp-console/shared/lib/enums.ts:173-174 và erp-console/features/returns/mock.ts:302."
                 ),
             ),
             FaqItem(
@@ -1057,12 +1070,14 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 question="20. Nhân viên quên mật khẩu đăng nhập ERP hoặc nhân viên nghỉ việc thì xử lý ở đâu?",
                 answer=(
                     "Trang đăng nhập không có tính năng tự lấy lại mật khẩu công khai để đảm bảo an toàn nội bộ. Khi quên mật khẩu, nhân viên báo Chủ vựa mở mục Nhân sự → chọn hồ sơ → "
-                    "Đặt lại mật khẩu tạm (lần đăng nhập kế tiếp hệ thống chặn các màn nghiệp vụ và bắt buộc nhân viên tự đổi sang mật khẩu mới trước). "
-                    "Khi nhân viên nghỉ việc, tuyệt đối không xoá tài khoản mà Chủ bấm Thao tác khác → Cho nghỉ để khoá đăng nhập và thu hồi phiên trên mọi thiết bị ngay lập tức, "
+                    "bấm nút … (Thao tác khác) → Đặt lại mật khẩu để cấp mật khẩu tạm (lần đăng nhập kế tiếp hệ thống chặn các màn nghiệp vụ và bắt buộc nhân viên tự đổi sang mật khẩu mới trước). "
+                    "Khi nhân viên nghỉ việc, tuyệt đối không xoá tài khoản mà Chủ bấm nút … (Thao tác khác) → Cho nghỉ để khoá đăng nhập và thu hồi phiên trên mọi thiết bị ngay lập tức, "
                     "đồng thời vẫn giữ nguyên tên người thực hiện trên các chứng từ cũ (nếu nhân viên còn giữ phiếu đang giao thì phải bàn giao xong trước khi cho nghỉ)."
                 ),
                 source=(
-                    "BR-PQ-01, BR-PQ-02, BR-PQ-19 (doc/business-process-spec.md); mã nguồn backend/apps/accounts/auth/authentication.py."
+                    "BR-PQ-01, BR-PQ-02 (doc/business-process-spec.md); "
+                    "quy tắc bắt đổi mật khẩu tạm lần đầu BR-PQ-19 trong mã nguồn backend/apps/accounts/auth/authentication.py:1-36, backend/config/settings.py:81, "
+                    "backend/apps/accounts/staff/services.py:174,272,306-318 và erp-console/features/staff/messages.ts:59-60."
                 ),
             ),
             FaqItem(
@@ -1102,13 +1117,14 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
                 question="23. Lỡ bấm nút X đóng mất thanh gợi ý cài ứng dụng ở đầu trang thì cài lại ở đâu, và cài app ERP trên điện thoại có sợ lưu lại giá vốn hay dữ liệu khách trong máy không?",
                 answer=(
                     "Khi đã bấm nút X ẩn thanh Cài đặt đầu trang, nhân viên mở thẳng đường dẫn /install-app/ ngay trên trình duyệt của trang quản lý ERP (khách mua trên Shop cũng mở /install-app/ trên Shop, "
-                    "hoặc sau 7 ngày thanh gợi ý trên Shop sẽ hiện lại): trên Chrome hoặc Edge bấm Cài đặt / Thêm vào màn hình chính; trên Safari của iPhone bấm nút Chia sẻ rồi chọn Thêm vào MH chính. "
+                    "hoặc sau 7 ngày thanh gợi ý trên Shop sẽ hiện lại): trên Chrome hoặc Edge bấm Cài đặt / Thêm vào màn hình chính; trên Safari của iPhone bấm nút Chia sẻ rồi chọn Thêm vào màn hình chính và bấm Thêm. "
                     "Về bảo mật, lớp chạy nền của ứng dụng Cá Về Quản lý chỉ lưu biểu tượng và trang thông báo mất kết nối mạng, tuyệt đối không lưu bộ nhớ đệm cho HTML, mã nguồn hay phản hồi dữ liệu "
                     "có giá vốn và thông tin khách hàng; khi đăng xuất không để lại dữ liệu nghiệp vụ trên thiết bị."
                 ),
                 source=(
                     "Bất biến 1 & 9 (AGENTS.md); doc/decisions.md mục 2026-12-20; "
-                    "hồ sơ doc/features/2026-12-24-erp-install-app/02-stories.md (EI-1-AC3..AC6) và doc/features/2026-12-20-shop-install-topbar/."
+                    "hồ sơ doc/features/2026-12-24-erp-install-app/02-stories.md (EI-1-AC3..AC6), doc/features/2026-12-20-shop-install-topbar/ và "
+                    "mã nguồn erp-console/features/install-prompt/InstallAppScreen.tsx:274, erp-console/features/install-prompt/IosInstallGuide.tsx:99."
                 ),
             ),
             FaqItem(
