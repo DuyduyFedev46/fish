@@ -21,6 +21,8 @@ export type OrderListItem = {
   created_at: string;
   /** Mốc hết giữ chỗ (BR-BH-03) — BE trả; FE chỉ đếm lùi, không tự tính. */
   reserved_until: string | null;
+  /** OS-2 (BR-BH-03 sửa, 02b §4.5): đơn thiếu tiền quá giờ giữ — FE không đổi chip sang "Hết giờ giữ chỗ". */
+  held_for_payment?: boolean;
   /** Mã trạng thái phiếu giao (PREPARING…), null khi chưa có phiếu. */
   delivery_status: string | null;
   needs_attention: boolean;
@@ -129,7 +131,7 @@ export type OrderTimelineEntry = {
  * Thao tác người đang đăng nhập làm được ở trạng thái hiện tại — BE tính cả luật lẫn quyền, FE chỉ đọc để hiện nút.
  * L7 chỉ nối `confirm_payment` (S11); `cancel` (S14), `create_refund` (S15) nối ở lô sau.
  */
-export type OrderAction = "confirm_payment" | "cancel" | "create_refund" | string;
+export type OrderAction = "confirm_payment" | "cancel" | "cancel_underpaid" | "create_refund" | string;
 
 /** GET /api/sales/orders/{id}/ */
 export type OrderDetail = {
@@ -140,6 +142,8 @@ export type OrderDetail = {
   total_amount?: string;
   created_at?: string;
   reserved_until?: string | null;
+  /** OS-2 (BR-BH-03 sửa, 02b §4.5): đơn thiếu tiền quá giờ giữ — FE không đổi chip sang "Hết giờ giữ chỗ". */
+  held_for_payment?: boolean;
   /** Cả ba trường là `null` khi đã ẩn theo thời hạn (NV giao, phiếu giao kết thúc quá 7 ngày — SR-PII-02). */
   /** `id` là FE đề xuất (BE Lô 3 chưa trả) — có thì mới dựng được liên kết "Mở trang khách". */
   customer: { id?: number; name: string | null; phone: string | null; address: string | null };
@@ -209,6 +213,12 @@ export type QueueOrderRef = {
   total_amount: string;
   /** Tổng tiền đã nhận của đơn (MATCHED + UNDERPAID, trừ giao dịch đang có phiếu hoàn tiền chưa Thất bại) — BE tính. */
   paid_total: string;
+  /** OS-2 (02b §4.5): số tiền đơn còn thiếu (chuỗi đồng). */
+  missing?: string;
+  /** OS-2 (02b §4.5): mốc hết giữ chỗ (`booked_expires_at`). */
+  reserved_until?: string | null;
+  /** OS-2 (02b §4.5): đơn thiếu tiền quá giờ giữ. */
+  held_for_payment?: boolean;
   /** FE đề xuất (BE L8 chưa trả) — có thì hiện tên khách cạnh mã đơn. */
   customer_name?: string;
 };
@@ -318,6 +328,26 @@ export type CancelOrderResult = {
   /** Gợi ý số tiền hoàn toàn phần — điền sẵn cho nút "Lập phiếu hoàn tiền toàn phần" (S14-AC7, mở S15). */
   suggest_refund_amount: string;
   invoice_id: number | null;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// OS-2 — Huỷ đơn chuyển thiếu đang giữ chỗ (POST /api/sales/orders/{id}/cancel-underpaid/, 02b §4.4)
+
+export type UnderpaidCancelReasonCode =
+  | "CUSTOMER_NO_TOP_UP"
+  | "CUSTOMER_CHANGED_MIND"
+  | "UNREACHABLE"
+  | "OTHER";
+
+export type CancelUnderpaidInput = {
+  reason_code: UnderpaidCancelReasonCode;
+  cancel_note: string;
+  request_id: string;
+};
+
+export type CancelUnderpaidResult = {
+  order: { id: number; code: string; status: string };
+  refunds: { id: number; amount: string; status: string }[];
 };
 
 // ---------------------------------------------------------------------------------------------------------------------

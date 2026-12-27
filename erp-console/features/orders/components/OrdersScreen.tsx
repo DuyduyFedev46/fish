@@ -70,12 +70,12 @@ export function OrdersScreen() {
   const columns: Column<OrderListItem>[] = [
     { key: "code", header: M.colCode, mono: true, render: (o) => o.code },
     { key: "customer", header: M.colCustomer, render: (o) => (o.customer_name === null ? <span className="muted">{personalText(null, "—", o.customer_hidden_reason)}</span> : <PersonalText value={o.customer_name} />) },
-    { key: "status", header: M.colStatus, render: (o) => <Chip table={ENUMS.salesOrderStatus} value={effectiveOrderStatus(o.status, o.reserved_until, now)} /> },
+    { key: "status", header: M.colStatus, render: (o) => <Chip table={ENUMS.salesOrderStatus} value={effectiveOrderStatus(o.status, o.reserved_until, now, o.held_for_payment)} /> },
     { key: "delivery", header: M.colDelivery, render: (o) => <Chip table={ENUMS.deliveryStatus} value={o.delivery_status} /> },
     {
       key: "reason",
       header: M.colReason,
-      render: (o) => reasonText(o.reason, effectiveOrderStatus(o.status, o.reserved_until, now)) ?? <span className="muted">—</span>,
+      render: (o) => reasonText(o.reason, effectiveOrderStatus(o.status, o.reserved_until, now, o.held_for_payment)) ?? <span className="muted">—</span>,
     },
     { key: "total", header: M.colTotal, num: true, render: (o) => vnd(o.total_amount) },
     { key: "time", header: M.colTime, tabular: true, render: (o) => dateTime(o.created_at) },

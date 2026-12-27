@@ -52,6 +52,7 @@ import {
   orderRowQuantityText,
   refundSummaryLine,
   orderTimeline,
+  underpaidOrderPaidTotal,
   type OrderDetailView,
   type OrderLineWithPricing,
 } from "../orderDetailModel";
@@ -61,6 +62,7 @@ import { useDetail, type DetailState } from "../useDetail";
 import { useIdParam } from "../useIdParam";
 import { holdLeftText, useHoldExpired, useNow } from "../useNow";
 import { CancelOrderModal } from "./CancelOrderModal";
+import { CancelUnderpaidModal } from "./CancelUnderpaidModal";
 import { CustomerCell } from "./CustomerCell";
 import { ConfirmPaymentModal } from "./ConfirmPaymentModal";
 import { RefundModal } from "./RefundModal";
@@ -95,7 +97,7 @@ function HoldLeft({ until }: { until: string }) {
   return <>{holdLeftText("BOOKED", until, now)}</>;
 }
 
-type ModalKind = "confirm_payment" | "cancel" | "refund" | "escalate";
+type ModalKind = "confirm_payment" | "cancel" | "cancel_underpaid" | "refund" | "escalate";
 
 function OrderDetailBody({
   order: o,
@@ -121,9 +123,10 @@ function OrderDetailBody({
   const openedRef = useRef(false);
 
   // L5: trang không vẽ lại mỗi giây. Chỉ có một mốc giờ (chip đổi "Đã huỷ" khi hết giờ) và ô đếm ngược tự giữ đồng hồ (`HoldLeft`).
+  // OS-2 (02b §6.3): đơn chuyển thiếu quá giờ (`held_for_payment`) giữ nguyên chip Giữ chỗ, ô Còn giữ chỗ hiện câu chờ xử lý tiền thiếu.
   const expired = useHoldExpired(o.status, o.reserved_until);
-  const status = expired ? "AUTO_CANCELLED" : o.status;
-  const hold = holdInfo(o.status, o.reserved_until, 0) ? { until: o.reserved_until as string } : null;
+  const status = effectiveOrderStatus(o.status, o.reserved_until, expired ? Date.now() : 0, o.held_for_payment);
+  const hold = holdInfo(o.status, o.reserved_until, expired ? Date.now() : 0, o.held_for_payment);
   const canViewCost = !!me?.can_view_cost;
   const canViewCustomer = !!me?.permissions.includes(PERM.viewCustomerList);
   const customerHref = customerLinkHref(o.customer.id, canViewCustomer);
@@ -188,7 +191,7 @@ function OrderDetailBody({
   }
 
   function run(key: string) {
-    if (key === "confirm_payment" || key === "cancel" || key === "refund") setModal(key);
+    if (key === "confirm_payment" || key === "cancel" || key === "cancel_underpaid" || key === "refund") setModal(key);
     else if (key === "create_refund") setModal("refund");
     else if (key === "escalate") setModal("escalate");
     else if (key === "copy_code") copyCode();
@@ -371,8 +374,18 @@ function OrderDetailBody({
     >
       <InfoStrip label={M.stripLabel}>
         <InfoField label={M.fieldPlacedAt} num value={o.created_at ? dateTime(o.created_at) : null} />
-        {hold && <InfoField label={M.fieldHoldLeft} num value={<span className={s.holdLeft}><HoldLeft until={hold.until} /></span>} />}
-        {(hold || (o.status === "AUTO_CANCELLED" && o.reserved_until)) && (
+        {hold && (
+          <InfoField
+            label={M.fieldHoldLeft}
+            num={!hold.heldForPayment}
+            value={
+              <span className={s.holdLeft}>
+                {hold.heldForPayment ? hold.left : <HoldLeft until={hold.until as string} />}
+              </span>
+            }
+          />
+        )}
+        {((hold && !hold.heldForPayment) || (o.status === "AUTO_CANCELLED" && o.reserved_until)) && (
           <InfoField label={M.fieldHoldUntil} num value={dateTime(o.reserved_until as string)} />
         )}
       </InfoStrip>
@@ -561,6 +574,24 @@ function OrderDetailBody({
             setModal(null);
             toast.success(M.cancelResult(o.code));
             if (r.suggest_refund_amount && Number(r.suggest_refund_amount) > 0) setSuggest(r.suggest_refund_amount);
+            reload();
+          }}
+        />
+      )}
+      {modal === "cancel_underpaid" && (
+        <CancelUnderpaidModal
+          order={{
+            id: o.id,
+            code: o.code,
+            total_amount: o.total_amount ?? "0",
+            paid_total: underpaidOrderPaidTotal(o),
+          }}
+          onClose={() => setModal(null)}
+          onConflict={onConflict}
+          onDone={(r) => {
+            setModal(null);
+            const refundTotal = String(r.refunds.reduce((sum, x) => sum + Number(x.amount || 0), 0));
+            toast.success(M.cancelUnderpaidResult(o.code, refundTotal));
             reload();
           }}
         />

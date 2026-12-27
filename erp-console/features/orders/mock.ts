@@ -670,8 +670,17 @@ function timelineOf(o: Order): OrderTimelineEntry[] {
       label: `Lập phiếu trừ doanh thu DC-${o.invoice.code} (${beVnd(orderTotal(o))})`,
       actor_display: "Lộc",
     });
+  } else if (o.status === "CANCELLED" && !o.invoice) {
+    // OS-2 (02b §4.4): huỷ đơn chuyển thiếu đang giữ chỗ — nhả giữ chỗ, không có hoá đơn nên không có chứng từ đảo doanh thu.
+    const reasonLabel = o.cancelReasonLabel || CANCEL_REASON;
+    const when = o.cancelledAt || at(o.created_at, 30);
+    out.push({ at: when, kind: "cancelled", label: `Huỷ đơn chuyển thiếu, đã nhả hàng giữ — lý do: ${reasonLabel}`, actor_display: "Lộc" });
   }
-  o.refunds.forEach((r) => {
+  const storeForTimeline = memory;
+  const paymentRefunds = storeForTimeline
+    ? storeForTimeline.txnRefunds.filter((tr) => o.payments.some((p) => p.id === tr.txnId))
+    : [];
+  [...o.refunds, ...paymentRefunds].forEach((r) => {
     const who = courierName(r.created_by);
     out.push({
       at: r.created_at || o.created_at,
@@ -729,11 +738,33 @@ function refundableOfOrderMock(o: Order): number {
   return Math.max(0, orderTotal(o) - refunded);
 }
 
+/** OS-2 (02b §4.1): các giao dịch MATCHED/UNDERPAID đang tính cho đơn (chưa hoàn, không có phiếu hoàn chưa thất bại). */
+function countablePaymentsMock(o: Order, store: Store): Pay[] {
+  return o.payments.filter(
+    (p) =>
+      (p.match_status === "MATCHED" || p.match_status === "UNDERPAID") &&
+      p.resolution !== "REFUNDED" &&
+      !store.txnRefunds.some((r) => r.txnId === p.id && r.status !== "FAILED"),
+  );
+}
+
+/** OS-2 (02b §4.1): đơn BOOKED đã quá mốc giữ chỗ và đã có tiền về. */
+function isHeldForPaymentMock(o: Order, store: Store, nowMs = Date.now()): boolean {
+  if (o.status !== "BOOKED" || !o.reserved_until) return false;
+  const expMs = Date.parse(o.reserved_until);
+  if (Number.isNaN(expMs) || expMs >= nowMs) return false;
+  return countablePaymentsMock(o, store).length > 0;
+}
+
 function actions(me: Me, o: Order): string[] {
   const out: string[] = [];
   // Lô bổ sung A #15: đơn Tự huỷ là đơn đã chết, không còn thao tác nào (kể cả xác nhận tiền).
   if (o.status === "AUTO_CANCELLED") return out;
   if (o.status === "BOOKED" && has(me, PERM_CONFIRM)) out.push("confirm_payment");
+  // OS-2 (02b §4.4): đơn BOOKED có tiền về + cả sales.cancel_paid_order và sales.create_refund → cancel_underpaid.
+  if (o.status === "BOOKED" && countablePaymentsMock(o, load()).length > 0 && has(me, PERM_CANCEL) && has(me, PERM_REFUND)) {
+    out.push("cancel_underpaid");
+  }
   if ((o.status === "PAID" || o.status === "PROCESSING") && o.invoice && cancellableDeliveryStatus(o.delivery) && has(me, PERM_CANCEL))
     out.push("cancel");
   if (o.invoice && refundableOfOrderMock(o) > 0 && has(me, PERM_REFUND)) out.push("create_refund");
@@ -743,7 +774,9 @@ function actions(me: Me, o: Order): string[] {
 /** Nhãn cố định theo mã như BE `reasons.py` (không bao giờ chữ tự do). */
 const REASON_LABEL: Record<string, string> = {
   AUTO_CANCELLED: "Hết giờ giữ chỗ",
+  CUSTOMER_NO_TOP_UP: "Khách không chuyển bù",
   CUSTOMER_CHANGED_MIND: "Khách đổi ý",
+  UNREACHABLE: "Không liên lạc được khách",
   DAMAGED_WHEN_PACKING: "Hàng hư lúc soạn hàng",
   GIVE_UP_AFTER_FAILED: "Giao thất bại, không giao lại",
   OTHER: "Lý do khác",
@@ -768,6 +801,7 @@ function customerIdOf(o: Order): number {
 function listItem(me: Me, o: Order): OrderListItem {
   const reason = hiddenReason(me, o);
   const hidden = reason !== null;
+  const store = load();
   return {
     id: o.id,
     code: o.code,
@@ -779,6 +813,7 @@ function listItem(me: Me, o: Order): OrderListItem {
     total_amount: money(orderTotal(o)),
     created_at: o.created_at,
     reserved_until: o.reserved_until,
+    held_for_payment: isHeldForPaymentMock(o, store),
     delivery_status: o.delivery ? o.delivery.status : null,
     // Giả định 5 của BE L7 + S12: chỉ tính khoản lệch CÒN MỞ (khoản đã xử lý không còn cần chú ý).
     needs_attention: o.delivery?.status === "FAILED" || o.payments.some((p) => p.resolution_status === "OPEN"),
@@ -798,6 +833,9 @@ function detail(me: Me, o: Order): OrderDetail {
       allocations.push(a);
     }),
   );
+  const store = load();
+  const paymentRefunds = store.txnRefunds.filter((tr) => o.payments.some((p) => p.id === tr.txnId));
+  const mergedRefunds = [...o.refunds, ...paymentRefunds];
   return {
     id: o.id,
     code: o.code,
@@ -806,6 +844,7 @@ function detail(me: Me, o: Order): OrderDetail {
     total_amount: money(orderTotal(o)),
     created_at: o.created_at,
     reserved_until: o.reserved_until,
+    held_for_payment: isHeldForPaymentMock(o, store),
     customer: hiddenReason(me, o) ? { name: null, phone: null, address: null } : { ...o.customer },
     customer_hidden_reason: hiddenReason(me, o),
     cancel_note: hiddenReason(me, o) ? "" : o.cancelNote ?? "",
@@ -843,10 +882,10 @@ function detail(me: Me, o: Order): OrderDetail {
       : null,
     // Chỉ lộ field công khai (contract S10) — reason/request_id/created_by/created_at/confirmed_at/failure_reason
     // là bookkeeping nội bộ cho S16, không nằm trong OrderRefund.
-    refunds: o.refunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status, status_label: REFUND_LABEL[r.status], bank_txn_ref: r.bank_txn_ref })),
+    refunds: mergedRefunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status, status_label: REFUND_LABEL[r.status], bank_txn_ref: r.bank_txn_ref ?? "" })),
     refund_summary: {
-      refunded_amount: money(o.refunds.filter((r) => r.status === "REFUNDED").reduce((s, r) => s + Number(r.amount), 0)),
-      pending_amount: money(o.refunds.filter((r) => r.status === "PENDING").reduce((s, r) => s + Number(r.amount), 0)),
+      refunded_amount: money(mergedRefunds.filter((r) => r.status === "REFUNDED").reduce((s, r) => s + Number(r.amount), 0)),
+      pending_amount: money(mergedRefunds.filter((r) => r.status === "PENDING").reduce((s, r) => s + Number(r.amount), 0)),
     },
     timeline: timelineOf(o),
     available_actions: actions(me, o),
@@ -1088,6 +1127,108 @@ function cancel(o: Order, body: unknown): MockResponse {
 }
 
 
+const UNDERPAID_CANCEL_REASON_LABEL: Record<string, string> = {
+  CUSTOMER_NO_TOP_UP: "Khách không chuyển bù",
+  CUSTOMER_CHANGED_MIND: "Khách đổi ý",
+  UNREACHABLE: "Không liên lạc được khách",
+  OTHER: "Lý do khác",
+};
+
+/**
+ * OS-2 (02b §4.4) — Huỷ đơn chuyển thiếu đang giữ chỗ, nhả hàng giữ và lập phiếu hoàn phần đã trả.
+ */
+function cancelUnderpaid(me: Me, o: Order, body: unknown): MockResponse {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const reasonCode = typeof b.reason_code === "string" ? b.reason_code.trim() : "";
+  const cancelNote = typeof b.cancel_note === "string" ? b.cancel_note.trim() : "";
+  const requestId = typeof b.request_id === "string" ? b.request_id.trim() : "";
+
+  if (requestId && !UUID_RE.test(requestId)) return beError("HT_REQUEST_ID_INVALID");
+  if (cancelNote.length > 200) return { status: 400, body: { code: "BR-GH-19", detail: "Ghi chú không quá 200 ký tự." } };
+  if (/\d{9,}/.test(cancelNote.replace(/[\s.\-_/]/g, ""))) {
+    return { status: 400, body: { code: "BR-GH-19", detail: "Không ghi số điện thoại hay số tài khoản vào ghi chú." } };
+  }
+  if (!(reasonCode in UNDERPAID_CANCEL_REASON_LABEL)) {
+    return { status: 400, body: { code: "UNDERPAID_CANCEL_REASON_INVALID", detail: "Chọn một lý do huỷ hợp lệ." } };
+  }
+
+  const store = load();
+  // Chống bấm đúp theo `request_id`: gửi lại cùng mã trên cùng đơn → trả kết quả cũ, không sinh phiếu thứ hai.
+  if (requestId) {
+    const prefix = `${requestId}:`;
+    const dupRefunds = store.txnRefunds.filter(
+      (r) => (r.request_id === requestId || r.request_id.startsWith(prefix)) && o.payments.some((p) => p.id === r.txnId),
+    );
+    if (dupRefunds.length > 0) {
+      return {
+        status: 200,
+        body: {
+          order: { id: o.id, code: o.code, status: o.status },
+          refunds: dupRefunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status })),
+        },
+      };
+    }
+  }
+
+  const countable = countablePaymentsMock(o, store);
+  if (o.status !== "BOOKED" || countable.length === 0) {
+    return {
+      status: 400,
+      body: { code: "UNDERPAID_CANCEL_NOT_ALLOWED", detail: "Chỉ huỷ theo luồng này với đơn đang giữ chỗ đã nhận một phần tiền." },
+    };
+  }
+
+  const openPayments = countable.filter((p) => p.resolution_status === "OPEN" && refundableOf(store, p) > 0);
+  const flagged = openPayments.find((p) => p.duplicate_warning);
+  if (flagged) {
+    // 02b §4.4 bước 4: khoản có nhãn nghi trùng → 409 PAYMENT_DUPLICATE_WARNING, rollback cả lần huỷ.
+    return {
+      status: 409,
+      body: { code: "PAYMENT_DUPLICATE_WARNING", detail: flagged.duplicate_warning },
+    };
+  }
+
+  const reasonLabel = UNDERPAID_CANCEL_REASON_LABEL[reasonCode];
+  const nowIso = isoVN(Date.now());
+  const createdRefunds: MockRefund[] = openPayments.map((p, index) => {
+    const amount = money(refundableOf(store, p));
+    const derivedReqId = requestId ? (openPayments.length === 1 && index === 0 ? requestId : `${requestId}:${p.id}`) : `underpaid-cancel-${o.id}-${p.id}`;
+    const r: MockRefund = {
+      id: ++store.seq + 100,
+      txnId: p.id,
+      amount,
+      status: "PENDING",
+      bank_txn_ref: "",
+      reason: reasonLabel,
+      request_id: derivedReqId,
+      created_by: me.id,
+      confirmed_by: null,
+      created_at: nowIso,
+      confirmed_at: null,
+      failure_reason: "",
+    };
+    store.txnRefunds.push(r);
+    return r;
+  });
+
+  o.status = "CANCELLED";
+  o.cancelReasonCode = reasonCode;
+  o.cancelReasonLabel = reasonLabel;
+  o.cancelNote = cancelNote;
+  o.cancelledAt = nowIso;
+  o.needs_attention = false;
+  save(store);
+  publishOrderCancelled(o.id);
+
+  return {
+    status: 200,
+    body: {
+      order: { id: o.id, code: o.code, status: "CANCELLED" },
+      refunds: createdRefunds.map((r) => ({ id: r.id, amount: r.amount, status: r.status })),
+    },
+  };
+}
+
 // E2E: window.__caveMock.conflictNext() — thao tác POST kế tiếp (đơn / khoản tiền / phiếu hoàn tiền) trả 409 STALE_STATE như khi
 // người khác vừa xử lý xong (ED-11/ED-12: banner xung đột, không xử lý lần hai). Chỉ một lần.
 let conflictOnce = false;
@@ -1110,6 +1251,10 @@ export function mockOrdersApi(req: MockRequest): MockResponse {
   if (action === "confirm-payment" && req.method === "POST" && !has(me, PERM_CONFIRM)) return beError("DRF_FORBIDDEN");
   // S14: thiếu sales.cancel_paid_order → 403 TRƯỚC khi tra đơn, cùng cách với confirm-payment.
   if (action === "cancel" && req.method === "POST" && !has(me, PERM_CANCEL)) return beError("DRF_FORBIDDEN");
+  // OS-2 (02b §4.4): cancel-underpaid đòi cả sales.cancel_paid_order và sales.create_refund (Chủ, Quản lý).
+  if (action === "cancel-underpaid" && req.method === "POST" && (!has(me, PERM_CANCEL) || !has(me, PERM_REFUND))) {
+    return beError("DRF_FORBIDDEN");
+  }
   if (req.path.split("?")[0] === "/api/sales/orders/search/") {
     if (req.method !== "POST") return beError("METHOD_NOT_ALLOWED", { method: req.method });
     if (mode() === "fail") return { status: 500, body: null };
@@ -1138,6 +1283,10 @@ export function mockOrdersApi(req: MockRequest): MockResponse {
   if (action === "cancel") {
     if (req.method !== "POST") return beError("METHOD_NOT_ALLOWED", { method: req.method });
     return cancel(o, req.body);
+  }
+  if (action === "cancel-underpaid") {
+    if (req.method !== "POST") return beError("METHOD_NOT_ALLOWED", { method: req.method });
+    return cancelUnderpaid(me, o, req.body);
   }
   return beError("NOT_FOUND");
 }
@@ -1237,6 +1386,9 @@ function queueItem(me: Me, store: Store, p: Pay, o: Order | null): PaymentQueueI
           status_label: ORDER_LABEL[o.status],
           total_amount: money(orderTotal(o)),
           paid_total: money(paidOf(o, store)),
+          missing: money(Math.max(0, orderTotal(o) - paidOf(o, store))),
+          reserved_until: o.reserved_until,
+          held_for_payment: isHeldForPaymentMock(o, store),
         }
       : null,
     resolution_status: p.resolution_status || "OPEN",
@@ -1937,7 +2089,99 @@ if (process.env.NEXT_PUBLIC_USE_MOCK === "1" && typeof window !== "undefined") {
       const me = { id: u.id, username: u.username, display_name: u.username, groups: u.groups, permissions: mockPermsOf(u) } as unknown as Me;
       return confirm(me, o, body);
     },
+    /** OS-2 (E2E): lùi mốc `reserved_until` của đơn thiếu tiền để đơn thành đơn giữ chờ tiền quá giờ (`held_for_payment = true`). */
+    ageUnderpaidOrder: (id = 106, overdueMinutes = 135) => {
+      const store = load();
+      const o = store.orders.find((x) => x.id === id);
+      if (!o) return null;
+      o.reserved_until = isoVN(Date.now() - overdueMinutes * 60_000);
+      save(store);
+      return { id: o.id, code: o.code, reserved_until: o.reserved_until, held_for_payment: isHeldForPaymentMock(o, store) };
+    },
+    /** OS-2 (E2E): gọi thẳng luật cancel-underpaid theo vai để kiểm 403/400/409/idempotent. */
+    cancelUnderpaidJson: (username: string, id: number, body: unknown) => {
+      const u = mockUsers().find((x) => x.username === username);
+      const o = load().orders.find((x) => x.id === id);
+      if (!u || !o) return null;
+      const perms = mockPermsOf(u);
+      if (!perms.includes(PERM_CANCEL) || !perms.includes(PERM_REFUND)) return { status: 403 };
+      const me = { id: u.id, username: u.username, display_name: u.display_name || u.username, groups: u.groups, permissions: perms } as unknown as Me;
+      return cancelUnderpaid(me, o, body);
+    },
   };
+}
+
+const MOCK_UNDERPAID_HOLD_ALERT_HOURS = 24;
+
+/**
+ * OS-2 (02b §4.5 + chốt bổ sung contract với Lô 1 BE): khối `underpaid_held` của `/api/dashboard/attention/`.
+ * Tối đa 10 dòng, cũ nhất trước (`reserved_until` tăng dần); mỗi item có `urgent: boolean` (máy chủ tính khi quá 24 giờ);
+ * khối có `alert_hours: 24`. Không có tên, SĐT, địa chỉ khách hay giá vốn.
+ */
+export function mockUnderpaidHeldAttention(nowMs = Date.now()): {
+  count: number;
+  alert_hours: number;
+  items: {
+    order_id: number;
+    order_code: string;
+    total_amount: string;
+    paid_total: string;
+    missing: string;
+    hold_expired_at: string;
+    urgent: boolean;
+  }[];
+} {
+  if (mode() === "empty") return { count: 0, alert_hours: MOCK_UNDERPAID_HOLD_ALERT_HOURS, items: [] };
+  const store = load();
+  const held = store.orders
+    .filter((o) => isHeldForPaymentMock(o, store, nowMs))
+    .sort((a, b) => Date.parse(a.reserved_until || "") - Date.parse(b.reserved_until || "") || a.id - b.id);
+  return {
+    count: held.length,
+    alert_hours: MOCK_UNDERPAID_HOLD_ALERT_HOURS,
+    items: held.slice(0, 10).map((o) => {
+      const total = orderTotal(o);
+      const paid = paidOf(o, store);
+      const expMs = Date.parse(o.reserved_until!);
+      return {
+        order_id: o.id,
+        order_code: o.code,
+        total_amount: money(total),
+        paid_total: money(paid),
+        missing: money(Math.max(0, total - paid)),
+        hold_expired_at: o.reserved_until!,
+        urgent: !Number.isNaN(expMs) && nowMs - expMs >= MOCK_UNDERPAID_HOLD_ALERT_HOURS * 3_600_000,
+      };
+    }),
+  };
+}
+
+/** OS-2: các đơn thiếu tiền quá giờ hiện có trong kho đơn mock, dùng để phản chiếu lên bảng "Đơn hàng gần đây" ở Tổng quan mock. */
+export function mockUnderpaidHeldRecentOrders(nowMs = Date.now()): {
+  id: number;
+  code: string;
+  amount: number;
+  status: OrderStatus;
+  status_label: string;
+  expires_at: string | null;
+  held_for_payment: boolean;
+  reason: { code: string; label: string } | null;
+}[] {
+  if (mode() === "empty") return [];
+  const store = load();
+  return store.orders
+    .filter((o) => isHeldForPaymentMock(o, store, nowMs))
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id))
+    .map((o) => ({
+      id: o.id,
+      code: o.code,
+      amount: orderTotal(o),
+      status: o.status,
+      status_label: ORDER_LABEL[o.status],
+      expires_at: o.reserved_until,
+      held_for_payment: true,
+      reason: reasonOf(o),
+    }));
 }
 
 /**
@@ -1947,7 +2191,7 @@ if (process.env.NEXT_PUBLIC_USE_MOCK === "1" && typeof window !== "undefined") {
  */
 export function mockOrdersOverviewSlice(): {
   pending: number;
-  recent: { id: number; code: string; amount: number; status: OrderStatus; status_label: string; expires_at: string | null; reason: { code: string; label: string } | null }[];
+  recent: { id: number; code: string; amount: number; status: OrderStatus; status_label: string; expires_at: string | null; held_for_payment: boolean; reason: { code: string; label: string } | null }[];
 } | null {
   if (mode() === "empty") return null;
   const store = load();
@@ -1962,6 +2206,7 @@ export function mockOrdersOverviewSlice(): {
       status: o.status,
       status_label: ORDER_LABEL[o.status],
       expires_at: o.status === "BOOKED" ? o.reserved_until : null,
+      held_for_payment: isHeldForPaymentMock(o, store),
       reason: reasonOf(o),
     })),
   };

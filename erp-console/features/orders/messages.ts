@@ -62,6 +62,7 @@ export const ORDERS_MSG = {
   fieldPlacedAt: "Đặt lúc",
   fieldHoldLeft: "Còn giữ chỗ",
   fieldHoldUntil: "Tự huỷ lúc",
+  heldForPaymentHoldText: "Quá giờ, đang chờ xử lý tiền thiếu",
   fieldInvoice: "Hoá đơn",
   fieldDelivery: "Phiếu giao",
   fieldDeliveryStatus: "Trạng thái giao hàng",
@@ -149,6 +150,23 @@ export const ORDERS_MSG = {
   cancelSuggestRefund: (amount: string) => `Lập phiếu hoàn tiền ${vnd(amount)}`,
   cancelSuggestText: (amount: string) => `Đơn đã thanh toán. Lập phiếu hoàn tiền ${vnd(amount)} để trả tiền cho khách.`,
 
+  // ---- OS-2: Huỷ đơn thiếu tiền và hoàn phần đã trả (02b §4.4, §6.3) ----
+  cancelUnderpaidMenu: "Huỷ và hoàn phần đã trả",
+  cancelUnderpaidTitle: "Huỷ và hoàn phần đã trả",
+  cancelUnderpaidReasonLabel: "Lý do huỷ",
+  cancelUnderpaidReasonPlaceholder: "Chọn một lý do",
+  cancelUnderpaidReasonMissing: "Chọn một lý do huỷ.",
+  cancelUnderpaidNoteLabel: "Ghi chú",
+  cancelUnderpaidAlert: (paidTotal: string) =>
+    `Hàng giữ cho đơn sẽ được nhả. Hệ thống lập phiếu hoàn tiền ${vnd(paidTotal)} chờ anh/chị chuyển trả.`,
+  cancelUnderpaidDuplicateAlert:
+    "Khoản tiền của đơn đang nghi trùng. Vui lòng đối chiếu sao kê ở Hàng chờ thanh toán trước khi huỷ đơn.",
+  cancelUnderpaidSubmit: "Huỷ và lập phiếu hoàn tiền",
+  cancelUnderpaidBusy: "Đang huỷ đơn…",
+  cancelUnderpaidResult: (code: string, refundTotal: string) =>
+    `Đã huỷ đơn ${code} và lập phiếu hoàn tiền ${vnd(refundTotal)}.`,
+  rowPaidTotal: "Đã nhận",
+
   // ---- F2c: Lập phiếu hoàn tiền ----
   refundTitle: "Lập phiếu hoàn tiền",
   rowSourcePayment: "Khoản tiền",
@@ -190,6 +208,8 @@ export const ORDERS_MSG = {
   colOrder: "Đơn",
   colResolution: "Tình trạng xử lý",
   noOrder: "Chưa gắn đơn",
+  queueOrderHeldChip: "Đơn quá giờ, đang giữ",
+  queueOrderMissing: (missing: string) => `Thiếu ${vnd(missing)}`,
 
   // ---- Chi tiết khoản tiền ----
   backToQueue: "Hàng chờ thanh toán",

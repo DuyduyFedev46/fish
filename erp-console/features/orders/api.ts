@@ -10,6 +10,8 @@ import type { OrderDetailView } from "./orderDetailModel";
 import type {
   CancelOrderInput,
   CancelOrderResult,
+  CancelUnderpaidInput,
+  CancelUnderpaidResult,
   ConfirmPaymentInput,
   ConfirmPaymentResult,
   ConfirmRefundInput,
@@ -96,6 +98,15 @@ export function confirmPayment(id: number, input: ConfirmPaymentInput): Promise<
 /** POST /api/sales/orders/{id}/cancel/ (S14) — nút chỉ hiện khi `available_actions` có "cancel". */
 export function cancelOrder(id: number, input: CancelOrderInput): Promise<CancelOrderResult> {
   return apiFetch<CancelOrderResult>(`${BASE}${id}/cancel/`, {
+    method: "POST",
+    body: input,
+    mock: process.env.NEXT_PUBLIC_USE_MOCK === "1" ? mockOrdersApi : undefined,
+  });
+}
+
+/** POST /api/sales/orders/{id}/cancel-underpaid/ (OS-2, 02b §4.4) — chỉ hiện khi `available_actions` có "cancel_underpaid". */
+export function cancelUnderpaidOrder(id: number, input: CancelUnderpaidInput): Promise<CancelUnderpaidResult> {
+  return apiFetch<CancelUnderpaidResult>(`${BASE}${id}/cancel-underpaid/`, {
     method: "POST",
     body: input,
     mock: process.env.NEXT_PUBLIC_USE_MOCK === "1" ? mockOrdersApi : undefined,
