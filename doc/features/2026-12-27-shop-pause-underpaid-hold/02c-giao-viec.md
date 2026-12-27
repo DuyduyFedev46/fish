@@ -14,13 +14,13 @@ flowchart TD
   G --> H{"Duy duyệt lên thật?"}
 ```
 
-> Tech Lead · 2026-12-27 · Trạng thái: **CHỜ DUYỆT** (đi cùng `02b-tech-design.md`)
+> Tech Lead · 2026-12-27 · Trạng thái: **ĐÃ DUYỆT** 27/12/2026 (Duy: ok, mọi câu theo mặc định) (đi cùng `02b-tech-design.md`)
 > Story: OS-1, OS-2 · Contract: `02b-tech-design.md` §1–§6 (dev đọc nguyên văn). Nhánh: worktree riêng từng lô, tách từ `origin/main`.
 
 ## Điều kiện đầu vào
 
 - `02-stories.md` ĐÃ DUYỆT 27/12 · `02b-tech-design.md` Duy duyệt, Q1 (🔴) đã có câu trả lời hoặc Duy chọn mặc định.
-- Điều phối áp câu chữ BR-BH-03, BR-BH-28, BR-BH-36 và bảng §1.5 (02b §5) vào `doc/business-process-spec.md` **trước** khi
+- Điều phối áp câu chữ BR-BH-03, BR-BH-28, BR-BH-37 và bảng §1.5 (02b §5) vào `doc/business-process-spec.md` **trước** khi
   giao Lô 1 (dev không sửa file này).
 - Lô 1 có migration (2 file) → không chạy song song với hồ sơ khác cũng thêm migration `sales`.
 - Lô 2 và Lô 3 mock theo contract 02b, không chờ Lô 1. Gộp `main` theo thứ tự: Lô 1 → Lô 2 → Lô 3.

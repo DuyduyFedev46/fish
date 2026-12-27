@@ -15,7 +15,7 @@ flowchart TD
   K -- "khách không bù" --> M["Huỷ đơn, nhả hàng, lập phiếu hoàn"]
 ```
 
-> Tech Lead · 2026-12-27 · Trạng thái: **CHỜ DUYỆT** · Story: OS-1, OS-2 (`02-stories.md`, ĐÃ DUYỆT 27/12)
+> Tech Lead · 2026-12-27 · Trạng thái: **ĐÃ DUYỆT** 27/12/2026 (Duy: ok, mọi câu theo mặc định) · Story: OS-1, OS-2 (`02-stories.md`, ĐÃ DUYỆT 27/12)
 > Quyết định: `doc/decisions.md` mục "2026-12-27 — Tạm ngưng nhận đơn trước mở bán, giữ đơn chuyển thiếu chờ Lộc".
 
 Mọi khẳng định về code hiện tại có ghi `file:line` (đọc ở commit `7c3773c`).
@@ -61,7 +61,7 @@ File mới `backend/apps/sales/models/shop_ordering.py`, re-export ở `backend/
 
 ```python
 class ShopOrderingStatus(models.Model):
-    """Trạng thái nhận đơn Shop (OS-1, BR-BH-36). Chỉ một dòng pk=1. Lịch sử ở AuditLog."""
+    """Trạng thái nhận đơn Shop (OS-1, BR-BH-37). Chỉ một dòng pk=1. Lịch sử ở AuditLog."""
 
     class Reason(models.TextChoices):
         PAYMENT_ISSUE = "PAYMENT_ISSUE", "Thanh toán đang trục trặc"
@@ -403,9 +403,9 @@ FE Shop `orderState.ts`: `case "payment_short"` → màn `payment_short`, không
 **BR-BH-28 (thêm vế cuối):** "… tự huỷ khi hết thời gian giữ chỗ (BR-BH-03)**, hoặc Chủ/Quản lý huỷ đơn đã chuyển thiếu
 (BR-BH-03 sửa 27/12)**."
 
-**BR-BH-36 (mới):**
+**BR-BH-37 (mới):**
 
-> | BR-BH-36 | **(D) 2026-12-27** — **Tạm ngưng nhận đơn Shop.** Chủ và Quản lý bật/tắt trong ERP, chọn lý do từ danh sách cố định (không chữ tự do). Khi tạm ngưng: khách vẫn xem hàng, giỏ giữ nguyên, không tạo được đơn mới; Shop hiện câu tạm ngưng kèm hotline lấy từ cấu hình cửa hàng. Đơn đã có trước đó vẫn thanh toán, gọi xác nhận, giao như thường. Bật/tắt ghi AuditLog (ai, lúc nào, lý do). Mở lại có hiệu lực ngay, không chờ bộ nhớ đệm. API công khai trả cờ tạm ngưng và mốc bắt đầu, không trả người bấm. Shop phân biệt "tạm ngưng" với "hệ thống lỗi". *(mới, (D) 2026-12-27, xem decisions.md)* |
+> | BR-BH-37 | **(D) 2026-12-27** — **Tạm ngưng nhận đơn Shop.** Chủ và Quản lý bật/tắt trong ERP, chọn lý do từ danh sách cố định (không chữ tự do). Khi tạm ngưng: khách vẫn xem hàng, giỏ giữ nguyên, không tạo được đơn mới; Shop hiện câu tạm ngưng kèm hotline lấy từ cấu hình cửa hàng. Đơn đã có trước đó vẫn thanh toán, gọi xác nhận, giao như thường. Bật/tắt ghi AuditLog (ai, lúc nào, lý do). Mở lại có hiệu lực ngay, không chờ bộ nhớ đệm. API công khai trả cờ tạm ngưng và mốc bắt đầu, không trả người bấm. Shop phân biệt "tạm ngưng" với "hệ thống lỗi". *(mới, (D) 2026-12-27, xem decisions.md)* |
 
 **Bảng §1.5 quyền Tầng 2:** thêm `pause_shop_ordering` — Chủ ✓, Quản lý ✓, các vai khác ✗.
 
