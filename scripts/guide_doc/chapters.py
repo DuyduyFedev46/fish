@@ -41,11 +41,36 @@ class ReferenceTable:
 
 
 @dataclass(frozen=True)
+class FaqFigure:
+    """Ảnh minh hoạ màn hình trong câu trả lời Câu hỏi thường gặp (đường dẫn tương đối trong ``img/``)."""
+
+    rel_image: str
+    alt: str
+    caption: str
+
+
+@dataclass(frozen=True)
 class FaqItem:
-    """Một câu hỏi thường gặp trong Phụ lục."""
+    """Một câu hỏi thường gặp trong Phụ lục (mục 7.3), chia theo nhóm chủ đề và ghi rõ nguồn đối chiếu (HD-3)."""
 
     question: str
     answer: str
+    group: str = ""
+    checklist: tuple[str, ...] = field(default_factory=tuple)
+    example: str = ""
+    source: str = ""
+    figures: tuple[FaqFigure, ...] = field(default_factory=tuple)
+
+
+FAQ_GROUPS: tuple[str, ...] = (
+    "Mặt hàng và hiện trên web",
+    "Giá, khuyến mãi, Hot deal, mã giảm giá",
+    "Đơn và thanh toán",
+    "Gọi xác nhận và giao hàng",
+    "Kho, lô, kiểm kê, hàng hoàn",
+    "Nhân sự, đăng nhập, phân quyền",
+    "Cài app và tài liệu",
+)
 
 
 @dataclass(frozen=True)
@@ -737,37 +762,384 @@ CHAPTERS: tuple[ChapterSpec, ...] = (
             ),
         ),
         faqs=(
+            # -----------------------------------------------------------------
+            # Nhóm 1: Mặt hàng và hiện trên web
+            # -----------------------------------------------------------------
             FaqItem(
-                question="1. Khách đã chuyển khoản nhưng quên ghi mã đơn hoặc chuyển sau khi hết 30 phút giữ chỗ thì xử lý thế nào?",
-                answer="Khoản tiền đó sẽ tự động nằm ở thẻ Hàng chờ thanh toán (trong mục Đơn & tiền). Chủ vựa đối chiếu sao kê ngân hàng: nếu đơn vẫn đang giữ chỗ thì bấm Gắn vào đơn; nếu đơn cũ đã tự huỷ hết giờ giữ chỗ thì không khôi phục đơn cũ (vì hàng có thể đã bán cho khách khác) mà liên hệ khách đặt đơn mới hoặc lập Phiếu hoàn tiền trả lại khách (BR-TT-04, BR-TT-05).",
+                group="Mặt hàng và hiện trên web",
+                question="1. Vì sao món hoặc nhóm hàng không hiện trên web?",
+                answer=(
+                    "Cửa hàng trực tuyến (Shop) chỉ tải lên những mặt hàng và nhóm hàng thoả đủ điều kiện hiển thị của "
+                    "bộ lọc danh mục công khai. Khi vừa thêm nhóm hoặc thêm món mới mà mở web chưa thấy, anh chị rà lần lượt "
+                    "4 điều kiện và cách sửa tương ứng dưới đây:"
+                ),
+                checklist=(
+                    "Món phải bật Đang kinh doanh: bộ lọc danh mục Shop chỉ lấy các mặt hàng đang bật kinh doanh. Cách kiểm và sửa trong ERP: mở Danh mục & giá → thẻ Mặt hàng → đổi bộ lọc Trạng thái sang Mọi trạng thái (hoặc Đang ẩn) để tìm món. Nếu đang tạo món mới, bật công tắc Đang kinh doanh trước khi bấm Lưu mặt hàng; nếu món đã có nhưng đang gắn nhãn Đang ẩn, Chủ vựa bấm tên món mở trang chi tiết → bấm nút … ở góc phải trên → chọn Hiện lại trên Shop (dòng Bán trên Shop sẽ chuyển thành Đang hiện).",
+                    "Món phải có giá bán đã tới ngày áp dụng hôm nay HOẶC để trạng thái Sắp có: biểu mẫu Thêm mặt hàng chưa có ô nhập giá bán nên món mới ở trạng thái mặc định Đang bán sẽ chưa hiện cho tới khi được đặt giá; đồng thời hộp Đặt giá mới mặc định gán ô Áp dụng từ là ngày mai nên nếu giữ nguyên thì sang ngày mai món mới lên web. Cách sửa trong ERP: mở trang chi tiết món → bấm Đặt giá mới → nhập Giá bán và chỉnh ô Áp dụng từ về ngày hôm nay rồi bấm Lưu giá mới (kiểm tra thêm ô Áp dụng đến của giá cũ chưa bị quá hạn). Trường hợp món chưa chốt giá hoặc chưa mở bán ngay, tại dòng Trạng thái bán bấm Đổi trạng thái bán → chọn Sắp có → bấm Lưu trạng thái bán.",
+                    "Nhóm hàng không có món nào hiện thì tự ẩn, nhóm cha hiện khi nhóm con có món: trên ERP không có nút bật/tắt nhóm riêng. Nhóm con cấp 2 (như Cá, Hải sản, Combo) chỉ hiện khi bản thân nhóm đó có ít nhất 1 món thoả hai điều kiện trên; nhóm cha cấp 1 (như Tươi sống) tự động hiện khi chính nhóm cha hoặc bất kỳ nhóm con nào bên dưới có ít nhất 1 món hiện trên web. Cách sửa trong ERP: mở Danh mục & giá → thẻ Nhóm hàng kiểm tra cột Nhóm cha và Thứ tự, sau đó chuyển sang thẻ Mặt hàng lọc theo nhóm đó để thêm món vào nhóm hoặc đặt giá áp dụng từ hôm nay (hoặc chuyển sang Sắp có) cho ít nhất 1 món trong nhóm.",
+                    "Tồn kho và ảnh chụp không làm món biến mất khỏi web: dù món chưa nhập lô nào, lô vừa nhập còn ở trạng thái Nháp chưa mở bán, lô đã quá hạn hay tồn khả dụng còn dưới mức tối thiểu, món vẫn hiện trên web — hệ thống chỉ đổi nhãn mức tồn sang Hết hàng (đặt cuối danh sách kèm nút Liên hệ chúng tôi). Chưa tải ảnh cũng không làm ẩn món. Muốn món chuyển từ Hết hàng sang Còn hàng, vào Mua hàng lập phiếu nhập lô rồi sang Kho & lô bấm Mở bán lô.",
+                ),
+                example=(
+                    "Nhóm Ngâm tương mới tạo, các hũ ngâm tương tự làm chưa hoàn tất hồ sơ tự công bố an toàn thực phẩm nên chưa bán ngay được. "
+                    "Chủ vựa tạo món hũ trong nhóm Ngâm tương, bật Đang kinh doanh và đặt Trạng thái bán là Sắp có: món sẽ hiện ngay trên web với nhãn Sắp có "
+                    "(ẩn giá bán, ẩn nút thêm vào giỏ, chặn đặt đơn) và giữ cho nhóm Ngâm tương luôn hiển thị trên thanh danh mục Shop."
+                ),
+                figures=(
+                    FaqFigure(
+                        rel_image="img/ch1/1_4-step-08.png",
+                        alt="Màn hình chi tiết mặt hàng trên ERP với nhãn Đang kinh doanh, Bán trên Shop, Trạng thái bán, nút Đặt giá mới và nút thao tác khác",
+                        caption="Màn hình Danh mục & giá › Chi tiết mặt hàng trong ERP: kiểm tra chip Đang kinh doanh, dòng Bán trên Shop (Đang hiện), nút Đổi trạng thái bán (Đang bán / Sắp có), nút … góc phải trên (Hiện lại trên Shop) và nút Đặt giá mới.",
+                    ),
+                    FaqFigure(
+                        rel_image="img/ch1/1_4-step-09.png",
+                        alt="Hộp thoại Đặt giá mới trong ERP với ô Giá bán và ô Áp dụng từ mặc định ngày mai",
+                        caption="Hộp thoại Đặt giá mới trong ERP: ô Áp dụng từ mặc định là ngày mai để giữ ổn định giá trong ngày; muốn món hiện lên web ngay hôm nay thì đổi ô Áp dụng từ về ngày hôm nay rồi bấm Lưu giá mới.",
+                    ),
+                ),
+                source=(
+                    "BR-DM-02, BR-BH-23 (doc/business-process-spec.md); "
+                    "BR-DM-09 (hồ sơ doc/features/2026-09-26-anh-mat-hang/01-analysis.md:99,128); "
+                    "BR-DM-34, BR-DM-35 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:215-216 và 02-stories.md CR-2, CR-11); "
+                    "mã nguồn backend/apps/catalog/items/shop_api.py:120-206 (_build_group_tree, ShopCatalogView) và "
+                    "backend/apps/catalog/pricing/selling.py:32-37,86-148 (_list_rate_on, selling_prices)."
+                ),
             ),
             FaqItem(
-                question="2. Vì sao đặt giá khuyến mãi cho một món mà trên Shop chỉ hiện nhãn Hot deal chứ không gạch ngang giá cũ và không hiện % giảm?",
-                answer="Theo quy tắc pháp lý về minh bạch giá khuyến mãi (L4, BR-DM-38), Shop chỉ gạch giá cũ khi trong suốt 7 ngày liền ngay trước ngày bắt đầu khuyến mãi, mặt hàng đó bán ổn định ở đúng một mức giá niêm yết và không có đợt giảm giá nào khác. Nếu món vừa mới đổi giá niêm yết hoặc vừa chạy một kỳ giảm giá khác trong vòng 7 ngày trước đó, món vẫn vào mục Hot deal với giá giảm mới nhưng hệ thống tự ẩn giá gạch và % giảm.",
+                group="Mặt hàng và hiện trên web",
+                question="2. Vì sao trong kho vẫn còn 0,4 kg cá thu mà trên Shop khách lại thấy báo Hết hàng?",
+                answer=(
+                    "Mặt hàng thường bán lẻ theo ký trên Shop có mức đặt tối thiểu 0,5 kg theo bước 0,5 kg (còn combo hoặc hũ đặt theo số nguyên từ 1). "
+                    "Khi tổng tồn khả dụng của các lô đang bán nhỏ hơn mức đặt tối thiểu 0,5 kg (hoặc một thành phần của combo không đủ định mức để ghép trọn 1 bộ), "
+                    "Shop tự hiển thị Hết hàng để khách không gặp lỗi lúc thanh toán. Phần đuôi lô lẻ dưới 0,5 kg được xử lý bán ngoài cửa hàng trực tuyến hoặc điều chỉnh qua phiếu kiểm kê."
+                ),
+                source=(
+                    "BR-BH-22, BR-BH-23, BR-DM-06 (doc/business-process-spec.md); doc/decisions.md mục 2026-11-14; "
+                    "mã nguồn backend/apps/catalog/items/services.py (stock_level, sellable_qty)."
+                ),
             ),
             FaqItem(
-                question="3. Muốn kéo dài thêm vài ngày cho đợt Hot deal đang chạy mà không bị mất giá gạch thì làm cách nào?",
-                answer="Mở trang mặt hàng trong ERP, tại dòng kỳ khuyến mãi đang ở trạng thái Đang chạy, bấm nút Sửa và gia hạn ô Tới ngày (hoặc hạ thêm giá bán). Không bấm Kết thúc rồi tạo kỳ mới liền kề, vì tạo kỳ mới sẽ làm 7 ngày liền trước có giá giảm nên kỳ mới không đủ điều kiện hiện giá gạch (BR-DM-44).",
+                group="Mặt hàng và hiện trên web",
+                question="3. Vì sao khi lưu tên món, mô tả, quy cách hoặc câu mô tả nhóm hàng hệ thống báo lỗi chặn chữ công khai?",
+                answer=(
+                    "Mọi ô chữ hiển thị công khai trên Shop (tên mặt hàng, mô tả, ghi chú ngắn, quy cách, bảo quản, nguồn hàng và câu mô tả nhóm hàng) "
+                    "đều đi qua bộ lọc an toàn thông tin trước khi lưu. Hệ thống tự từ chối nếu phát hiện chuỗi số dài giống số điện thoại, con số giá tiền "
+                    "(giá bán phải đặt ở Bảng giá), mã lô, ngày nhập lô, số hiệu tàu cá hoặc nhà cung cấp, từ khoá giá vốn, hoặc các cụm từ quảng cáo cấm như "
+                    "'rẻ nhất', 'giá sốc nhất thị trường', 'giá gốc', 'xả kho', 'cận hạn'. Riêng món ở trạng thái Sắp có còn chặn thêm các từ cam kết công dụng hoặc an toàn "
+                    "('an toàn', 'sạch', 'đạt chuẩn', 'đã kiểm nghiệm', 'tốt cho sức khoẻ', 'chữa', 'bổ'). Anh chị xoá phần chữ vi phạm rồi bấm lưu lại."
+                ),
+                source=(
+                    "BR-DM-25 (doc/business-process-spec.md); Bất biến 1 & 9 (AGENTS.md); "
+                    "BR-DM-36 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:136,155,217 và 02-stories.md L9, CR-1-AC10, CR-11-AC8); "
+                    "mã nguồn backend/apps/catalog/items/public_text.py:28-83."
+                ),
             ),
             FaqItem(
-                question="4. Nhân viên kho vừa đếm xong phiếu kiểm kê, vì sao bấm Duyệt kiểm kê lại bị hệ thống từ chối?",
-                answer="Theo quy tắc kiểm soát chéo BR-KK-02, người nhập số đếm và người duyệt phiếu kiểm kê bắt buộc phải là hai tài khoản khác nhau. Nhân viên kho bấm Gửi duyệt rồi báo Quản lý hoặc Chủ vựa mở phiếu kiểm tra chênh lệch và bấm Duyệt phiếu.",
+                group="Mặt hàng và hiện trên web",
+                question="4. Nhập danh sách mặt hàng từ file Excel có làm thay đổi số ký tồn kho không, và nếu file có một dòng lỗi thì sao?",
+                answer=(
+                    "Tính năng Nhập từ Excel trong màn Danh mục & giá chỉ tạo món mới hoặc cập nhật thông tin mặt hàng và giá bán niêm yết theo cột Mã hàng, "
+                    "tuyệt đối không đụng tới số ký tồn kho hay danh sách lô hàng (món không có mặt trong file Excel vẫn được giữ nguyên). "
+                    "Hệ thống luôn đọc kiểm tra toàn bộ file và mở màn Xem trước thay đổi (gắn cờ cảnh báo khi giá chênh lệch lớn hoặc nghi gõ thừa số 0); "
+                    "nếu trong file có dù chỉ 1 dòng sai quy tắc, hệ thống báo rõ số dòng kèm hướng dẫn sửa và không ghi bất kỳ dòng nào để tránh lệch dữ liệu nửa chừng."
+                ),
+                source=(
+                    "BR-DM-27, BR-DM-29, BR-DM-31, BR-DM-32 (doc/business-process-spec.md); doc/decisions.md mục 2026-11-14; "
+                    "hồ sơ doc/features/2026-11-14-hang-ban-excel-dong-lanh/."
+                ),
+            ),
+            # -----------------------------------------------------------------
+            # Nhóm 2: Giá, khuyến mãi, Hot deal, mã giảm giá
+            # -----------------------------------------------------------------
+            FaqItem(
+                group="Giá, khuyến mãi, Hot deal, mã giảm giá",
+                question="5. Vì sao đặt giá khuyến mãi cho một món mà trên Shop chỉ hiện nhãn Hot deal chứ không gạch ngang giá cũ và không hiện % giảm?",
+                answer=(
+                    "Theo quy tắc pháp lý về minh bạch giá khuyến mãi, Shop chỉ gạch ngang giá cũ và tính % giảm (làm tròn xuống số nguyên) khi trong suốt 7 ngày liền "
+                    "ngay trước ngày bắt đầu kỳ khuyến mãi, mặt hàng đó bán ổn định ở đúng một mức giá niêm yết duy nhất và không có đợt giảm giá nào khác phủ vào khoảng 7 ngày đó. "
+                    "Nếu món vừa mới đổi giá niêm yết hoặc vừa chạy một kỳ giảm giá khác trong vòng 7 ngày trước đó, món vẫn vào mục Hot deal với giá giảm mới và hạn kết thúc "
+                    "nhưng hệ thống tự ẩn giá gạch và % giảm."
+                ),
+                source=(
+                    "BR-DM-38 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:219 và 02-stories.md L4, L5, CR-7-AC4, CR-7-AC5); "
+                    "mã nguồn backend/apps/catalog/pricing/selling.py:48-83 (_compare_at_for, _discount_percent_for) và "
+                    "tham số PROMOTION_COMPARE_AT_DAYS trong backend/config/settings.py:431."
+                ),
             ),
             FaqItem(
-                question="5. Khách gọi báo huỷ đơn khi nhân viên giao đang chở hàng trên đường (trạng thái Đang giao) thì thao tác theo thứ tự nào?",
-                answer="Hệ thống chặn huỷ trực tiếp đơn có phiếu đang trên xe để tránh thất lạc thùng hàng. Nhân viên giao bấm Báo giao thất bại (chọn lý do Khách từ chối nhận) trên màn Việc giao của tôi và mang thùng hàng về kho lạnh. Khi phiếu đã dừng giao, Quản lý hoặc Chủ thực hiện Huỷ đơn, lập Phiếu hoàn tiền và duyệt phiếu Hàng hoàn về kho (tái nhập lô gốc nếu còn đảm bảo lạnh hoặc huỷ bỏ ghi lỗ).",
+                group="Giá, khuyến mãi, Hot deal, mã giảm giá",
+                question="6. Muốn kéo dài thêm vài ngày cho đợt Hot deal đang chạy mà không bị mất giá gạch thì làm cách nào?",
+                answer=(
+                    "Mở trang chi tiết mặt hàng trong ERP, cuộn tới mục Giá khuyến mãi, tại dòng kỳ khuyến mãi đang ở trạng thái Đang chạy bấm nút Sửa và gia hạn ô Tới ngày "
+                    "(hoặc hạ thêm giá bán). Không bấm Kết thúc khuyến mãi rồi tạo kỳ mới liền kề, vì tạo kỳ mới sẽ làm khoảng 7 ngày liền trước có ngày bán theo giá giảm nên kỳ mới "
+                    "không đủ điều kiện hiện giá gạch. Lưu ý kỳ đang chạy chỉ sửa được theo hướng có lợi hơn cho khách; muốn nâng giá trở lại thì bấm Kết thúc khuyến mãi và chọn lý do."
+                ),
+                source=(
+                    "BR-DM-44 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:225 và 02-stories.md L7, CR-5-AC11, CR-5-AC12, CR-5-AC14); "
+                    "mã nguồn backend/apps/catalog/promotions/services.py:360-379,521-567."
+                ),
             ),
             FaqItem(
-                question="6. Vì sao trong kho vẫn còn 0,4 kg cá thu mà trên Shop khách lại thấy báo Hết hàng?",
-                answer="Mặt hàng bán lẻ theo ký có mức đặt tối thiểu 0,5 kg (BR-BH-22). Khi tổng tồn khả dụng của các lô đang bán nhỏ hơn mức đặt tối thiểu 0,5 kg, Shop tự hiển thị Hết hàng để khách không bị lỗi lúc thanh toán (BR-BH-23). Phần đuôi lô lẻ dưới 0,5 kg được xử lý bán trực tiếp ngoài quầy hoặc điều chỉnh qua kiểm kê.",
+                group="Giá, khuyến mãi, Hot deal, mã giảm giá",
+                question="7. Khách mua món đang giảm giá Hot deal có áp thêm mã giảm giá được không, và vì sao đôi khi mức giảm của mã bị cắt bớt?",
+                answer=(
+                    "Khách vẫn nhập được 1 mã giảm giá công khai trên đơn có món Hot deal. Tuy nhiên hệ thống áp hai lớp chặn để không bán lỗ ngoài ý muốn: "
+                    "(1) Mã giảm giá và chương trình ưu đãi tự động (thẻ Ưu đãi) không cộng dồn với nhau — hệ thống tự chọn một phương án có lợi hơn cho khách; "
+                    "(2) Tổng toàn bộ số tiền giảm của cả đơn (gồm phần giảm Hot deal trên món cộng phần giảm từ mã hoặc ưu đãi) không vượt quá 50% tổng tiền hàng tính theo giá niêm yết. "
+                    "Nếu vượt trần 50%, hệ thống giữ nguyên giá Hot deal và tự cắt phần vượt trên số tiền giảm của mã, đồng thời hiện câu giải thích rõ tại giỏ hàng."
+                ),
+                source=(
+                    "BR-DM-08, BR-DM-17, BR-DM-18, BR-DM-21 (doc/business-process-spec.md); "
+                    "BR-DM-40 (hồ sơ doc/features/2026-12-12-shop-category-rename/01-analysis.md:221 và 02-stories.md L6, CR-9); "
+                    "doc/decisions.md mục 2026-10-10 và 2026-12-20; "
+                    "mã nguồn backend/apps/sales/orders/discount_cap.py:19-28 và backend/config/settings.py:433."
+                ),
             ),
             FaqItem(
-                question="7. Nhân viên quên mật khẩu đăng nhập ERP hoặc nhân viên nghỉ việc thì xử lý ở đâu?",
-                answer="Trang đăng nhập không có tính năng tự lấy lại mật khẩu công khai để đảm bảo an toàn nội bộ. Khi quên mật khẩu, nhân viên báo Chủ vựa mở mục Nhân sự → chọn hồ sơ → Đặt lại mật khẩu tạm (lần đăng nhập kế tiếp nhân viên tự đổi mật khẩu mới). Khi nhân viên nghỉ việc, Chủ bấm Thao tác khác → Cho nghỉ để khoá tài khoản ngay mà vẫn giữ nguyên lịch sử chứng từ (BR-PQ-01).",
+                group="Giá, khuyến mãi, Hot deal, mã giảm giá",
+                question="8. Mã giảm giá đang chạy có xoá hoặc hạ mức giảm được không, và đơn tự huỷ hết giờ giữ chỗ có làm mất lượt mã không?",
+                answer=(
+                    "Mã giảm giá không bao giờ xoá được để giữ lịch sử chứng từ. Khi mã đã bắt đầu chạy, Chủ vựa (hoặc Quản lý được uỷ quyền) chỉ sửa được theo hướng có lợi hơn cho khách "
+                    "(tăng mức giảm, tăng tổng lượt dùng, kéo dài thời hạn); muốn dừng sớm hoặc đổi sang mức giảm thấp hơn thì vào màn Mã giảm giá bấm Tắt kèm lý do rồi tạo mã mới "
+                    "(đơn đang trong hạn giữ chỗ vẫn hưởng mức giảm đã chốt). Mỗi đơn áp mã sẽ tạm giữ 1 lượt lúc tạo đơn; nếu quá 30 phút khách không chuyển khoản khiến đơn tự huỷ hết giờ giữ chỗ, "
+                    "hệ thống tự động nhả lại lượt mã đó cho khách khác sử dụng."
+                ),
+                source=(
+                    "BR-PQ-10, BR-DM-17, BR-DM-20, BR-DM-22, BR-DM-23 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-10."
+                ),
+            ),
+            # -----------------------------------------------------------------
+            # Nhóm 3: Đơn và thanh toán
+            # -----------------------------------------------------------------
+            FaqItem(
+                group="Đơn và thanh toán",
+                question="9. Khách đã chuyển khoản nhưng quên ghi mã đơn hoặc chuyển sau khi hết 30 phút giữ chỗ thì xử lý thế nào?",
+                answer=(
+                    "Khi tạo đơn, hệ thống khoá số ký trên lô hạn sớm và giữ đơn trong 30 phút chờ thanh toán; quá 30 phút chưa nhận đủ tiền khớp tự động thì đơn tự huỷ và nhả hàng về kho. "
+                    "Khoản chuyển khoản quên/sai mã đơn, chuyển thiếu, chuyển thừa hoặc tiền về muộn sau khi đơn đã tự huỷ sẽ tự động nằm ở thẻ Hàng chờ thanh toán (trong mục Đơn & tiền). "
+                    "Chỉ Chủ vựa đối chiếu sao kê ngân hàng để xử lý: nếu đơn vẫn đang giữ chỗ thì bấm Gắn vào đơn (hoặc xác nhận khi khách đã bù đủ); nếu đơn cũ đã tự huỷ hết giờ giữ chỗ thì "
+                    "không khôi phục đơn cũ (vì hàng có thể đã bán cho khách khác) mà liên hệ khách đặt đơn mới hoặc lập Phiếu hoàn tiền trả lại khách."
+                ),
+                source=(
+                    "BR-BH-04, BR-TT-04, BR-TT-05, BR-TT-07, BR-TT-18 (doc/business-process-spec.md); "
+                    "mã nguồn backend/config/settings.py:279 (SALES_ORDER_TTL_MINUTES) và "
+                    "backend/apps/sales/orders/services.py:576-577,686-712 (cancel_unpaid_expired)."
+                ),
             ),
             FaqItem(
-                question="8. Vì sao bấm Chốt lô lại báo chưa đủ điều kiện chốt?",
-                answer="Một lô chỉ chốt được khi thoả đồng thời 3 điều kiện (BR-LO-04): (1) tồn kho của lô đã bằng 0 (nếu lô quá hạn còn tồn phải xác nhận huỷ ghi lỗ hoặc trả nhà cung cấp hết số ký còn lại), (2) phiếu nhập của lô đã gắn Hoá đơn mua, và (3) không còn đơn hàng hay phiếu hàng hoàn nào đang mở tham chiếu tới lô đó.",
+                group="Đơn và thanh toán",
+                question="10. Khách quen gọi điện hoặc nhắn Zalo nhờ đặt giúp, nhân viên có tạo đơn tay trực tiếp trong ERP được không?",
+                answer=(
+                    "Trong ERP không có chức năng tạo tay Đơn hàng hay Hoá đơn bán cho bất kỳ tài khoản nào (kể cả Chủ vựa) nhằm ngăn ghi doanh thu khống và đảm bảo mọi đơn đều đi qua "
+                    "bước khoá lô tự động, ghi nhận đồng ý chính sách bảo mật và sinh mã VietQR chuẩn. Nhân viên hướng dẫn khách đặt nhanh trên Shop (hoặc thao tác trên trang Shop theo đúng thông tin "
+                    "khách đọc rồi gửi mã VietQR của đơn cho khách tự quét thanh toán). Lưu ý mỗi đơn trực tuyến có trần chống đơn ảo giữ cạn kho: tối đa 20 kg mỗi dòng món lẻ, 10 bộ mỗi dòng combo, "
+                    "tổng tiền tạm tính tối đa 10 triệu đồng và mỗi số điện thoại tối đa 2 đơn giữ chỗ đang mở cùng lúc."
+                ),
+                source=(
+                    "BR-PQ-11, BR-BH-22, BR-BH-31 (doc/business-process-spec.md); "
+                    "tham số SHOP_MAX_LINE_KG, SHOP_MAX_LINE_COMBO, SHOP_MAX_ORDER_VND, SHOP_MAX_OPEN_ORDERS_PER_PHONE trong backend/config/settings.py."
+                ),
+            ),
+            FaqItem(
+                group="Đơn và thanh toán",
+                question="11. Khách lỡ đóng màn hình mã QR khi chưa kịp chuyển khoản, hoặc thắc mắc vì sao trang tra cứu đơn không hiện tên và địa chỉ nhận hàng?",
+                answer=(
+                    "Theo nguyên tắc bảo vệ dữ liệu cá nhân, trang đơn hàng công khai trên Shop ẩn hoàn toàn họ tên, số điện thoại và địa chỉ người nhận để người lạ có thấy mã đơn cũng không lộ thông tin khách. "
+                    "Nếu đơn vẫn còn trong hạn 30 phút giữ chỗ mà khách lỡ tắt màn hình mã QR, khách không nên đặt đơn mới gây trùng giữ chỗ: hướng dẫn khách mở mục Tra cứu đơn trên Shop, "
+                    "nhập Mã đơn cùng Số điện thoại đặt hàng đầy đủ để mở lại trang đơn rồi bấm nút Thanh toán (hoặc Thanh toán lại) nhằm mở lại đúng mã VietQR của đơn đó."
+                ),
+                source=(
+                    "Bất biến 9 (AGENTS.md); BR-BH-25, BR-BH-26, BR-BH-27 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-10 và 2026-10-11; "
+                    "mã nguồn frontend/features/checkout/components/PaymentView.tsx:132."
+                ),
+            ),
+            FaqItem(
+                group="Đơn và thanh toán",
+                question="12. Khi huỷ đơn đã thu tiền hoặc giao thiếu món một phần, tiền có tự hoàn về tài khoản khách không và ai là người xác nhận hoàn?",
+                answer=(
+                    "Tiền khách quét VietQR chuyển thẳng vào tài khoản ngân hàng của vựa (cổng thanh toán chỉ báo biến động số dư, không giữ tiền hộ) nên hệ thống không tự động bắn tiền hoàn ra ngoài. "
+                    "Ngay khi huỷ đơn đã thanh toán, hệ thống tự hoàn số ký về đúng lô gốc và lập phiếu trừ doanh thu ngay lập tức. Về phần tiền, Quản lý hoặc Chủ vựa lập Phiếu hoàn tiền (hỗ trợ hoàn toàn phần "
+                    "hoặc hoàn một phần khi thiếu món, trạng thái Chờ hoàn); sau đó chỉ Chủ vựa trực tiếp chuyển khoản trả khách trên ứng dụng ngân hàng rồi vào mục Hoàn tiền chờ chuyển nhập mã giao dịch ngân hàng "
+                    "và bấm Xác nhận đã hoàn tiền."
+                ),
+                source=(
+                    "BR-HT-01, BR-HT-02, BR-HT-03, BR-HT-05, BR-HT-06, BR-HT-07, BR-HT-08, BR-HT-10 (doc/business-process-spec.md); doc/decisions.md mục 2026-09-10."
+                ),
+            ),
+            # -----------------------------------------------------------------
+            # Nhóm 4: Gọi xác nhận và giao hàng
+            # -----------------------------------------------------------------
+            FaqItem(
+                group="Gọi xác nhận và giao hàng",
+                question="13. Khách gọi báo huỷ đơn khi nhân viên giao đang chở hàng trên đường (trạng thái Đang giao) thì thao tác theo thứ tự nào?",
+                answer=(
+                    "Hệ thống chặn huỷ trực tiếp đơn có phiếu đang trên xe để tránh thất lạc thùng hàng. Nhân viên giao bấm Báo giao thất bại (chọn lý do Khách từ chối nhận) "
+                    "trên màn Việc giao của tôi và mang thùng hàng về kho lạnh. Khi phiếu đã dừng giao, Quản lý hoặc Chủ thực hiện Huỷ đơn có lý do chuẩn, lập Phiếu hoàn tiền "
+                    "và duyệt phiếu Hàng hoàn về kho (chọn Tái nhập vào lô nếu còn đảm bảo chuỗi lạnh hoặc Huỷ hàng, ghi lỗ)."
+                ),
+                source=(
+                    "BR-GH-24, BR-HT-05, BR-HV-01, BR-HV-02 (doc/business-process-spec.md); "
+                    "quy tắc chặn huỷ khi phiếu Đang giao (mã lỗi BR-GH-07) trong mã nguồn backend/apps/sales/orders/services.py:795-799."
+                ),
+            ),
+            FaqItem(
+                group="Gọi xác nhận và giao hàng",
+                question="14. Nhân viên gọi xác nhận mở đơn thấy báo đang có người khác xử lý, hoặc gọi 3 lần khách không nghe máy / khách xin đổi món thì làm sao?",
+                answer=(
+                    "Mỗi khi một nhân viên mở đơn từ hàng chờ Gọi xác nhận, hệ thống tự giữ tạm đơn đó trong 5 phút để hai người không bấm gọi trùng cùng một khách. "
+                    "Nếu gọi chưa bắt máy, nhân viên chọn Không nghe máy để hẹn gọi lại (cách nhau ít nhất 10 phút). Khi đã gọi đủ 3 lần không liên lạc được, hoặc khách báo sai số, "
+                    "muốn huỷ đơn hay muốn đổi món/đổi số lượng (đơn đã chốt lô và thu tiền không sửa dòng hàng trực tiếp mà xử lý theo hướng huỷ đơn cũ + hoàn tiền + đặt đơn mới), "
+                    "việc gọi tự chuyển sang thẻ Cần quyết định để Quản lý hoặc Chủ vựa chọn Giao không xác nhận, Gia hạn thêm hoặc Huỷ đơn."
+                ),
+                source=(
+                    "BR-GH (doc/business-process-spec.md); doc/thuat-ngu-va-trang-thai.md mục 2.2 & 2.11; hồ sơ doc/features/2026-09-28-cskh-xac-nhan-in-tem/; "
+                    "mã nguồn backend/apps/delivery/confirmation/services.py (claim_task, record_call) và tham số CONFIRMATION_CLAIM_MINUTES, CONFIRMATION_MAX_UNREACHABLE_ATTEMPTS trong backend/config/settings.py."
+                ),
+            ),
+            FaqItem(
+                group="Gọi xác nhận và giao hàng",
+                question="15. Vì sao tem in dán thùng chỉ hiện 4 số cuối số điện thoại, và trên điện thoại nhân viên giao có lúc không thấy số điện thoại khách?",
+                answer=(
+                    "Đây là quy định bảo vệ thông tin cá nhân khách hàng trên đường giao nhận: (1) Tem giấy in dán ngoài thùng hàng chỉ hiện 4 số cuối số điện thoại người nhận (dạng xxxxxx4567) "
+                    "để người ngoài nhìn vào thùng không lấy được số điện thoại khách; (2) Nhân viên giao hàng chỉ nhìn thấy các phiếu giao gán cho chính mình: trên thẻ danh sách ở màn Việc giao của tôi, "
+                    "số điện thoại và nút Gọi khách ẩn khi phiếu còn ở Chờ lấy hàng (chỉ hiện ngay trên thẻ khi phiếu chuyển sang Đang giao hoặc Giao thất bại), còn khi mở màn chi tiết phiếu giao "
+                    "thì người có quyền trong phạm vi vẫn thấy số điện thoại trong suốt thời gian phiếu chưa kết thúc và trong vòng 7 ngày kể từ ngày phiếu giao hoàn tất hoặc huỷ — quá 7 ngày hệ thống tự động ẩn lại thông tin cá nhân khách."
+                ),
+                source=(
+                    "Bất biến 9 (AGENTS.md); BR-GH-06 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-10 (chiều); "
+                    "SR-PII-02 trong hồ sơ doc/features/2026-10-01-pham-vi-du-lieu-khach/02-stories.md:29; "
+                    "mã nguồn backend/apps/delivery/labels/services.py:5, backend/apps/delivery/serializers.py:223-241, backend/apps/delivery/pii_scope.py:5-10, "
+                    "erp-console/features/deliveries/components/MyDeliveriesScreen.tsx:52, erp-console/features/deliveries/components/DeliveryDetailScreen.tsx:388-400 và "
+                    "tham số DELIVERY_PII_RECENT_DAYS trong backend/config/settings.py:354."
+                ),
+            ),
+            # -----------------------------------------------------------------
+            # Nhóm 5: Kho, lô, kiểm kê, hàng hoàn
+            # -----------------------------------------------------------------
+            FaqItem(
+                group="Kho, lô, kiểm kê, hàng hoàn",
+                question="16. Vừa lập phiếu nhập lô tại cảng xong mà trên Shop món vẫn báo Hết hàng, và lúc soạn đơn nhân viên kho có được lấy thùng của lô mới nhập thay cho lô trên phiếu không?",
+                answer=(
+                    "Lô hải sản vừa ghi nhận từ phiếu nhập tại cảng luôn khởi tạo ở trạng thái Nháp nên chưa cộng vào tồn bán trên Shop; sau khi kiểm tra chất lượng hàng đưa vào kho lạnh, "
+                    "Quản lý hoặc Chủ vựa vào màn Kho & lô bấm Mở bán lô chuyển sang Đang bán thì tồn mới lên Shop. Khi khách đặt đơn, hệ thống tự động chọn và khoá cứng mã lô có hạn dùng sớm nhất "
+                    "(nguyên tắc FEFO) ngay từ lúc tạo đơn: nhân viên kho bắt buộc lấy đúng mã lô in trên phiếu soạn hàng, không tự ý bốc thùng của lô nhập sau để tránh lệch hạn dùng và sai giá vốn lô."
+                ),
+                source=(
+                    "BR-MH-05, BR-BH-05, BR-BH-11 (doc/business-process-spec.md); doc/decisions.md mục 2026-09-26 (FEFO)."
+                ),
+            ),
+            FaqItem(
+                group="Kho, lô, kiểm kê, hàng hoàn",
+                question="17. Nhân viên kho vừa đếm xong phiếu kiểm kê, vì sao bấm Duyệt kiểm kê lại bị hệ thống từ chối?",
+                answer=(
+                    "Theo quy tắc kiểm soát chéo chống tự ý sửa sổ tồn, tài khoản nhập số đếm kiểm kê và tài khoản bấm Duyệt kiểm kê bắt buộc phải là hai người khác nhau "
+                    "(kiểm kê phải đếm riêng theo từng mã lô, và nếu số đếm thực tế dư hơn sổ sách thì bắt buộc ghi rõ lý do). Nhân viên kho bấm Gửi duyệt rồi báo Quản lý hoặc Chủ vựa "
+                    "dùng tài khoản của mình mở phiếu kiểm tra chênh lệch và bấm Duyệt phiếu."
+                ),
+                source="BR-KK-01, BR-KK-02, BR-KK-04 (doc/business-process-spec.md).",
+            ),
+            FaqItem(
+                group="Kho, lô, kiểm kê, hàng hoàn",
+                question="18. Lô chuyển sang Cận hạn hoặc Quá hạn thì Shop xử lý thế nào, và thùng hàng giao thất bại mang về kho có được cất thẳng lên kệ bán lại không?",
+                answer=(
+                    "Khi lô còn từ 14 ngày trở xuống tới ngày hết hạn, hệ thống đổi trạng thái sang Cận hạn để cảnh báo trong ERP chứ không tự động hạ giá bán trên Shop. "
+                    "Vừa bước qua ngày hạn dùng, lô chuyển ngay sang Quá hạn và bị loại tức thì khỏi tồn khả dụng trên Shop dù trong kho vẫn còn ký (Chủ vựa xác nhận huỷ ghi lỗ hoặc trả nhà cung cấp). "
+                    "Với thùng hàng giao thất bại mang về kho, nhân viên tuyệt đối không tự cất lại lên kệ bán tiếp mà phải lập phiếu Hàng hoàn về kho gắn về đúng lô gốc; Quản lý hoặc Chủ vựa kiểm tra "
+                    "thời gian hàng rời chuỗi lạnh (ngưỡng cảnh báo tham chiếu 6 giờ) rồi mới duyệt chọn Tái nhập vào lô hoặc Huỷ hàng, ghi lỗ."
+                ),
+                source=(
+                    "BR-LO-01, BR-LO-02, BR-LO-03, BR-LO-06, BR-HV-01, BR-HV-02, BR-HV-03 (doc/business-process-spec.md); "
+                    "tham số BATCH_NEAR_EXPIRY_DAYS, COLD_CHAIN_MAX_HOURS trong backend/config/settings.py:276,281; "
+                    "mã nguồn erp-console/features/returns/messages.ts:53-54, erp-console/shared/lib/enums.ts:173-174 và erp-console/features/returns/mock.ts:302."
+                ),
+            ),
+            FaqItem(
+                group="Kho, lô, kiểm kê, hàng hoàn",
+                question="19. Vì sao bấm Chốt lô lại báo chưa đủ điều kiện chốt?",
+                answer=(
+                    "Chốt lô sẽ khoá vĩnh viễn mọi chi phí, kiểm kê, hàng hoàn và đông cứng lãi lỗ của lô nên chỉ Chủ vựa mới bấm được khi thoả đồng thời 3 điều kiện: "
+                    "(1) tồn kho của lô đã bằng 0 (nếu lô quá hạn còn tồn phải xác nhận huỷ ghi lỗ hoặc trả nhà cung cấp hết số ký còn lại), "
+                    "(2) phiếu nhập của lô đã gắn Hoá đơn mua, và (3) không còn đơn hàng hay phiếu hàng hoàn nào đang mở tham chiếu tới lô đó."
+                ),
+                source="BR-LO-04, BR-LO-05, BR-MH-04 (doc/business-process-spec.md).",
+            ),
+            # -----------------------------------------------------------------
+            # Nhóm 6: Nhân sự, đăng nhập, phân quyền
+            # -----------------------------------------------------------------
+            FaqItem(
+                group="Nhân sự, đăng nhập, phân quyền",
+                question="20. Nhân viên quên mật khẩu đăng nhập ERP hoặc nhân viên nghỉ việc thì xử lý ở đâu?",
+                answer=(
+                    "Trang đăng nhập không có tính năng tự lấy lại mật khẩu công khai để đảm bảo an toàn nội bộ. Khi quên mật khẩu, nhân viên báo Chủ vựa mở mục Nhân sự → chọn hồ sơ → "
+                    "bấm nút … (Thao tác khác) → Đặt lại mật khẩu để cấp mật khẩu tạm (lần đăng nhập kế tiếp hệ thống chặn các màn nghiệp vụ và bắt buộc nhân viên tự đổi sang mật khẩu mới trước). "
+                    "Khi nhân viên nghỉ việc, tuyệt đối không xoá tài khoản mà Chủ bấm nút … (Thao tác khác) → Cho nghỉ để khoá đăng nhập và thu hồi phiên trên mọi thiết bị ngay lập tức, "
+                    "đồng thời vẫn giữ nguyên tên người thực hiện trên các chứng từ cũ (nếu nhân viên còn giữ phiếu đang giao thì phải bàn giao xong trước khi cho nghỉ)."
+                ),
+                source=(
+                    "BR-PQ-01, BR-PQ-02 (doc/business-process-spec.md); "
+                    "quy tắc bắt đổi mật khẩu tạm lần đầu BR-PQ-19 trong mã nguồn backend/apps/accounts/auth/authentication.py:1-36, backend/config/settings.py:81, "
+                    "backend/apps/accounts/staff/services.py:174,272,306-318 và erp-console/features/staff/messages.ts:59-60."
+                ),
+            ),
+            FaqItem(
+                group="Nhân sự, đăng nhập, phân quyền",
+                question="21. Vì sao đang làm việc trên ERP lại bị đẩy ra màn hình đăng nhập, hoặc tài khoản mới tạo đăng nhập vào báo chưa có quyền vào hệ thống?",
+                answer=(
+                    "Có 3 quy tắc bảo mật phiên làm việc cần lưu ý: (1) Mỗi tài khoản nội bộ tại một thời điểm chỉ giữ đúng 1 phiên đăng nhập — nếu đăng nhập cùng tài khoản đó trên một máy khác "
+                    "hoặc bấm Đổi mật khẩu / Đăng xuất, thiết bị cũ sẽ tự động đăng xuất ngay; (2) Mỗi phiên đăng nhập có hiệu lực tối đa 12 giờ kể từ lúc cấp, hết hạn hệ thống yêu cầu đăng nhập lại; "
+                    "(3) Mọi nhân viên bắt buộc phải được Chủ vựa xếp vào ít nhất một trong 5 nhóm vai trò (Chủ, Quản lý, Nhân viên kho, Nhân viên gọi xác nhận, Nhân viên giao) — tài khoản bị bỏ trống nhóm "
+                    "sẽ bị chặn truy cập và nhắc nhờ Chủ vựa xếp nhóm."
+                ),
+                source=(
+                    "BR-PQ-08, BR-PQ-09 (doc/business-process-spec.md); doc/decisions.md mục 2026-10-08 (D-3); "
+                    "mã nguồn backend/apps/accounts/auth/api.py, backend/apps/accounts/auth/authentication.py và tham số AUTH_TOKEN_TTL_HOURS trong backend/config/settings.py."
+                ),
+            ),
+            FaqItem(
+                group="Nhân sự, đăng nhập, phân quyền",
+                question="22. Quản lý có xem được giá vốn hay báo cáo lãi lỗ không, và vì sao menu trái ERP đang ẩn bớt một số mục như Kiểm kê, Nội dung hay Báo cáo lãi lỗ?",
+                answer=(
+                    "Theo phân quyền 3 tầng kiểm soát từ máy chủ, Quản lý được giao các việc điều phối không để khách phải chờ (mở bán lô, duyệt kiểm kê, duyệt hàng hoàn, huỷ đơn, lập phiếu hoàn), "
+                    "nhưng mặc định không thấy giá mua, giá vốn, Báo cáo lãi lỗ và không bấm xác nhận hoàn tiền rời tài khoản — các quyền này khoá riêng cho Chủ vựa. "
+                    "Đồng thời, để giao diện gọn nhẹ trong giai đoạn mới mở bán, menu trái ERP chỉ ghim sẵn các mục bán hàng, nhập lô/kho, danh mục, mã giảm giá và nhân sự dùng hằng ngày; "
+                    "các trang khác (như Kiểm kê /stocktake/, Hàng hoàn /returns/, Nội dung CMS /content/, Báo cáo lãi lỗ /reports/, Nhật ký hoạt động /audit-logs/) không bị xoá — người có đúng quyền "
+                    "vẫn mở trực tiếp bằng đường dẫn của trang bất cứ lúc nào."
+                ),
+                source=(
+                    "Bất biến 1 & 2 (AGENTS.md); BR-PQ-12 (doc/business-process-spec.md); doc/decisions.md mục 2026-09-10; "
+                    "hồ sơ doc/features/2026-12-20-erp-simple-menu/02-stories.md (EM-1-AC1, EM-1-AC4) và mã nguồn erp-console/shared/lib/nav.ts (ACTIVE_NAV_KEYS)."
+                ),
+            ),
+            # -----------------------------------------------------------------
+            # Nhóm 7: Cài app và tài liệu
+            # -----------------------------------------------------------------
+            FaqItem(
+                group="Cài app và tài liệu",
+                question="23. Lỡ bấm nút X đóng mất thanh gợi ý cài ứng dụng ở đầu trang thì cài lại ở đâu, và cài app ERP trên điện thoại có sợ lưu lại giá vốn hay dữ liệu khách trong máy không?",
+                answer=(
+                    "Khi đã bấm nút X ẩn thanh Cài đặt đầu trang, nhân viên mở thẳng đường dẫn /install-app/ ngay trên trình duyệt của trang quản lý ERP (khách mua trên Shop cũng mở /install-app/ trên Shop, "
+                    "hoặc sau 7 ngày thanh gợi ý trên Shop sẽ hiện lại): trên Chrome hoặc Edge bấm Cài đặt / Thêm vào màn hình chính; trên Safari của iPhone bấm nút Chia sẻ rồi chọn Thêm vào màn hình chính và bấm Thêm. "
+                    "Về bảo mật, lớp chạy nền của ứng dụng Cá Về Quản lý chỉ lưu biểu tượng và trang thông báo mất kết nối mạng, tuyệt đối không lưu bộ nhớ đệm cho HTML, mã nguồn hay phản hồi dữ liệu "
+                    "có giá vốn và thông tin khách hàng; khi đăng xuất không để lại dữ liệu nghiệp vụ trên thiết bị."
+                ),
+                source=(
+                    "Bất biến 1 & 9 (AGENTS.md); doc/decisions.md mục 2026-12-20; "
+                    "hồ sơ doc/features/2026-12-24-erp-install-app/02-stories.md (EI-1-AC3..AC6), doc/features/2026-12-20-shop-install-topbar/ và "
+                    "mã nguồn erp-console/features/install-prompt/InstallAppScreen.tsx:274, erp-console/features/install-prompt/IosInstallGuide.tsx:99."
+                ),
+            ),
+            FaqItem(
+                group="Cài app và tài liệu",
+                question="24. Mở lại tài liệu Hướng dẫn sử dụng này từ đâu trong ERP để không bị mất dở màn hình đang làm, và có tải về đọc khi mất mạng được không?",
+                answer=(
+                    "Mọi tài khoản đăng nhập được vào ERP đều có mục Hướng dẫn sử dụng (biểu tượng dấu hỏi) đặt cố định ở khu chân menu bên trái (dưới nhóm Quản trị) và trong menu tài khoản góc phải trên. "
+                    "Khi bấm vào, tài liệu luôn mở sang một thẻ trình duyệt mới tại đường dẫn /guide/ nên phiếu nhập hay đơn hàng đang làm dở ở thẻ ERP cũ vẫn giữ nguyên; "
+                    "cần nhảy thẳng tới mục giải đáp này thì mở đường dẫn /guide/#faq. Nếu muốn in giấy khổ A4 để tại kho hoặc lưu đọc ngoại tuyến khi không có mạng, anh chị tải bản PDF tại /guide/HDSD-Ca-Ve.pdf "
+                    "(lưu ý đây là tài liệu lưu hành nội bộ có màn hình quản trị dành cho Chủ vựa, không gửi ra ngoài cho khách mua lẻ)."
+                ),
+                source=(
+                    "Hồ sơ doc/features/2026-12-25-erp-guide-menu/02-stories.md (HD-2-AC1..AC4), "
+                    "doc/features/2026-12-24-hdsd-full/02-stories.md (HD-1-AC6) và doc/features/2026-12-26-hdsd-faq/02-stories.md (HD-3-AC4)."
+                ),
             ),
         ),
         rules=(
