@@ -222,7 +222,9 @@ def r6(args, erp: Erp) -> dict:
         res = burst(fns)
         counts = {}
         for r in res:
-            counts[str(r.status)] = counts.get(str(r.status), 0) + 1
+            code = r.body.get("code") if isinstance(r.body, dict) else (str(r.body)[:20] if r.status >= 400 else "")
+            key = f"{r.status} {code}".strip() if r.status != 201 else "201"
+            counts[key] = counts.get(key, 0) + 1
         out["rounds"].append({"round": rnd, "counts": counts,
                               "slow_500_s": [round(r.seconds, 2) for r in res if r.status >= 500]})
         out["orders"] += [r.body["order_code"] for r in res if r.status == 201]
@@ -258,7 +260,7 @@ def main() -> None:
     if args.case == "r3-cancel" and args.ipn_delay:
         name = f"R3_CANCEL_delay{args.ipn_delay:g}"
     if args.case == "r6":
-        name = f"R6_{args.mode}"
+        name = f"R6_{args.mode}" + (f"_x{args.clients}" if args.clients != 20 else "")
     save_json(os.path.join(OUT, f"{name}.json"), result)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str)[:6000])
 

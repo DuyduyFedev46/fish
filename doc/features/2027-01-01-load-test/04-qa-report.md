@@ -312,6 +312,74 @@ Staging hiện **đã trả về** lệnh chạy sync 3 worker và gỡ 6 giới
 - Thử `maxScale=2` với sync 3 (đổi biến duy nhất). Đo lại loạt GET cùng lúc (B2) và K3 320/phút.
 - Nếu muốn bỏ điểm nghẽn do cách thử: cho throttle Shop dùng cache không phải Postgres, hoặc bắn tải từ ≥2 IP.
 
+## Kiểm lại sau LT-2 (v38) · 01/01/2027 (15:16–15:40 UTC)
+
+```mermaid
+flowchart TD
+  A["Staging lên bản sửa khoá lô và ghi log lỗi"] --> B["Bắn giỏ ngược thứ tự và đối chứng"]
+  B --> C["Tranh mua, tiền về trùng, dồn 200 đơn"]
+  C --> D["Tạo một lỗi máy chủ có chủ đích"]
+  D --> E["Đọc log: có chi tiết lỗi, không có dữ liệu khách"]
+  E --> F["Kiểm tồn kho và mã đơn"]
+  F --> G{"Còn lỗi khoá lô?"}
+  G -- "không" --> H["Đóng B1, B3; báo trả giới hạn"]
+```
+
+**Cấu hình:** `cangca-api-staging` image **`api:v38`** (main `3fbd6605`: LT-2 khoá lô theo thứ tự pk, thử lại 1 lần
+khi gặp `40P01`, lỗi lặp trả 400 `ORDER_BUSY`, `LOGGING` có bộ lọc che dữ liệu `config.log_redaction.PiiRedactionFilter`
+ở `backend/config/settings.py:486-526`). Revision `00046-9gm`. gunicorn sync 3 worker, `maxScale=1`, adapter `v7`.
+Nới tạm `THROTTLE_SHOP_ORDER_CREATE=20000/hour`, `THROTTLE_SHOP_CHECKOUT=20000/hour`, `SHOP_MAX_OPEN_ORDERS_PER_IP=1000`.
+Dữ liệu giả như cũ, SĐT dải mới `0900900000`–`0900930005`, thêm lô `LT-HIEM-270101-892DD` (5 kg) và mã `LTVC010154C1`
+(không dùng, **đã tắt**).
+
+### Kết quả
+
+| Ca | api:v37 sync 3 (lần 1) | v37 gthread 3×2 | **api:v38 sync 3** |
+|---|---|---|---|
+| R6 ngược thứ tự, 5 lượt × 20 khách | 88 × 201, **12 × 500** | 47 × 201, **49 × 500** | ✅ **100 × 201, 0 × 500, 0 × `ORDER_BUSY`** (mỗi lượt 20/20) |
+| R6 đối chứng cùng thứ tự, 5 × 20 | 100 × 201 | 78 × 201, 22 × 429 | ✅ 100 × 201 |
+| R6 ngược thứ tự, **5 lượt × 40 khách** | — | — | ✅ **200 × 201, 0 × 500, 0 × `ORDER_BUSY`**, 0 × 429 |
+| R6 đối chứng, 5 × 40 | — | — | ✅ 200 × 201 |
+| R1 tranh mua tồn 5 kg, 50 khách cùng lúc | 5 đơn, giữ 5 kg | 5 đơn, giữ 5 kg | ✅ **5 đơn** (`SO270101-3D87AA`, `-F75BAC`, `-F211BE`, `-C494B6`, `-F48627`), 45 `OUT_OF_STOCK`, 0 × 429. Lô `LT-HIEM-270101-892DD`: trước giữ 0 / bán được 5; sau giữ **5** / bán được **0**. Tổng giữ của 5 đơn 5,0 kg, không lô nào âm |
+| R2a 10 IPN trùng mã GD | 1 giao dịch, 1 hoá đơn | như cũ | ✅ `SO270101-579017`: 10 × 200, 1 `MATCHED`, 1 hoá đơn `INV270101-518596` |
+| R2b/R2c trả 2 lần | 1 `MATCHED` + 1 `OVERPAID` | như cũ | ✅ `SO270101-B56951` (`INV270101-2108A9`), `SO270101-2175AB` (`INV270101-DAC89B`): 1 `MATCHED` + 1 `OVERPAID`, 1 hoá đơn |
+| K2 200 đơn/5 phút | 200/200, p50/95/99 0,29/0,59/1,31 | 200/200, 0,33/0,75/1,39 | ✅ **200/200**, 37,7 đơn/phút, p50/95/99 **0,29/0,88/1,48**, tạo đơn 0,51/0,73/1,10, IPN p95 1,46. **0 lỗi 5xx/mạng**, 0 × 429 Cloud Run, CPU p99 39%, RAM 55% |
+
+K2 có **279 lượt tra đơn nhận 429 của DRF**. Lần này `THROTTLE_SHOP_LOOKUP_TOKEN` không được nới, nên vẫn ở mặc định
+60/phút/IP (`backend/config/settings.py:261`), mà toàn bộ khách ảo đi ra từ một IP. Đây là do cách thử, không phải hồi
+quy: khách thật mỗi người một IP, mỗi người hỏi 5 s/lần, tức 12 lần/phút. Tạo đơn, lập thanh toán và IPN không có lỗi
+nào.
+
+### Log sau LT-2 (B3)
+- **15:16:54–15:25:40Z** (R6, R1, R2, K2): 0 dòng HTTP 5xx, 0 dòng ERROR, 0 dòng có `deadlock`/`40P01`/`ORDER_BUSY`,
+  0 lỗi DB, 0 `WORKER TIMEOUT`. Có 1 dòng khớp "0900" nhưng đó là mã đơn `SO270101-C70900` trong access log, không phải SĐT.
+- Ca này không có lỗi 500 tự nhiên nào, nên em **tạo một lỗi 500 có chủ đích** (15:25:40Z): 2 đơn giả cùng nhận IPN
+  đồng thời với **cùng một mã giao dịch**, chạm ràng buộc unique `bank_txn_id` (đã ghi ở mục đọc code, `payments/services.py:301-379`).
+  Chạy 3 lượt, 6 đơn (`SO270101-2BC249`/`-443CCE`, `-FAD712`/`-BCD334`, `-9EB325`/`-BF1B37`).
+  - Log: 3 dòng HTTP 500, 9 dòng ERROR, **6 traceback đầy đủ** kết thúc bằng
+    `django.db.utils.IntegrityError: duplicate key value violates unique constraint "sales_paymenttransaction_bank_txn_id_key"`.
+  - Quét 252 dòng ERROR: **0 SĐT dạng `0900xxxxxx`, 0 email, 0 tên "Khách thử tải", 0 địa chỉ giả, 0 dòng `DETAIL:`**
+    (bộ lọc đã bỏ dòng `DETAIL` chứa giá trị khoá).
+  - ✅ **B3 đóng:** lỗi 500 giờ có traceback và không lộ dữ liệu khách.
+- Ghi nhận thêm (Low, ca không có ngoài đời vì SePay không dùng một mã giao dịch cho 2 đơn): ở ca trên, adapter thử lại
+  sau 500 thì nhận kết quả `{"matched": true, "match_status": "MATCHED"}` của giao dịch đã ghi cho **đơn kia**, còn đơn
+  này vẫn BOOKED, không có giao dịch. Lý do: `_record_payment` trả giao dịch đã có theo `bank_txn_id` mà không kiểm xem
+  giao dịch đó có thuộc đúng đơn không (`payments/services.py:316-318`). Adapter trả 200 nên SePay không gửi lại. Đề
+  xuất: khi `existing.sales_order_id != order.pk` thì trả 409 thay vì kết quả của đơn khác.
+
+### Kiểm nhất quán sau v38 (`audit_staging.py --since 2027-01-01T12:40:00Z`, chỉ đọc)
+- 4 825 đơn ERP tạo từ 12:40Z: PROCESSING 2 396, BOOKED 1 518, AUTO_CANCELLED 905, CANCELLED 6.
+- **0 vấn đề** trạng thái/hoá đơn/giao dịch. 0 đơn thiếu trong ERP.
+- **R5:** 4 028 mã từ phản hồi tạo đơn, 0 trùng.
+- **Tồn:** 12 lô `LT-*` khớp tuyệt đối (đã nhập − còn = đã bán; đang giữ = giữ của đơn BOOKED), không số âm.
+
+### Kết luận kiểm lại: **ĐẠT, không hồi quy**
+- ✅ **B1 đóng:** 0 lỗi 500 và 0 `ORDER_BUSY` qua 300 đơn giỏ ngược thứ tự bắn cùng lúc (20 và 40 khách mỗi lượt).
+- ✅ **B3 đóng:** traceback có trong log, đã che dữ liệu khách.
+- R1, R2, R5, tồn kho và K2 không hồi quy.
+- **B2** (Cloud Run 429 khi yêu cầu dồn cùng giây) chưa đổi gì, vẫn `maxScale=1`. Lần này R1 và R6×40 không dính 429,
+  nhưng chưa có số đo mới để coi là đã hết.
+
 ## Dọn dữ liệu
 - Không xoá gì. 3 mã giảm giá giả đã **tắt** bằng trạng thái (`paused`).
 - 918 đơn giả BOOKED: không có API huỷ đơn chưa trả tiền, và staging không có job TTL (xem Ghi nhận), nên còn nguyên.
