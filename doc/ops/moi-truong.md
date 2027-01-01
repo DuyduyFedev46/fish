@@ -440,3 +440,19 @@ Duy chốt 11/10 (`doc/decisions.md`). Workflow `.github/workflows/backend-tests
 - **2027-01-01 — LT-1 chịu tải trên staging**: tạm nới 6 giới hạn theo IP (`THROTTLE_SHOP_*`, `SHOP_MAX_OPEN_ORDERS_PER_IP`) ở revision
   `cangca-api-staging-00040-jh6` cho 1 máy bắn 200+ đơn, đã gỡ trả mặc định ở `cangca-api-staging-00041-wtd`. Báo cáo:
   `doc/features/2027-01-01-load-test/04-qa-report.md`.
+- **2027-01-01 tối — PRODUCTION: đợt 28/12 (OS-1, OS-2, CV-1, S4, S10, HD-4) + LT-2** (Duy: "28/12 ổn hết thì build prod luôn"; QA tổng Opus
+  APPROVED `doc/features/2027-01-01-load-test/04-qa-report-tong.md`, main `92fef2cd`). Image `api:v38` + `adapter:v7` (Cloud Build). Migrate
+  `cangca-migrate` (đổi image v34 → v38, execution `cangca-migrate-tglr4`): `sales.0026`, `0027`, `0028`, `delivery.0012` OK (chỉ thêm bảng/quyền/chỉ mục).
+  API revision `cangca-api-00020-n2z` (env thêm `APP_VERSION=v38`, `SHOP_EXPECTED_VERSION=v38`; **không** đặt `OSIN_PORTAL_*` nên cổng osin tắt
+  trên production cho tới khi giao mã), rollback `update-traffic --to-revisions cangca-api-00019-s4b=100` (v34; migration chỉ thêm nên v34 vẫn chạy).
+  Adapter `cangca-adapter-00008-qq2` (traffic đang ghim bản cũ, đã `update-traffic --to-latest`), rollback `cangca-adapter-00007-2vb` (v5);
+  `/health` 200, IPN không khoá 401. Gunicorn giữ sync 3 (gthread đo không lợi, `04-qa-report.md`). Shop build từ `92fef2cd`
+  `NEXT_PUBLIC_SITE_URL=https://cavehaisan.vn`, `SHOP_RELEASE_VERSION=v38` (`/version.json` = v38), rollback Hosting `cangca-loc` → `44cc450007ab1d7d`.
+  ERP build `--mode production`, rollback Hosting `cangca-erp` → `e301f0f5b367c59b` (bản có `/guide/` cũ); `/guide/` đăng lại bản HD-4
+  (`~/Documents/CaVe-HDSD` thay bằng `CaVe-HDSD-HD4-cho-production`, bản cũ giữ ở `CaVe-HDSD.bak-20270101-2329`) bằng
+  `TOKEN=… SSL_CERT_FILE=<certifi> backend/.venv/bin/python -u scripts/guide_doc/publish_guide.py --site cangca-erp` (python hệ thống lỗi SSL),
+  phát hành có rollback `f2f17854f1e86774`. Cả 2 build `check-no-mock` + `check-pwa-build --mode production` xanh, không API staging
+  (`localhost` chỉ trong polyfill/linkify). Smoke: Shop `cavehaisan.vn` `/`, `/shop/`, giỏ, `/shop/checkout/`, tra đơn, `/install-app/` 200, thêm
+  món vào giỏ và mở màn đặt hàng trên Chrome 0 lỗi console (không đặt đơn thật); catalog 7 món, không khoá giá vốn; `ordering-status`
+  `{paused:false}`; tick không token 401; ERP `/`, `/login/`, `/guide/` 200 (có mục "Tạm ngưng nhận đơn"); 0 lỗi 5xx sau deploy.
+  Chưa đổi: job `cangca-batch-status` vẫn image cũ (chỉ cập nhật trạng thái lô, schema chỉ thêm nên không vỡ).
