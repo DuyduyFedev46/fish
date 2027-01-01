@@ -281,13 +281,13 @@ class OutOfStockTests(ShopCreateBase):
 
     def test_reservation_race_loser_gets_out_of_stock_and_rolls_back(self):
         """Tồn đủ lúc kiểm trước nhưng `reserve` thua (người khác giữ trước): vẫn ra OUT_OF_STOCK, rollback cả đơn."""
-        self._stocked_batch(self._item("CUA", price="100000"), "20")
+        crab_batch = self._stocked_batch(self._item("CUA", price="100000"), "20")
         real_reserve = batch_services.reserve
         calls = {"n": 0}
 
         def losing_reserve(*, batch, qty):
             calls["n"] += 1
-            if calls["n"] == 2:   # dòng thứ hai thua đua
+            if calls["n"] == 2:   # lô thứ hai theo thứ tự pk tăng dần (CUA) thua đua sau khi lô đầu đã giữ chỗ
                 raise BusinessError(
                     "Không đủ tồn khả dụng để giữ chỗ (BR-BH-02).", code="BR-BH-02"
                 )
@@ -300,11 +300,11 @@ class OutOfStockTests(ShopCreateBase):
         self.assertEqual(resp.status_code, 400, resp.content)
         body = resp.json()
         self.assertEqual(body["code"], "OUT_OF_STOCK")
-        self.assertEqual([l["item_code"] for l in body["lines"]], ["MUC-ONG"])
+        self.assertEqual([l["item_code"] for l in body["lines"]], ["CUA"])
         self.assertIn(body["lines"][0]["stock_level"], {"out", "short"})
-        self.assertEqual(self.snapshot(), before)   # dòng CUA đã giữ chỗ được hoàn tác
+        self.assertEqual(self.snapshot(), before)   # lô MUC-ONG đã giữ chỗ ở lần gọi đầu được hoàn tác sạch
         raw = resp.content.decode()
-        for forbidden in ("kg", self.batch.batch_id, "BR-BH-02"):
+        for forbidden in ("kg", self.batch.batch_id, crab_batch.batch_id, "BR-BH-02"):
             self.assertNotIn(forbidden, raw)
 
 

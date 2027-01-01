@@ -388,3 +388,76 @@ def test_docs_disabled_by_default():
 
 def test_docs_enabled_in_dev():
     assert _docs_probe("1").splitlines()[-1] == "[200, 200, 200, 200]"
+
+
+# --- LT-2-AC5: Django trả HTTP 429 được coi như 5xx -> thử lại có giãn cách ----------
+
+@respx.mock
+def test_django_429_then_200_retries_with_backoff_and_returns_200(
+    client, valid_sepay_ipn_payload, monkeypatch
+):
+    """LT-2-AC5: Cloud Run/Django trả 429 tạm thời ở lần đầu rồi 200 ở lần sau -> thử lại có giãn cách và thành công."""
+    import asyncio
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    route = respx.post(DJANGO_IPN_ENDPOINT).mock(
+        side_effect=[
+            httpx.Response(429, text="Rate exceeded."),
+            httpx.Response(200, json={"matched": True, "order_status": "PROCESSING"}),
+        ]
+    )
+
+    resp = client.post("/ipn/sepay", json=valid_sepay_ipn_payload, headers=IPN_SECRET_HEADER)
+
+    assert resp.status_code == 200
+    assert resp.json() == {"matched": True, "order_status": "PROCESSING"}
+    assert route.call_count == 2
+    assert len(sleeps) == 1
+    assert sleeps[0] > 0
+
+
+@respx.mock
+def test_django_429_exhausting_retries_returns_502_with_increasing_backoff(
+    valid_sepay_ipn_payload, monkeypatch
+):
+    """LT-2-AC5 (ngoài đường thuận): Django trả 429 suốt 3 lần thử -> giãn cách tăng dần, không sleep sau lần cuối, trả 502."""
+    import asyncio
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings, get_settings
+    from app.main import app
+    from tests.conftest import DJANGO_INTERNAL_URL
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    route = respx.post(DJANGO_IPN_ENDPOINT).mock(
+        return_value=httpx.Response(429, text="Rate exceeded.")
+    )
+
+    retry_settings = Settings(
+        django_internal_url=DJANGO_INTERNAL_URL,
+        internal_service_token=INTERNAL_SERVICE_TOKEN,
+        sepay_secret_key=SEPAY_SECRET_KEY,
+        django_request_retries=2,
+    )
+    app.dependency_overrides[get_settings] = lambda: retry_settings
+    try:
+        with TestClient(app) as retry_client:
+            resp = retry_client.post("/ipn/sepay", json=valid_sepay_ipn_payload, headers=IPN_SECRET_HEADER)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 502
+    assert route.call_count == 3
+    assert len(sleeps) == 2
+    assert 0 < sleeps[0] < sleeps[1]
+

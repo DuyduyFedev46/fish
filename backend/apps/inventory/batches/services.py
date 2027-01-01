@@ -119,7 +119,11 @@ allocate_fifo = allocate_fefo
 
 
 def reserve(*, batch, qty):
-    """Giữ chỗ ở mức lô — khoá lô cuối theo thứ tự tạo đơn (BR-BH-02)."""
+    """
+    Giữ chỗ ở mức lô — khoá dòng lô bằng `select_for_update` (không join) rồi kiểm tồn (BR-BH-02).
+    Khi một giao dịch cần giữ chỗ nhiều lô (vd `create_order`, LT-2-AC1), caller PHẢI gom theo lô và gọi
+    `reserve` theo thứ tự cố định `Batch.pk` tăng dần để tránh deadlock giữa hai giỏ ngược thứ tự.
+    """
     qty = Decimal(qty)
     with transaction.atomic():
         b = Batch.objects.select_for_update().get(pk=batch.pk)

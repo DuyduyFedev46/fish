@@ -18,11 +18,12 @@ BusinessError. actor=None nghĩa là Hệ thống.
 - cancel_paid_order     : hoàn kho lô gốc (CANCEL_RESTORE), audit (BR-HT-05).
 """
 import datetime
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.utils import timezone
 
 from apps.catalog.items import services as catalog_stock
@@ -188,6 +189,40 @@ def _bundle_components(item, line_qty):
 # --- SHOP-2-02: kiểm số lượng và tồn trước khi giữ chỗ -----------------------------------
 
 BR_NOT_ENOUGH_STOCK = "BR-BH-02"
+DEADLOCK_SQLSTATE = "40P01"
+MAX_DEADLOCK_RETRIES = 1
+ORDER_BUSY_CODE = "ORDER_BUSY"
+ORDER_BUSY_DETAIL = "Hệ thống đang xử lý nhiều đơn cùng lúc. Vui lòng thử lại."
+
+logger = logging.getLogger(__name__)
+
+
+def _is_deadlock_error(exc: OperationalError) -> bool:
+    """Kiểm tra `OperationalError` có phải deadlock Postgres (`40P01`) không (`sqlstate` của psycopg3 hoặc `pgcode`)."""
+    for candidate in (exc, getattr(exc, "__cause__", None)):
+        if candidate is None:
+            continue
+        code = getattr(candidate, "sqlstate", None) or getattr(candidate, "pgcode", None)
+        if code == DEADLOCK_SQLSTATE:
+            return True
+    return False
+
+
+def _out_of_stock_for_items(items) -> OutOfStockError:
+    """Dựng `OutOfStockError` theo thứ tự giỏ (không trùng, không lộ mã lô hay số kg — BR-BH-24)."""
+    seen = set()
+    rows = []
+    for it in items:
+        if it.pk in seen:
+            continue
+        seen.add(it.pk)
+        level = (
+            LEVEL_OUT
+            if catalog_stock.stock_level(it) == catalog_stock.STOCK_OUT
+            else LEVEL_SHORT
+        )
+        rows.append({"item_code": it.code, "stock_level": level})
+    return OutOfStockError(rows)
 
 
 def _resolve_lines(lines):
@@ -550,121 +585,195 @@ def create_order(
 
     _check_price_changed(resolved, code=code, prices_by_id=prices_by_id, today=today, now=now)
 
-    with transaction.atomic():
-        prices_by_id = _resolve_selling_prices(resolved, now)
-        _check_price_changed(resolved, code=code, prices_by_id=prices_by_id, today=today, now=now)
+    for attempt in range(MAX_DEADLOCK_RETRIES + 1):
+        try:
+            with transaction.atomic():
+                prices_by_id = _resolve_selling_prices(resolved, now)
+                _check_price_changed(resolved, code=code, prices_by_id=prices_by_id, today=today, now=now)
 
-        # BR-BH-24: kiểm đủ hàng theo thành phần trước khi ghi gì (chưa khoá; `reserve` bên dưới mới là nguồn quyết định).
-        out_of_stock = _out_of_stock_lines(resolved, prices_by_id)
-        if out_of_stock:
-            raise OutOfStockError(out_of_stock)
+                # BR-BH-24: kiểm đủ hàng theo thành phần trước khi ghi gì (chưa khoá; `reserve` bên dưới mới là nguồn quyết định).
+                out_of_stock = _out_of_stock_lines(resolved, prices_by_id)
+                if out_of_stock:
+                    raise OutOfStockError(out_of_stock)
 
-        # 7.1 — gộp/khởi tạo Customer theo số điện thoại (khoá tự nhiên).
-        customer = customers.get_or_create_by_phone(
-            phone=customer_phone, name=customer_name, default_address=delivery_address,
-        )
-        if enforce_caps:
-            # Hai request song song cùng SĐT: khoá khách rồi đếm lại để không lọt trần (BR-BH-31).
-            type(customer).objects.select_for_update().get(pk=customer.pk)
-            _check_open_order_caps(phone=order_phone, client_ip_hash="", now=now)
+                # 7.1 — gộp/khởi tạo Customer theo số điện thoại (khoá tự nhiên).
+                customer = customers.get_or_create_by_phone(
+                    phone=customer_phone, name=customer_name, default_address=delivery_address,
+                )
+                if enforce_caps:
+                    # Hai request song song cùng SĐT: khoá khách rồi đếm lại để không lọt trần (BR-BH-31).
+                    type(customer).objects.select_for_update().get(pk=customer.pk)
+                    _check_open_order_caps(phone=order_phone, client_ip_hash="", now=now)
 
-        order = SalesOrder.objects.create(
-            code=_gen_code("SO", SalesOrder),
-            customer=customer,
-            status=SalesOrder.Status.BOOKED,
-            delivery_address=delivery_address,
-            address_scheme=address_parts.scheme if address_parts else "",
-            province_code=address_parts.province_code if address_parts else "",
-            district_code=address_parts.district_code if address_parts else "",
-            ward_code=address_parts.ward_code if address_parts else "",
-            street_address=address_parts.street if address_parts else "",
-            phone=phone or customer_phone,
-            total_amount=ZERO,
-            booked_expires_at=now
-            + timezone.timedelta(minutes=settings.SALES_ORDER_TTL_MINUTES),
-            privacy_consent_at=now if policy_version else None,
-            privacy_policy_version=policy_version,
-            client_request_id=client_request_id,
-            client_ip_hash=client_ip_hash or "",
-        )
+                order = SalesOrder.objects.create(
+                    code=_gen_code("SO", SalesOrder),
+                    customer=customer,
+                    status=SalesOrder.Status.BOOKED,
+                    delivery_address=delivery_address,
+                    address_scheme=address_parts.scheme if address_parts else "",
+                    province_code=address_parts.province_code if address_parts else "",
+                    district_code=address_parts.district_code if address_parts else "",
+                    ward_code=address_parts.ward_code if address_parts else "",
+                    street_address=address_parts.street if address_parts else "",
+                    phone=phone or customer_phone,
+                    total_amount=ZERO,
+                    booked_expires_at=now
+                    + timezone.timedelta(minutes=settings.SALES_ORDER_TTL_MINUTES),
+                    privacy_consent_at=now if policy_version else None,
+                    privacy_policy_version=policy_version,
+                    client_request_id=client_request_id,
+                    client_ip_hash=client_ip_hash or "",
+                )
 
-        # Bước 1: dựng dữ liệu dòng + giá bán & giá niêm yết (đóng băng), chưa áp ưu đãi.
-        lines_data = _build_lines_data(resolved, prices_by_id, today)
+                # Bước 1: dựng dữ liệu dòng + giá bán & giá niêm yết (đóng băng), chưa áp ưu đãi.
+                lines_data = _build_lines_data(resolved, prices_by_id, today)
 
-        # Bước 2 & 2b (SHOP-3b-04, CR-9, 02b §3.3): khoá mã SAU khi chèn đơn, TRƯỚC khi khoá lô; so chưa cắt với
-        # PricingRule, áp trần tổng 50% giá niêm yết; mã cắt về 0đ không gắn mã, không giữ lượt (TL-3).
-        rule, per_line_discount, voucher, voucher_discount = _resolve_discounts_and_cap(
-            lines_data,
-            code=code,
-            today=today,
-            now=now,
-            lock=True,
-        )
-        if voucher is not None and voucher_discount > ZERO:
-            voucher_redemptions.hold(order=order, voucher=voucher, discount=voucher_discount)
+                # Bước 2 & 2b (SHOP-3b-04, CR-9, 02b §3.3): khoá mã SAU khi chèn đơn, TRƯỚC khi khoá lô; so chưa cắt với
+                # PricingRule, áp trần tổng 50% giá niêm yết; mã cắt về 0đ không gắn mã, không giữ lượt (TL-3).
+                rule, per_line_discount, voucher, voucher_discount = _resolve_discounts_and_cap(
+                    lines_data,
+                    code=code,
+                    today=today,
+                    now=now,
+                    lock=True,
+                )
+                if voucher is not None and voucher_discount > ZERO:
+                    voucher_redemptions.hold(order=order, voucher=voucher, discount=voucher_discount)
 
-        # Bước 3: tạo dòng đơn + giữ chỗ từng thành phần (FEFO, BR-BH-05). Thiếu tồn -> rollback cả đơn.
-        total = ZERO
-        for idx, ld in enumerate(lines_data):
-            item = ld["item"]
-            discount = per_line_discount.get(idx, ZERO)
-            amount = _q(ld["gross"] - discount)
-
-            if item.is_bundle:
-                components, snapshot = _bundle_components(item, ld["qty"])
-            else:
-                components, snapshot = [(item, ld["qty"])], {}
-
-            order_line = SalesOrderLine.objects.create(
-                order=order,
-                item=item,
-                qty=ld["qty"],
-                rate=ld["rate"],
-                list_rate=ld["list_rate"],
-                bundle_snapshot=snapshot,
-                pricing_rule=rule if discount > ZERO else None,
-                discount_amount=discount,
-                amount=amount,
-            )
-
-            # BR-BH-07: giữ chỗ ĐỒNG THỜI mọi thành phần. Vì cùng transaction, thiếu 1
-            # thành phần -> BusinessError -> rollback toàn bộ đơn.
-            for component_item, comp_qty in components:
-                try:
-                    allocation = batches.allocate_fefo(item=component_item, qty=comp_qty)
-                    for batch, take in allocation:
-                        batches.reserve(batch=batch, qty=take)  # khoá lô, người sau thua (BR-BH-02)
-                        fresh = Batch.objects.get(pk=batch.pk)
-                        SalesOrderLineBatch.objects.create(
-                            order_line=order_line,
-                            batch=batch,
-                            component_item=component_item,
-                            qty=take,
-                            unit_cost=fresh.landed_unit_cost,  # ảnh chụp giá vốn lúc đặt
-                        )
-                except OutOfStockError:
-                    raise
-                except BusinessError as exc:
-                    if exc.code != BR_NOT_ENOUGH_STOCK:
-                        raise
-                    # Thua đua lúc giữ chỗ: ném lỗi theo từng dòng (rollback cả đơn), không lộ lô hay số kg.
-                    level = (
-                        LEVEL_OUT
-                        if catalog_stock.stock_level(item) == catalog_stock.STOCK_OUT
-                        else LEVEL_SHORT
+                # Bước 3 (LT-2-AC1, BR-BH-02/05/07): tính trước mọi phân bổ FEFO của mọi dòng/thành phần,
+                # gom cùng lô của nhiều dòng rồi khoá & giữ chỗ theo thứ tự cố định tăng dần `Batch.pk` để triệt deadlock.
+                line_plans = []
+                demand_by_component = {}
+                for idx, ld in enumerate(lines_data):
+                    item = ld["item"]
+                    discount = per_line_discount.get(idx, ZERO)
+                    amount = _q(ld["gross"] - discount)
+                    if item.is_bundle:
+                        components, snapshot = _bundle_components(item, ld["qty"])
+                    else:
+                        components, snapshot = [(item, ld["qty"])], {}
+                    line_plans.append(
+                        {
+                            "ld": ld,
+                            "item": item,
+                            "discount": discount,
+                            "amount": amount,
+                            "components": components,
+                            "snapshot": snapshot,
+                            "allocations": [None] * len(components),
+                        }
                     )
-                    raise OutOfStockError([{"item_code": item.code, "stock_level": level}]) from None
-            total += amount
+                    for comp_idx, (component_item, comp_qty) in enumerate(components):
+                        entry = demand_by_component.get(component_item.pk)
+                        if entry is None:
+                            entry = {
+                                "component": component_item,
+                                "total_qty": ZERO,
+                                "requests": [],
+                                "line_items": [],
+                            }
+                            demand_by_component[component_item.pk] = entry
+                        entry["total_qty"] += comp_qty
+                        entry["requests"].append((idx, comp_idx, comp_qty))
+                        entry["line_items"].append(item)
 
-        # OS-1-AC3 (02b §3.1): kiểm lại cuối transaction — nếu vừa bấm tạm ngưng thì rollback cả đơn, giữ chỗ và lượt mã.
-        shop_ordering_services.ensure_ordering_open()
+                batch_reservations = {}
+                for entry in demand_by_component.values():
+                    component_item = entry["component"]
+                    try:
+                        pool = batches.allocate_fefo(item=component_item, qty=entry["total_qty"])
+                    except OutOfStockError:
+                        raise
+                    except BusinessError as exc:
+                        if exc.code != BR_NOT_ENOUGH_STOCK:
+                            raise
+                        raise _out_of_stock_for_items(entry["line_items"]) from None
 
-        # BR-BH-15 (Q6): tổng đơn là số NGUYÊN ĐỒNG, half-up — dòng đơn vẫn giữ 2 chữ số
-        # thập phân (_q) như trước; chỉ tổng cuối cùng làm tròn để khớp số gửi cổng SePay.
-        order.total_amount = _q_vnd(total)
-        order.save(update_fields=["total_amount"])
+                    pool_idx = 0
+                    pool_batch, pool_remaining = pool[0] if pool else (None, ZERO)
+                    for line_idx, comp_idx, needed in entry["requests"]:
+                        line_item = line_plans[line_idx]["item"]
+                        comp_alloc = []
+                        rem = needed
+                        while rem > ZERO:
+                            if pool_remaining <= ZERO:
+                                pool_idx += 1
+                                if pool_idx >= len(pool):
+                                    raise _out_of_stock_for_items(entry["line_items"])
+                                pool_batch, pool_remaining = pool[pool_idx]
+                            take = min(pool_remaining, rem)
+                            comp_alloc.append((pool_batch, take))
+                            pool_remaining -= take
+                            rem -= take
 
-    return order
+                            b_entry = batch_reservations.get(pool_batch.pk)
+                            if b_entry is None:
+                                b_entry = {"batch": pool_batch, "total_qty": ZERO, "line_items": []}
+                                batch_reservations[pool_batch.pk] = b_entry
+                            b_entry["total_qty"] += take
+                            b_entry["line_items"].append(line_item)
+
+                        line_plans[line_idx]["allocations"][comp_idx] = comp_alloc
+
+                locked_batches = {}
+                for batch_pk in sorted(batch_reservations):
+                    b_entry = batch_reservations[batch_pk]
+                    try:
+                        reserved = batches.reserve(batch=b_entry["batch"], qty=b_entry["total_qty"])
+                    except OutOfStockError:
+                        raise
+                    except BusinessError as exc:
+                        if exc.code != BR_NOT_ENOUGH_STOCK:
+                            raise
+                        raise _out_of_stock_for_items(b_entry["line_items"]) from None
+                    locked_batches[batch_pk] = (
+                        reserved if isinstance(reserved, Batch) else Batch.objects.get(pk=batch_pk)
+                    )
+
+                total = ZERO
+                for plan in line_plans:
+                    ld = plan["ld"]
+                    discount = plan["discount"]
+                    amount = plan["amount"]
+                    order_line = SalesOrderLine.objects.create(
+                        order=order,
+                        item=plan["item"],
+                        qty=ld["qty"],
+                        rate=ld["rate"],
+                        list_rate=ld["list_rate"],
+                        bundle_snapshot=plan["snapshot"],
+                        pricing_rule=rule if discount > ZERO else None,
+                        discount_amount=discount,
+                        amount=amount,
+                    )
+                    for (component_item, _comp_qty), comp_alloc in zip(plan["components"], plan["allocations"]):
+                        for batch, take in comp_alloc:
+                            SalesOrderLineBatch.objects.create(
+                                order_line=order_line,
+                                batch=batch,
+                                component_item=component_item,
+                                qty=take,
+                                unit_cost=locked_batches[batch.pk].landed_unit_cost,
+                            )
+                    total += amount
+
+                # OS-1-AC3 (02b §3.1): kiểm lại cuối transaction — nếu vừa bấm tạm ngưng thì rollback cả đơn, giữ chỗ và lượt mã.
+                shop_ordering_services.ensure_ordering_open()
+
+                # BR-BH-15 (Q6): tổng đơn là số NGUYÊN ĐỒNG, half-up — dòng đơn vẫn giữ 2 chữ số
+                # thập phân (_q) như trước; chỉ tổng cuối cùng làm tròn để khớp số gửi cổng SePay.
+                order.total_amount = _q_vnd(total)
+                order.save(update_fields=["total_amount"])
+
+                return order
+        except OperationalError as exc:
+            if not _is_deadlock_error(exc):
+                raise
+            if attempt < MAX_DEADLOCK_RETRIES:
+                logger.warning("create_order deadlock 40P01 detected, retrying once")
+                continue
+            logger.warning("create_order deadlock 40P01 persisted after retry")
+            raise BusinessError(ORDER_BUSY_DETAIL, code=ORDER_BUSY_CODE) from None
 
 
 def find_by_client_request_id(client_request_id):

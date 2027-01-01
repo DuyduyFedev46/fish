@@ -18,9 +18,12 @@ COPY . .
 RUN DJANGO_DEBUG=1 python manage.py collectstatic --noinput
 
 # Cloud Run cấp $PORT (mặc định 8080). Shell form để expand biến.
+# LT-2-AC4: gthread mặc định 3 workers × 2 threads = 6 kết nối DB/instance (<= trần ~15 của Supabase session pooler).
 CMD exec gunicorn config.wsgi:application \
     --bind 0.0.0.0:$PORT \
-    --workers 3 \
+    --worker-class gthread \
+    --workers ${GUNICORN_WORKERS:-3} \
+    --threads ${GUNICORN_THREADS:-2} \
     --timeout 120 \
     --access-logfile - \
     --error-logfile -
