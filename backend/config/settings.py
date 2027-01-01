@@ -495,6 +495,9 @@ LOGGING = {
             "()": "django.utils.log.CallbackFilter",
             "callback": lambda record: not record.name.startswith("django.request"),
         },
+        "redact_pii": {
+            "()": "config.log_redaction.PiiRedactionFilter",
+        },
     },
     "formatters": {
         "standard": {
@@ -507,14 +510,14 @@ LOGGING = {
             "stream": "ext://sys.stderr",
             "level": "WARNING",
             "formatter": "standard",
-            "filters": ["require_not_testing", "exclude_django_request"],
+            "filters": ["require_not_testing", "exclude_django_request", "redact_pii"],
         },
         "request_console": {
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stderr",
             "level": "ERROR",
             "formatter": "standard",
-            "filters": ["require_not_testing"],
+            "filters": ["require_not_testing", "redact_pii"],
         },
     },
     "root": {

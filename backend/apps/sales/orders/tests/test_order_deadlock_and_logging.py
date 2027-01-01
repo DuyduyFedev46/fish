@@ -20,7 +20,7 @@ from unittest import mock, skipUnless
 import psycopg.errors
 from django.conf import settings
 from django.core.handlers.exception import convert_exception_to_response
-from django.db import OperationalError, connection
+from django.db import IntegrityError, OperationalError, connection
 from django.test import RequestFactory, TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -465,3 +465,97 @@ class ServerErrorLoggingTests(ShopCreateBase):
 
         self.assertEqual(response.status_code, 500)
         self.assertEqual(buf.getvalue(), "")
+
+    def test_both_console_handlers_attach_pii_redaction_filter(self):
+        """LT-2-AC3 rà soát: cả 2 handler `console` và `request_console` đều gắn bộ lọc che PII."""
+        cfg = settings.LOGGING
+        self.assertIn("redact_pii", cfg["handlers"]["console"]["filters"])
+        self.assertIn("redact_pii", cfg["handlers"]["request_console"]["filters"])
+
+    @override_settings(DEBUG=False, TESTING=False)
+    def test_request_console_redacts_detail_line_phone_and_email_while_keeping_exception_and_traceback(self):
+        """LT-2-AC3 rà soát (bất biến 9): lỗi 500 có `DETAIL:`, SĐT VN và email trong exception được che sạch trên request_console."""
+        req_handler = next(
+            h for h in logging.getLogger("django.request").handlers if getattr(h, "name", "") == "request_console"
+        )
+        buf = io.StringIO()
+
+        def db_error_view(_request):
+            raise IntegrityError(
+                'duplicate key value violates unique constraint "sales_customer_phone_key" '
+                "for 0987654321 / +84912345678 and khach.gia@example.com\n"
+                "DETAIL:  Key (phone, email, address)=(0901234567, buyer@test.vn, 99 Đường Thử) already exists."
+            )
+
+        wrapped = convert_exception_to_response(db_error_view)
+        request = RequestFactory().post("/api/shop/orders/", data="{}", content_type="application/json")
+
+        old_stream = req_handler.setStream(buf)
+        try:
+            response = wrapped(request)
+        finally:
+            if old_stream is not None:
+                req_handler.setStream(old_stream)
+
+        self.assertEqual(response.status_code, 500)
+        output = buf.getvalue()
+        for leaked in (
+            "0987654321",
+            "+84912345678",
+            "912345678",
+            "0901234567",
+            "khach.gia@example.com",
+            "buyer@test.vn",
+            "99 Đường Thử",
+            "Key (phone",
+        ):
+            self.assertNotIn(leaked, output)
+        self.assertIn("DETAIL: <đã che>", output)
+        self.assertIn("<sđt>", output)
+        self.assertIn("<email>", output)
+        self.assertIn("IntegrityError:", output)
+        self.assertIn("Traceback (most recent call last):", output)
+        self.assertIn("test_order_deadlock_and_logging.py", output)
+        self.assertIn(", line ", output)
+
+    @override_settings(DEBUG=False, TESTING=False)
+    def test_root_console_redacts_detail_line_phone_and_email_in_message_and_traceback(self):
+        """LT-2-AC3 rà soát (bất biến 9): handler `console` ở root cũng che `DETAIL:`, SĐT VN và email trong message + traceback."""
+        root_handler = next(h for h in logging.getLogger().handlers if getattr(h, "name", "") == "console")
+        buf = io.StringIO()
+        app_logger = logging.getLogger("apps.sales.orders.redaction_probe")
+
+        old_stream = root_handler.setStream(buf)
+        try:
+            try:
+                raise IntegrityError(
+                    "unique constraint failed for user_mail@caveve.example and 02812345678\n"
+                    "DETAIL: Key (phone)=(+84909112233) already exists."
+                )
+            except IntegrityError:
+                app_logger.error(
+                    "Lỗi xử lý đơn của SĐT 0905556677 và email notify+1@shop.example",
+                    exc_info=True,
+                )
+        finally:
+            if old_stream is not None:
+                root_handler.setStream(old_stream)
+
+        output = buf.getvalue()
+        for leaked in (
+            "0905556677",
+            "02812345678",
+            "+84909112233",
+            "909112233",
+            "user_mail@caveve.example",
+            "notify+1@shop.example",
+            "Key (phone)",
+        ):
+            self.assertNotIn(leaked, output)
+        self.assertIn("DETAIL: <đã che>", output)
+        self.assertIn("<sđt>", output)
+        self.assertIn("<email>", output)
+        self.assertIn("IntegrityError:", output)
+        self.assertIn("Traceback (most recent call last):", output)
+        self.assertIn("test_order_deadlock_and_logging.py", output)
+        self.assertIn(", line ", output)
