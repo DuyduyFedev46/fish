@@ -475,3 +475,66 @@ OSIN_PORTAL_ADAPTER_HEALTHZ_URL = os.getenv("OSIN_PORTAL_ADAPTER_HEALTHZ_URL", "
 OSIN_PORTAL_STATEMENT_TIMEOUT_MS = int(os.getenv("OSIN_PORTAL_STATEMENT_TIMEOUT_MS", "800"))
 APP_VERSION = os.getenv("APP_VERSION", "").strip()
 SHOP_EXPECTED_VERSION = os.getenv("SHOP_EXPECTED_VERSION", "").strip()
+
+# --- Ghi nhận lỗi máy chủ trên Cloud Run (LT-2-AC3 / B3) --------------------
+# Handler console (stderr) mức ERROR cho `django.request` (lỗi 500 có traceback chuẩn Python,
+# bỏ qua 4xx mức WARNING trên stderr) và mức WARNING cho logger gốc `root`. Giữ `propagate=True`
+# trên `django.request` kèm bộ lọc chống in đôi ở `root` để các bài kiểm tra bảo mật gắn handler
+# trên `root` (quét chống rò dữ liệu cá nhân, bất biến 9) vẫn nhận đủ bản ghi. Dùng Formatter
+# chuẩn, KHÔNG dùng ExceptionReporter, KHÔNG log request.data, header, body hay biến cục bộ.
+# Khi chạy test (TESTING=True) thì lọc ở các handler console để không làm ồn output.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "require_not_testing": {
+            "()": "django.utils.log.CallbackFilter",
+            "callback": lambda _record: not __import__("django.conf", fromlist=["settings"]).settings.TESTING,
+        },
+        "exclude_django_request": {
+            "()": "django.utils.log.CallbackFilter",
+            "callback": lambda record: not record.name.startswith("django.request"),
+        },
+        "redact_pii": {
+            "()": "config.log_redaction.PiiRedactionFilter",
+        },
+    },
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s %(levelname)s %(name)s: %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stderr",
+            "level": "WARNING",
+            "formatter": "standard",
+            "filters": ["require_not_testing", "exclude_django_request", "redact_pii"],
+        },
+        "request_console": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stderr",
+            "level": "ERROR",
+            "formatter": "standard",
+            "filters": ["require_not_testing", "redact_pii"],
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
+    },
+    "loggers": {
+        "django": {
+            "handlers": [],
+            "level": "NOTSET",
+            "propagate": True,
+        },
+        "django.request": {
+            "handlers": ["request_console"],
+            "level": "NOTSET",
+            "propagate": True,
+        },
+    },
+}
+

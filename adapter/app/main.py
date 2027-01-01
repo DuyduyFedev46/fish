@@ -17,6 +17,7 @@ Cô lập lỗi theo yêu cầu:
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import os
@@ -108,6 +109,8 @@ def _verify_sepay_ipn_secret(secret_header: str | None, settings: Settings) -> N
 
 # 4xx do dữ liệu webhook → trả nguyên cho SePay; 401/403 là lỗi cấu hình nội bộ → 502.
 _PASS_THROUGH_4XX = {400, 404, 409, 422}
+# LT-2-AC5: giãn cách cấp số nhân (0.5 s, 1.0 s...) khi thử lại do lỗi mạng, Django 429 hoặc 5xx.
+_RETRY_BACKOFF_BASE_SECONDS = 0.5
 
 
 def _json_or_text(response: httpx.Response):
@@ -123,11 +126,12 @@ async def _forward_to_django(
     endpoint_path: str = "/api/internal/payments/sepay-webhook/",
 ) -> dict:
     """
-    POST body nội bộ tới Django, kèm X-Internal-Token. Retry nhẹ (mặc định 2
-    lần thêm, tổng 3 lần thử) khi lỗi mạng/timeout hoặc Django trả 5xx — để
-    SePay không phải retry ngay lập tức khi lỗi chỉ là tạm thời phía Django.
-    Lỗi 4xx từ Django coi là không tạm thời -> không retry. 400/404/409/422 (dữ liệu sai)
-    -> HTTPException cùng mã; còn lại thất bại cuối cùng -> HTTPException 502.
+    POST body nội bộ tới Django, kèm X-Internal-Token. Retry nhẹ có giãn cách
+    (mặc định 2 lần thêm, tổng 3 lần thử) khi lỗi mạng/timeout hoặc Django trả
+    429 / 5xx — để SePay không phải retry ngay lập tức khi lỗi chỉ là tạm thời
+    phía Django/Cloud Run. Các lỗi 4xx khác coi là không tạm thời -> không retry:
+    400/404/409/422 (dữ liệu sai) -> HTTPException cùng mã; còn lại thất bại
+    cuối cùng -> HTTPException 502.
     """
     url = f"{settings.django_internal_url.rstrip('/')}{endpoint_path}"
     headers = {"X-Internal-Token": settings.internal_service_token}
@@ -142,6 +146,8 @@ async def _forward_to_django(
             except httpx.RequestError as exc:
                 last_error = f"lỗi mạng/timeout khi gọi Django: {exc}"
                 logger.warning("Gọi Django thất bại (lần %s/%s): %s", attempt, attempts, exc)
+                if attempt < attempts:
+                    await asyncio.sleep(_RETRY_BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)))
                 continue
 
             if response.status_code < 300:
@@ -156,9 +162,11 @@ async def _forward_to_django(
             if response.status_code in _PASS_THROUGH_4XX:
                 # B13: dữ liệu sai vĩnh viễn -> trả đúng mã 4xx, không retry, không 502.
                 raise HTTPException(status_code=response.status_code, detail=_json_or_text(response))
-            if response.status_code < 500:
-                # 401/403/...: token/cấu hình sai -> retry vô ích, trả 502 bên dưới.
+            if response.status_code != 429 and response.status_code < 500:
+                # 401/403/... (trừ 429 tạm thời): token/cấu hình sai -> retry vô ích, trả 502 bên dưới.
                 break
+            if attempt < attempts:
+                await asyncio.sleep(_RETRY_BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)))
 
     raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Gọi Django nội bộ thất bại: {last_error}")
 
