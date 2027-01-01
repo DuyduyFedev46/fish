@@ -23,7 +23,7 @@ flowchart TD
 - `backend/config/log_redaction.py` (mới) & `backend/config/settings.py`:
   - **LT-2-AC3 (B3 — ghi vết lỗi 500 trên Cloud Run + che dữ liệu khách trong traceback, bất biến 9):** thêm cấu hình `LOGGING` với hai handler `logging.StreamHandler` xuất ra `sys.stderr`: `request_console` ở mức `ERROR` cho `django.request` (ghi traceback lỗi 500, không in 4xx mức `WARNING` ra `stderr`) và `console` ở mức `WARNING` cho logger gốc `root` (kèm bộ lọc `exclude_django_request` để không in đôi khi `django.request` lan truyền `propagate=True` lên `root` cho các bộ test bảo mật quét PII). Cả hai handler đều gắn `config.log_redaction.PiiRedactionFilter` định dạng trước thông điệp và `exc_text`/traceback rồi che mọi dòng `DETAIL:...` của Postgres thành `DETAIL: <đã che>`, chuỗi email thành `<email>` và dãy số kiểu SĐT VN (`0` hoặc `+84` kèm 8–10 chữ số) thành `<sđt>`, giữ nguyên tên lớp ngoại lệ và dòng `file:line` của traceback. Dùng `logging.Formatter` chuẩn, tuyệt đối không dùng `ExceptionReporter`, không ghi `request.data`, header, body hay biến cục bộ. Gắn bộ lọc `CallbackFilter` kiểm `not settings.TESTING` đứng đầu trên cả hai handler để khi chạy `manage.py test` không gây ồn trên `stderr`.
 - `backend/Dockerfile`:
-  - **LT-2-AC4 (gunicorn `gthread`):** chuyển lệnh khởi chạy sang `--worker-class gthread --workers ${GUNICORN_WORKERS:-3} --threads ${GUNICORN_THREADS:-2}` (mặc định 3 process × 2 thread).
+  - **LT-2-AC4 (giữ gunicorn `sync` sau đo đạc thực tế trên staging):** trả lệnh khởi chạy về worker `sync` mặc định của Gunicorn với `--workers ${GUNICORN_WORKERS:-3}` (bỏ `--worker-class gthread` và `--threads`). Lý do (xem số đo tại `doc/features/2027-01-01-load-test/04-qa-report.md` mục *"Chạy lại với gthread 3x2"*): đo thật trên staging cho thấy `gthread` 3×2 không tăng trần thông lượng (vẫn ~125 đơn/phút), độ trễ p95 ở bậc 160 đơn/phút tệ hơn (`2,76 s` so với `1,37 s` của `sync`) và làm tăng tranh chấp/deadlock trên DB.
 - `adapter/app/main.py`:
   - **LT-2-AC5 (adapter thử lại khi gặp HTTP 429):** trong `_forward_to_django`, không dừng sớm khi Django/Cloud Run trả HTTP `429` mà coi như lỗi tạm thời giống `5xx`/lỗi mạng, thử lại tối đa `django_request_retries` lần kèm chờ giãn cách cấp số nhân `asyncio.sleep(0.5 * 2**(attempt - 1))` giữa các lần thử (không chờ thêm sau lần thất bại cuối cùng).
 - Kiểm thử:
@@ -46,23 +46,27 @@ flowchart TD
   - Lưu ý: không dùng HTTP `409` vì giao diện thanh toán Shop hiện tại (`CheckoutScreen.tsx`) đang gộp `status === 409` vào nhánh chính sách quyền riêng tư vừa đổi (`POLICY_CHANGED`). Với HTTP `400` + `ORDER_BUSY`, giao diện giữ nguyên form khách đã nhập (cùng `client_request_id`) và hiện thông báo mời bấm đặt lại.
 - **Bất biến 1 (không rò giá vốn)** và **Bất biến 9 (không rò dữ liệu cá nhân khách):** mọi thông điệp lỗi và dòng log mới chỉ ghi sự kiện kỹ thuật tĩnh hoặc mã đơn, không chứa giá vốn, mã lô, số kg tồn, tên, SĐT, địa chỉ, header xác thực hay thân request.
 
-## 3. Tính toán kết nối DB và kiểm tra an toàn luồng cho Gunicorn `gthread` (LT-2-AC4)
+## 3. Quyết định cấu hình Gunicorn `sync`, kết nối DB và rà soát an toàn luồng (LT-2-AC4)
 
-### 3.1. Công thức kết nối cơ sở dữ liệu
+### 3.1. Lý do giữ Gunicorn `sync` và công thức kết nối cơ sở dữ liệu
 
-Với Django `CONN_MAX_AGE = 600` (`backend/config/settings.py:113`), mỗi luồng worker (`gthread`) giữ tối đa 1 kết nối PostgreSQL riêng trong `django.db.connections`:
+Theo số đo thực tế trên staging tại `doc/features/2027-01-01-load-test/04-qa-report.md` (mục *"Chạy lại với gthread 3x2"*):
+- Chuyển sang `gthread` 3×2 **không làm tăng trần thông lượng** (vẫn dừng quanh ~125 đơn/phút).
+- Độ trễ p95 ở bậc 160 đơn/phút **tệ hơn rõ rệt** (`2,76 s` so với `1,37 s` khi chạy `sync` 3 worker), đồng thời nhiều luồng cùng tranh khoá trong một thời điểm làm tăng tỉ lệ va chạm/deadlock trên DB.
+- Do đó `backend/Dockerfile` giữ nguyên kiểu worker `sync` mặc định, chỉ đọc biến môi trường `--workers ${GUNICORN_WORKERS:-3}` (mặc định 3 worker).
+
+Với Django `CONN_MAX_AGE = 600` (`backend/config/settings.py:113`) và worker `sync`, mỗi worker process giữ tối đa 1 kết nối PostgreSQL:
 
 ```text
-Số kết nối DB tối đa = GUNICORN_WORKERS × GUNICORN_THREADS × số instance Cloud Run
+Số kết nối DB tối đa = GUNICORN_WORKERS × số instance Cloud Run
 ```
 
-- Mặc định trong `backend/Dockerfile`: `GUNICORN_WORKERS = 3`, `GUNICORN_THREADS = 2` → **6 kết nối / instance**.
-- Khi Cloud Run đặt `maxScale = 2`: `3 × 2 × 2 = 12` kết nối (cộng tối đa 1 kết nối ngắn hạn khi Cloud Run Job định kỳ chạy).
-- **Giới hạn vận hành:** Supabase session pooler ở gói hiện tại chịu khoảng **~15 kết nối / DB**, nên tổng `workers × threads × maxScale` cần giữ **≤ 12** để chừa biên an toàn cho job định kỳ (`periodic-tick` / `migrate`) và tránh lỗi cạn pool kết nối. Nếu tăng `GUNICORN_THREADS` lên 4 hoặc `maxScale` lên 3 thì bắt buộc phải chuyển `DATABASE_URL` sang transaction pooler (với `CONN_MAX_AGE=0` / tắt server-side cursor) hoặc nâng hạn mức pool của Supabase trước.
+- Mặc định `GUNICORN_WORKERS = 3` → **3 kết nối / instance**.
+- Khi Cloud Run đặt `maxScale = 2` (hoặc `3`): tổng kết nối là `3 × 2 = 6` (hoặc `3 × 3 = 9`), nằm an toàn dưới trần **~15 kết nối / DB** của Supabase session pooler (vẫn còn dư biên cho Cloud Run Job định kỳ `periodic-tick` / `migrate`).
 
-### 3.2. Kết quả rà soát an toàn luồng (`backend/`)
+### 3.2. Tư liệu rà soát an toàn luồng (`backend/`)
 
-Đã quét toàn bộ mã nguồn `backend/config/` và `backend/apps/` (AST tìm biến cấp module có thể ghi, từ khoá `global`, bộ đệm `@lru_cache`, trạng thái `self.*` trên middleware/view/throttle, và client kết nối ngoài):
+Kết quả quét AST toàn bộ `backend/config/` và `backend/apps/` (lưu lại làm tư liệu kỹ thuật nếu sau này cân nhắc mô hình đa luồng hoặc bật `AI_ENABLED=1`):
 
 | Hạng mục / File | Hiện trạng trong mã nguồn | Kết luận an toàn luồng (`gthread`) |
 |---|---|---|
@@ -84,10 +88,10 @@ Số kết nối DB tối đa = GUNICORN_WORKERS × GUNICORN_THREADS × số ins
 - `psycopg/errors.py:267`, `:333-339`, `:1296-1298`: `psycopg.errors.DeadlockDetected` kế thừa `psycopg.errors.OperationalError`, gắn `sqlstate = '40P01'`.
 - `django/utils/log.py:67-77`, `:152-166`, `:217-262` và `django/core/handlers/exception.py:139-151`: `configure_logging`, `CallbackFilter`, và cách `response_for_exception` gọi `log_response` trên logger `django.request` ở mức `error` kèm `exc_info=exc` cho lỗi 500.
 - `logging/__init__.py:633-705`, `:1098-1138` và `logging/config.py:544-658`: `Formatter.formatException` (chỉ gọi `traceback.print_exception`, không in biến cục bộ), `StreamHandler` (`setStream`, `sys.stderr`), và `dictConfig`.
-- `gunicorn/config.py:717-778` và `gunicorn/workers/gthread.py:44-120`: các cờ CLI `--workers`, `--worker-class gthread`, `--threads`.
+- `gunicorn/config.py:717-768`: cờ CLI `--workers` và worker mặc định `sync`.
 - `asyncio/tasks.py:627-642`: `asyncio.sleep(delay)` phục vụ chờ giãn cách bất đồng bộ trong FastAPI adapter.
 
 ## 5. Điều còn lại / lưu ý triển khai
 
 - Test đua 2 luồng thật `OrderReverseCartPostgresRaceTests` được đánh dấu `@skipUnless(connection.vendor == "postgresql", ...)` giống các test đua hiện có (vì SQLite không có khoá mức dòng `SELECT ... FOR UPDATE`), sẽ tự chạy trên job PostgreSQL của GitHub Actions khi nhánh được đẩy lên CI.
-- Hạ tầng Cloud Run (`maxScale=2`, `min-instances`, scheduler job TTL cho staging nêu ở báo cáo LT-1 B2 và mục Ghi nhận thêm) nằm ngoài phạm vi sửa code của worker BE; điều phối viên cấu hình khi triển khai lên staging và kiểm tra tổng kết nối `workers × threads × maxScale ≤ 12`.
+- Hạ tầng Cloud Run (`maxScale=2`, `min-instances`, scheduler job TTL cho staging nêu ở báo cáo LT-1 B2 và mục Ghi nhận thêm) nằm ngoài phạm vi sửa code của worker BE; với worker `sync` mặc định 3 process, điều phối viên kiểm tra tổng kết nối `GUNICORN_WORKERS × maxScale ≤ 12` (vd `3 × 2 = 6` kết nối) dưới trần ~15 kết nối của Supabase session pooler.
