@@ -227,8 +227,90 @@ FEFO đúng: mọi lô cùng hạn, nên lô tạo trước được trừ trư�
 | Timeout adapter → Django | 10 s × 3 lần | Giữ nguyên, thêm thử lại khi gặp 429 | Ở bậc quá tải, 326 IPN hết giờ phía khách nhưng Django vẫn ghi nhận đủ cả 326. 78 IPN nhận 502 vì 429 |
 | RAM | 512 Mi | Giữ 512 Mi nếu chỉ thêm thread; lên 1 Gi nếu tăng số worker process | RAM p99 54–56% với 3 process |
 
-Chưa chạy lại tải với cấu hình đề xuất, vì worker không được đổi Cloud Run. Nên chạy lại K2 + K3 sau khi đổi để có
-số mới.
+> **Cập nhật sau lần chạy lại (mục dưới):** đổi sang gthread 3×2 **không tăng trần** (vẫn ~125 đơn/phút, CPU vẫn
+> ~58–65%) và làm deadlock B1 nặng hơn (12 → 49/100). Dòng gunicorn ở bảng trên vì vậy **chưa được số liệu chống
+> lưng**. Chưa nên đổi gunicorn khi B1 chưa sửa. Xem mục "Chạy lại với gthread 3x2".
+
+## Chạy lại với gthread 3x2 · 01/01/2027 (14:21–14:50 UTC)
+
+```mermaid
+flowchart TD
+  A["Staging đổi sang 3 tiến trình, mỗi tiến trình 2 luồng"] --> B["Nới giới hạn theo IP như lần trước"]
+  B --> C["Chạy lại dồn 200 đơn và tăng dần 160, 320, 640 đơn mỗi phút"]
+  C --> D["Chạy lại tranh mua, tiền về trùng, khoá ngược"]
+  D --> E["Kiểm tồn, đơn, log máy chủ"]
+  E --> F{"Trần có tăng không?"}
+  F -- "không" --> G["Ghi nút thắt mới và đề xuất đo tiếp"]
+```
+
+**Cấu hình:** `cangca-api-staging` image `api:v37`, lệnh chạy `gunicorn … --workers 3 --threads 2 --worker-class gthread
+--timeout 120`. Revision `00042-bzr` lúc chạy K2, revision `00043-g6d` từ K3 trở đi (điều phối viên nâng
+`THROTTLE_SHOP_ORDER_CREATE` / `THROTTLE_SHOP_CHECKOUT` lên `20000/hour`). Vẫn `maxScale=1`, 1 CPU, 512 Mi. Nới giới hạn
+theo IP như lần 1. Dữ liệu giả như cũ, SĐT dải mới `0900600000`–`0900830099`, thêm lô `LT-HIEM-270101-0126A` (5 kg) và
+mã `LTVC0101C617` (không dùng, **đã tắt**).
+Lần chạy K3 160/320 đầu tiên (14:26–14:31 UTC) bị bỏ: 148 và 517 yêu cầu tạo đơn nhận 429 của DRF, vì mức `2000/hour`
+của IP máy thử vẫn còn đầy lượt của lần 1. Đã chạy lại sau khi nâng lên `20000/hour`. Số dưới đây là lần chạy lại.
+Staging hiện **đã trả về** lệnh chạy sync 3 worker và gỡ 6 giới hạn đã nới (điều phối viên xác nhận).
+
+### So sánh trước/sau (thời gian tính bằng giây, đo phía khách)
+
+| Kịch bản | Cấu hình | Đơn tạo / khách | Đơn/phút thực | p50 | p95 | p99 | Tạo đơn p95 | Lỗi 5xx/mạng | 429 Cloud Run | CPU p99 (max/phút) | RAM p99 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| K2 200/5 phút | sync 3 | 200 / 200 | 37,3 | 0,29 | 0,59 | 1,31 | 0,71 | 0 | 0 | 17% | 55% |
+| K2 200/5 phút | **gthread 3×2** | 200 / 200 | 37,1 | 0,33 | 0,75 | 1,39 | 0,69 | 0 | 0 | 17% | 56% |
+| K3 160/phút | sync 3 | 319 / 320 | 132,9 | 0,44 | 1,37 | 1,72 | 1,50 | 1 (500) | 0 | 60% | 55% |
+| K3 160/phút | **gthread 3×2** | 318 / 320 | 124,8 | 0,52 | **2,76** | 3,06 | 2,91 | 2 (500) | 0 | 65% | 57% |
+| K3 320/phút | sync 3 | 638 / 640 | 128,3 | 19,05 | 30,12 | 30,14 | 26,30 | 328 (326 IPN hết giờ + 2×500) | 0 | 57% | 56% |
+| K3 320/phút | **gthread 3×2** | 639 / 640 | 122,5 | 19,57 | 30,12 | 30,14 | 27,92 | 336 (335 IPN hết giờ + 1×500) | 0 | 59% | 58% |
+| K3 640/phút | sync 3 | 284 / 1 280 | 87,2 | 16,8 | 30,1 | 30,2 | 30,13 | 429 | ~600 (yêu cầu tạo đơn) | 57% | 56% |
+| K3 640/phút | **gthread 3×2** | 229 / 1 280 | 79,1 | 0,45 | 30,1 | 30,3 | 30,13 | 717 | **1 019 khách** (toàn bộ 429 là của Cloud Run) | 59% | 59% |
+
+| Ca tranh chấp | sync 3 | gthread 3×2 |
+|---|---|---|
+| R1 tranh mua `LT-HIEM` tồn 5 kg, 50 khách cùng lúc | 5 đơn, giữ 5 kg, 4 `OUT_OF_STOCK`, 21 × 429 Cloud Run | ✅ **5 đơn** (`SO270101-F9AAA5`, `-665EFB`, `-DF5918`, `-396492`, `-AF3A65`), lô `-0126A` trước bán được 5 / sau giữ **5**, bán được **0**, tổng giữ của 5 đơn 5,0 kg. 14 `OUT_OF_STOCK`, **31 × 429 Cloud Run** |
+| R2a 10 IPN trùng mã GD | 1 giao dịch, 1 hoá đơn | ✅ `SO270101-6B62FB`: 10 × 200, 1 `MATCHED`, 1 hoá đơn `INV270101-39D435` |
+| R2b/R2c trả 2 lần (tuần tự / đồng thời) | 1 `MATCHED` + 1 `OVERPAID`, 1 hoá đơn | ✅ `SO270101-FDBE6C` (`INV270101-AC7017`) và `SO270101-228F34` (`INV270101-159996`): 1 `MATCHED` + 1 `OVERPAID`, 1 hoá đơn |
+| R6 cùng thứ tự (đối chứng), 5 × 20 | 100 × 201 | 78 × 201, 0 × 500, 22 × 429 Cloud Run |
+| **R6 ngược thứ tự**, 5 × 20 | 88 × 201, **12 × 500** | 47 × 201, **49 × 500**, 4 × 429 Cloud Run. Mỗi lỗi mất 1,6–8,3 s |
+
+| Loạt GET catalog cùng lúc | sync 3: số 429 | gthread 3×2: số 429 |
+|---|---|---|
+| 10 / 20 / 30 / 50 / 80 yêu cầu | 0 / 1 / 0 / 12 / 40 | 0 / 0 / 2 / 17 / 45 |
+
+**Kiểm nhất quán sau lần chạy lại** (`audit_staging.py --since 2027-01-01T12:40:00Z`, chỉ đọc):
+- 4 011 đơn ERP tạo từ 12:40Z: PROCESSING 2 238, BOOKED 855, AUTO_CANCELLED 902 (job TTL staging điều phối viên đã cho
+  chạy), CANCELLED 6.
+- 0 vấn đề trạng thái/hoá đơn/giao dịch.
+- **R5:** 3 347 mã từ phản hồi tạo đơn, 0 trùng.
+- **Tồn:** 11 lô `LT-*` khớp tuyệt đối (đã nhập − còn = đã bán; đang giữ = giữ của đơn BOOKED), không số âm.
+  Lượt kiểm đầu có 10 đơn script đọc lỗi (`RuntimeError` ở bước tra); đọc lại đủ 10 thì mọi lô khớp.
+- **Log Cloud Run cả đợt (14:21–14:46Z):** 58 dòng HTTP 5xx, 49 trong số đó là R6. 0 dòng lỗi DB, 0 `WORKER TIMEOUT`.
+  Vẫn **không có traceback** (B3), nên lỗi deadlock không hiện chữ "deadlock" trong log.
+
+### Nhận xét
+1. **gthread 3×2 không nâng trần.** Thông lượng tối đa vẫn ~122–125 đơn/phút (trước ~128–133). CPU vẫn ~58–65%, RAM tăng
+   nhẹ 56 → 59%. Bậc 160/phút còn chậm hơn (p95 2,76 s so với 1,37 s). Giả thuyết "3 worker ngồi chờ DB, thêm luồng là
+   chạy được nhiều hơn" **không đúng**: nút thắt nằm sau worker.
+2. **Nghi nút thắt là khoá dòng "nóng" trong Postgres**, chưa chứng minh được vì worker không xem được DB:
+   - Mọi đơn thử chỉ mua 4 món, tức 4 dòng `Batch`. Mỗi đơn giữ khoá `SELECT … FOR UPDATE` trên dòng lô tới hết transaction
+     (`inventory/batches/services.py:121-130`, `orders/services.py:608-657`), nên đơn cùng món xếp hàng nối tiếp nhau.
+   - Throttle lưu trong `DatabaseCache` (`settings.py:209-220`). Toàn bộ tải đến từ **một IP**, nên mọi yêu cầu có throttle
+     cùng đọc/ghi một vài dòng `django_cache`. Đây là điểm nghẽn **do cách thử**, khách thật nhiều IP sẽ không có.
+   - Thêm luồng chỉ làm nhiều transaction chờ khoá cùng lúc hơn. Điều này khớp với deadlock tăng 4 lần và p95 ở bậc 160
+     xấu đi.
+3. **B1 trở nên nghiêm trọng hơn khi tăng song song.** Với gthread, 49% giỏ ngược thứ tự bắn cùng lúc nhận 500. Phải
+   sửa B1 (khoá lô theo thứ tự cố định) **trước** khi đổi gunicorn hay tăng `maxScale`, vì cả hai đều tăng số transaction
+   chạy song song.
+4. **B2 không đổi:** Cloud Run vẫn trả 429 "Rate exceeded." từ khoảng 30–50 yêu cầu dồn cùng lúc, và ở bậc 640/phút
+   toàn bộ 429 là của Cloud Run. Thêm thread trong container không thay được `maxScale`.
+5. **Mục tiêu 200 đơn/30 phút vẫn ĐẠT** với cả hai cấu hình (K2 200/200, 0 lỗi).
+
+### Đề xuất đo tiếp (để chọn cấu hình có số liệu)
+- Sửa B1 rồi chạy lại R6 (phải về 0 × 500) và K3 160/320 với **sync 3** để có số nền mới.
+- Nhờ điều phối viên (có quyền DB) chụp `pg_stat_activity` (cột `wait_event_type`/`wait_event`) trong 1 phút ở bậc 320/phút
+  để xác nhận chờ `Lock` trên `inventory_batch` / `django_cache` hay chờ mạng.
+- Thử `maxScale=2` với sync 3 (đổi biến duy nhất). Đo lại loạt GET cùng lúc (B2) và K3 320/phút.
+- Nếu muốn bỏ điểm nghẽn do cách thử: cho throttle Shop dùng cache không phải Postgres, hoặc bắn tải từ ≥2 IP.
 
 ## Dọn dữ liệu
 - Không xoá gì. 3 mã giảm giá giả đã **tắt** bằng trạng thái (`paused`).
